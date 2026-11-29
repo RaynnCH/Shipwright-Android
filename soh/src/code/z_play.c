@@ -1122,7 +1122,7 @@ void Play_Update(PlayState* play) {
             PLAY_LOG(3551);
             isPaused = (play->pauseCtx.state != 0) || (play->pauseCtx.debugState != 0);
 
-            // Remake controls (SoH): o carrossel de itens pausa o mundo reaproveitando o isPaused
+            // Remake controls (SoH): the item carousel pauses the world by reusing isPaused
             if (RemakeControls_UpdateCarousel(play, isPaused)) {
                 isPaused = true;
                 remakeFrozen = 1;

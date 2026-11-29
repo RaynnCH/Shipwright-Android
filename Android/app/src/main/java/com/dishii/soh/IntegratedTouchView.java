@@ -273,7 +273,26 @@ final class IntegratedTouchView extends View {
         else if (c.mask != 0) host.integratedTouchButton(c.mask,false);
         c.pointer = -1; c.dx = c.dy = 0;
     }
+    // Tabbed pause menu (touch): only A, B, Start, Select, L and R stay; the C buttons become drop/unequip targets.
+    private int pausePointer = -1;
+    private boolean pauseMode() { return !editing && (state & (1 << 24)) != 0 && (state & 1) == 0; }
+    private boolean pauseAllowed(Control c) {
+        if (c.key.equals("settings") || c.key.equals("eye")) return true;
+        if (c.stick >= 0) return false;
+        if (c.slot >= 1 && c.slot <= 3) return true;
+        return c.mask == 0x8000 || c.mask == 0x4000 || c.mask == 0x1000 || c.mask == 0x20 || c.mask == 0x10;
+    }
+    private int hudSlotAt(float x, float y) {
+        for (Control c : controls)
+            if (c.slot >= 1 && c.slot <= 3 && placement.isVisible(c.key) && c.bounds.contains(x, y)) return c.slot;
+        return -1;
+    }
+    private void sendPauseTouch(int action, float x, float y) {
+        host.integratedPauseTouch(action, x / getWidth(), y / getHeight(), (float) getWidth() / getHeight(),
+                action == 1 ? -1 : hudSlotAt(x, y));
+    }
     private void cancelInputs() {
+        if (pausePointer >= 0) { host.integratedPauseTouch(3, 0, 0, 1, -1); pausePointer = -1; }
         for (int i=0;i<fingers.size();i++) release(fingers.valueAt(i));
         fingers.clear(); endSwipe(); host.integratedTouchReset();
     }
@@ -316,14 +335,15 @@ final class IntegratedTouchView extends View {
         int next = host.integratedTouchState();
         if (next != state) {
             // Icon/action changes affect lettering, not pointer ownership or held input.
-            boolean sceneChanged = ((next ^ state) & 255) != 0;
+            boolean sceneChanged = ((next ^ state) & (255 | (1 << 24))) != 0;
             if (((next ^ state) & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }
         }
         if (editing) { paint.setColor(0xee080b12); canvas.drawRect(0,0,getWidth(),getHeight(),paint); }
-        drawModernDpad(canvas);
+        if (!pauseMode()) drawModernDpad(canvas);
         for (Control c : controls) {
+            if (pauseMode() && !pauseAllowed(c)) continue;
             if (mode==3 && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
             if (!editing && !visible) continue;
@@ -492,13 +512,18 @@ final class IntegratedTouchView extends View {
         int action=e.getActionMasked(),index=e.getActionIndex(),id=e.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;
+            boolean pm=pauseMode();
             for(Control c:controls)if(!c.key.equals("pad")&&placement.isVisible(c.key)&&c.stick<0&&c.pointer<0&&c.bounds.contains(x,y)&&
+                    (!pm||pauseAllowed(c))&&
                     ((state&1)==0||c.key.equals("settings")||c.key.equals("eye"))){chosen=c;break;}
+            if(pm&&(chosen==null||(chosen.slot>=1&&chosen.slot<=3))&&pausePointer<0){
+                pausePointer=id;sendPauseTouch(0,x,y);invalidate();return true;
+            }
             // Fixed sticks use their editable bounds. Floating sticks use their
             // screen side, not the decorative/editor circle's old hit rectangle.
-            if(chosen==null && (state&1)==0)for(Control c:controls)
+            if(chosen==null && (state&1)==0 && !pm)for(Control c:controls)
                 if(placement.isVisible(c.key)&&c.stick>=0&&!isFloating(c)&&c.pointer<0&&c.bounds.contains(x,y)){chosen=c;break;}
-            if(chosen==null && (state&1)==0)for(Control c:controls)
+            if(chosen==null && (state&1)==0 && !pm)for(Control c:controls)
                 if(placement.isVisible(c.key)&&c.stick>=0&&isFloating(c)&&c.pointer<0&&
                         TouchLayout.floatingStickContains(c.stick,x/getWidth(),y/getHeight())){chosen=c;break;}
             if(chosen==null){
@@ -515,6 +540,16 @@ final class IntegratedTouchView extends View {
             else if((state&1)!=0)host.integratedMenuButton(chosen.mask,true);
             else host.integratedTouchButton(chosen.mask,true);
             invalidate();return true;
+        }
+        if(pausePointer>=0){
+            if(action==MotionEvent.ACTION_MOVE){
+                int pi=e.findPointerIndex(pausePointer);
+                if(pi>=0)sendPauseTouch(1,e.getX(pi),e.getY(pi));
+            }else if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==pausePointer){
+                sendPauseTouch(2,e.getX(index),e.getY(index));pausePointer=-1;invalidate();return true;
+            }else if(action==MotionEvent.ACTION_CANCEL){
+                host.integratedPauseTouch(3,0,0,1,-1);pausePointer=-1;
+            }
         }
         if(swipePointer>=0){
             if(action==MotionEvent.ACTION_MOVE){

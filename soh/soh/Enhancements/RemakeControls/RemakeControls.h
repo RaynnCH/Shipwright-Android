@@ -17,7 +17,7 @@ void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 }
 bool RemakeControls_IsCornerHidden();
 
-// Estado do carrossel de itens (RemakeControls.cpp)
+// Carousel item state (RemakeControls.cpp)
 bool RemakeControls_IsCarouselOpen();
 // Does the item in this inventory slot apply to Link's current age?
 bool RemakeControls_IsSlotUsable(int slot);
@@ -27,7 +27,7 @@ int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots);
 // Is "by type" sorting on? (toggled with Y while the carousel is open)
 bool RemakeControls_IsSortByType();
 
-// Faixa de itens do carrossel (RemakeControlsOverlay.cpp).
+// Carousel item strip (RemakeControlsOverlay.cpp).
 // Call once per frame, from inside Draw() of a host window WITHOUT a frame (no ImGui::Begin).
 // Draws directly on a screen layer: there is no window, title or X for the player to close it.
 // Also draws the focused item in the top-right corner (replaces the C buttons on the HUD).

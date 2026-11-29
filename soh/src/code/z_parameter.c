@@ -44,7 +44,7 @@ static s16 Interface_GetTabbedPauseHudOffsetY(PlayState* play) {
 
 // Tabbed pause menu: rupees are now drawn at the top right, on the tab bar (z_kaleido_scope_PAL.c).
 // This only happens if there is space beside the R tab (wide screen); in 4:3 the original counter stays below.
-// Mantenha TABBED_PAUSE_RUPEE_TABS_END_X e TABBED_PAUSE_RUPEE_MIN_ROOM iguais aos do z_kaleido_scope_PAL.c.
+// Keep TABBED_PAUSE_RUPEE_TABS_END_X and TABBED_PAUSE_RUPEE_MIN_ROOM equal to those in z_kaleido_scope_PAL.c.
 #define TABBED_PAUSE_RUPEE_TABS_END_X 294
 #define TABBED_PAUSE_RUPEE_MIN_ROOM 60
 
@@ -5796,7 +5796,7 @@ void Interface_Draw(PlayState* play) {
             }
 
             // In modern mode D-Pad up calls Navi. Her icon is drawn by the overlay
-            // (RemakeControlsOverlay.cpp), no lugar do slot de item: centro do slot = D-Pad + (15, 0).
+            // (RemakeControlsOverlay.cpp), in place of the item slot: slot center = D-Pad + (15, 0).
             if (RemakeControls_IsEnabled()) {
                 RemakeControls_SetNaviIcon(DpadPosX + 15, DpadPosY, dpadAlpha, interfaceCtx->naviCalling);
             }

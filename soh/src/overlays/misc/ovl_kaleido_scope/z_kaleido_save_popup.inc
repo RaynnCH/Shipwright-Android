@@ -1,8 +1,8 @@
 // ---- "Better Save Menu": small save window at the bottom of the screen ----
-// Incluir em z_kaleido_scope_PAL.c ENTRE o fim de KaleidoScope_DrawMapSidebar e KaleidoScope_Draw:
+// Include in z_kaleido_scope_PAL.c BETWEEN the end of KaleidoScope_DrawMapSidebar and KaleidoScope_Draw:
 //     #include "z_kaleido_save_popup.inc"
-// Usa helpers que ja existem no arquivo: KaleidoScope_SetupFillState, KaleidoScope_TabBarFill,
-// KaleidoScope_TabBarText, KaleidoScope_MapSidebarSfx e KaleidoScope_UseSavePopup (definida perto de
+// Uses helpers that already exist in the file: KaleidoScope_SetupFillState, KaleidoScope_TabBarFill,
+// KaleidoScope_TabBarText, KaleidoScope_MapSidebarSfx and KaleidoScope_UseSavePopup (defined near
 // MAP_PAGE_SHIFT_X, ver PATCH.md).
 //
 // States reusing pauseCtx->unk_1EC (only while pauseCtx->state == 7 and the window is active):
@@ -75,7 +75,7 @@ static bool KaleidoScope_SavePopupUpdate(PlayState* play) {
                     KaleidoScope_SavePopupClose(play);
                 } else {
                     pauseCtx->unk_1EC = 4;
-                    sSavePopupTimer = 60; // 2 s (a 30 fps de logica)
+                    sSavePopupTimer = 60; // 2 s (at 30 fps logic)
                 }
             } else {
                 KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);

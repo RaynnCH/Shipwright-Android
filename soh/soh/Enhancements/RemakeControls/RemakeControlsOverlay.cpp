@@ -21,6 +21,8 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
+extern "C" int KaleidoTouch_GetDrag(int* item, float* u, float* v);
+
 namespace {
 
 float sFade = 0.0f;         // 0 = invisible, 1 = fully visible
@@ -29,11 +31,11 @@ bool sScrollValid = false;  // false = next opening starts already at the curren
 bool sLastSortByType = false; // to detect the sort change and not slide through the reshuffled strip
 
 // Navi icon on D-Pad up (filled by RemakeControls_SetNaviIcon, called by Interface_Draw)
-int sNaviX = 0;            // centro do slot, em unidades do HUD (320x240)
+int sNaviX = 0;            // slot center, in HUD units (320x240)
 int sNaviY = 0;
 int sNaviAlpha = 0;        // alpha do D-Pad (0-255)
 bool sNaviCalling = false; // the game's naviCalling
-float sNaviLit = 0.0f;     // 0 = apagada, 1 = acesa (anima suave entre os dois)
+float sNaviLit = 0.0f;     // 0 = off, 1 = on (smoothly animates between the two)
 
 std::shared_ptr<Fast::Fast3dGui> GetFastGui() {
     return std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui());
@@ -150,7 +152,7 @@ float TextWidth(const char* text, float fs) {
     return ImGui::CalcTextSize(text).x * fs / ImGui::GetFontSize();
 }
 
-// Texto centralizado em 'center' (horizontal e vertical), com sombra escura.
+// Text centered on 'center' (horizontal and vertical), with a dark shadow.
 void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs, ImU32 col) {
     const ImVec2 p(center.x - TextWidth(text, fs) * 0.5f, center.y - fs * 0.5f);
     const ImU32 shadow = IM_COL32(0, 0, 0, (col >> IM_COL32_A_SHIFT) & 0xFF);
@@ -164,7 +166,7 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height), measured from the remake screenshot (1148x645)
-    const float kSize = 0.112f;        // lado do quadrado
+    const float kSize = 0.112f;        // side of the square
     const float kMarginRight = 0.080f; // distance from the right edge
     const float kTop = 0.062f;         // distance from the top to the square
 
@@ -196,9 +198,9 @@ void DrawCornerItem() {
     const ImVec2 mn(vp->Pos.x + W - H * kMarginRight - size, vp->Pos.y + H * kTop);
     const ImVec2 mx(mn.x + size, mn.y + size);
     const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
-    const float round = size * 0.04f; // quase quadrado, como no remake
+    const float round = size * 0.04f; // nearly square, as in the remake
 
-    // Quadrado quase preto com borda fina clara
+    // Nearly black square with a thin light border
     dl->AddRectFilled(mn, mx, IM_COL32(8, 8, 8, (int)(225.0f * alpha)), round);
     dl->AddRect(mn, mx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), round, 0, fmaxf(1.0f, size * 0.02f));
 
@@ -267,10 +269,10 @@ void MakeEllipse(ImVec2* pts, int n, ImVec2 c, float rx, float ry, float rot) {
 // Navi icon on the D-Pad up slot: dimmed (bluish gray) when she is not calling, lit (bluish white, with
 // glow) when she does "Hey, Listen". Follows the HUD's D-Pad position and its opacity.
 void DrawNaviIcon() {
-    // Ajuste fino
+    // Fine tuning
     const float kSizeUnits = 16.0f; // side of the slot (same as the other D-Pad items), in HUD units
-    const float kScale = 1.0f;      // multiplicador do tamanho do desenho
-    const float kOffsetX = 0.0f;    // deslocamento extra, em unidades do HUD
+    const float kScale = 1.0f;      // drawing size multiplier
+    const float kOffsetX = 0.0f;    // extra offset, in HUD units
     const float kOffsetY = 0.0f;
 
     if (!RemakeControls_IsEnabled() || gPlayState == nullptr) {
@@ -318,7 +320,7 @@ void DrawNaviIcon() {
         dl->AddCircleFilled(c, s * 0.33f, IM_COL32(170, 225, 255, (int)(70.0f * glowA)), 32);
     }
 
-    // Quatro asas: um par de cima (maior) e um par de baixo (menor)
+    // Four wings: a top pair (larger) and a bottom pair (smaller)
     const int wingA = (int)((float)mix(110, 215) * hudAlpha);
     const ImU32 wingCol = IM_COL32(mix(85, 215), mix(100, 240), mix(120, 255), wingA);
     ImVec2 pts[14];
@@ -346,7 +348,29 @@ extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
     sNaviCalling = lit != 0;
 }
 
+
+// Ghost icon that follows the finger while an item is dragged in the tabbed pause menu (touch).
+void DrawTouchDragGhost() {
+    int item;
+    float u, v;
+    if (!KaleidoTouch_GetDrag(&item, &u, &v)) {
+        return;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float H = vp->Size.y;
+    const float cx = vp->Pos.x + vp->Size.x * 0.5f + u * H * 0.5f;
+    const float cy = vp->Pos.y + H * 0.5f - v * H * 0.5f - H * 0.10f; // above the finger so it stays visible
+    const float r = H * 0.075f;
+    dl->AddCircleFilled(ImVec2(cx, cy), r * 1.15f, IM_COL32(0, 0, 0, 150), 32);
+    dl->AddCircle(ImVec2(cx, cy), r * 1.15f, IM_COL32(236, 200, 116, 230), 32, 2.0f);
+    if (ImTextureID tex = GetItemTexture(item)) {
+        dl->AddImage(tex, ImVec2(cx - r, cy - r), ImVec2(cx + r, cy + r));
+    }
+}
+
 void RemakeControlsOverlay_Draw() {
+    DrawTouchDragGhost();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     const ImGuiIO& io = ImGui::GetIO();
@@ -433,7 +457,7 @@ void RemakeControlsOverlay_Draw() {
     // Proportional measures relative to screen height (values taken from the reference image, 1080p)
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.47f;
-    const float slotBase = H * 0.134f; // lado do slot comum
+    const float slotBase = H * 0.134f; // side of a regular slot
     const float spacing = H * 0.213f;  // distance between slot centers
 
     auto drawSlot = [&](int pos) {
@@ -443,7 +467,7 @@ void RemakeControlsOverlay_Draw() {
         const float focus = fmaxf(0.0f, 1.0f - d); // 1 = at the center, 0 = one item or more away
         float alpha = 0.55f + 0.45f * focus;
         if (d > 2.0f) {
-            alpha *= fmaxf(0.0f, 3.0f - d); // some nas pontas da faixa
+            alpha *= fmaxf(0.0f, 3.0f - d); // fades out at the ends of the strip
         }
         alpha *= sFade;
         if (alpha <= 0.01f) {
@@ -457,7 +481,7 @@ void RemakeControlsOverlay_Draw() {
         const ImVec2 mx(c.x + half, c.y + half);
         const float round = size * 0.05f;
 
-        // Preenchimento: marrom escuro no slot comum, dourado claro no selecionado
+        // Fill: dark brown on a regular slot, light gold on the selected one
         const int fr = (int)(46.0f + 130.0f * focus);
         const int fg = (int)(36.0f + 102.0f * focus);
         const int fb = (int)(24.0f + 42.0f * focus);
@@ -472,7 +496,7 @@ void RemakeControlsOverlay_Draw() {
             }
         }
 
-        // Moldura: borda escura, filete interno e cantos ornamentados
+        // Frame: dark border, inner fillet and ornamented corners
         const float inset = size * 0.04f;
         dl->AddRect(mn, mx, IM_COL32(18, 13, 8, (int)(255.0f * alpha)), round, 0, 2.0f);
         dl->AddRect(ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mx.y - inset),
@@ -495,7 +519,7 @@ void RemakeControlsOverlay_Draw() {
                          ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
         }
 
-        // Quantidade no canto inferior direito do slot
+        // Amount in the bottom-right corner of the slot
         int ammo = 0;
         bool full = false;
         if (GetAmmoInfo(item, &ammo, &full)) {
@@ -535,7 +559,7 @@ void RemakeControlsOverlay_Draw() {
 
     const int fadeA = (int)(255.0f * sFade);
 
-    // Setas dos dois lados do slot selecionado
+    // Arrows on both sides of the selected slot
     {
         const float ax = slotBase * 0.80f;
         const float aw = slotBase * 0.08f;
@@ -547,7 +571,7 @@ void RemakeControlsOverlay_Draw() {
                               col);
     }
 
-    // Nome do item selecionado
+    // Name of the selected item
     const char* name = GetItemName(gSaveContext.inventory.items[slots[sel]]);
     if (name[0] != '\0') {
         DrawTextCentered(dl, name, ImVec2(cx, cy + H * 0.206f), H * 0.052f, IM_COL32(255, 255, 255, fadeA));
@@ -571,7 +595,7 @@ void RemakeControlsOverlay_Draw() {
                           bh * 0.5f);
     }
 
-    // Dica "Select" com as teclas L e R
+    // Hint "Select" with the L and R keys
     {
         const char* label = "Select";
         const float fs = H * 0.028f;

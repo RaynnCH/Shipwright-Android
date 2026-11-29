@@ -19,5 +19,5 @@ int Player_GetThirdPersonAimScore(int* kind);
 //   opacity:     maximum opacity, from 0 to 1
 //   ammo:        ammo next to the ring (-1 = do not show)
 //   score:       minigame counter below the ammo (-1 = do not show)
-//   scoreKind:   1 = acertos na Galeria de Tiro, 2 = pontos no arco a cavalo
+//   scoreKind:   1 = hits in the Shooting Gallery, 2 = points in horseback archery
 void ThirdPersonAimReticle_Draw(bool aiming, float sizePercent, float opacity, int ammo, int score, int scoreKind);

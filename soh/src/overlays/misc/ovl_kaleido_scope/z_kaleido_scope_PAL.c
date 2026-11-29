@@ -1444,13 +1444,14 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
 //   ITEM_PAGE_SHIFT_X       grid shift to the left
 //   ITEM_PAGE_SHIFT_INFO_X  the same shift in the info panel coordinates (L/R arrows), which draws
 //                           at a scale of ~0.758 relative to the screen
-//   ITEM_DETAIL_X           borda esquerda do painel direito
+//   ITEM_DETAIL_X           left border of the right panel
 // ---------------------------------------------------------------------------------------------------------------
 #define ITEM_PAGE_SHIFT_X 64.0f
 #define ITEM_PAGE_SHIFT_INFO_X 84
 
 // Table of item menu slot positions (defined in z_kaleido_item.c).
 extern s16 gKaleidoItemSlotLayout[24][2];
+extern void KaleidoScope_TouchCacheItemSlots(PlayState* play);
 extern s16 KaleidoScope_GetItemSlotIconSize(s16 slot);
 extern s16 KaleidoScope_GetItemSlotFrameRight(s16 slot);
 extern s16 KaleidoScope_GetItemSlotFrameBottom(s16 slot);
@@ -1517,7 +1518,7 @@ static f32 KaleidoScope_GetMapPageShiftX(PauseContext* pauseCtx) {
 }
 
 // Blue strip with the name (and the original footer's "A to Equip"): hidden on the Items and Equipment tabs, which draw the name
-// por conta propria (painel de detalhes / dentro do oval).
+// on its own (details panel / inside the oval).
 static bool KaleidoScope_HideNamePanel(PauseContext* pauseCtx) {
     return KaleidoScope_IsTabbedItemPage(pauseCtx) || KaleidoScope_IsTabbedEquipPage(pauseCtx) ||
            KaleidoScope_IsTabbedQuestPage(pauseCtx) || KaleidoScope_IsTabbedMapPage(pauseCtx);
@@ -1819,6 +1820,9 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                                  -(f32)WREG(3) / 100.0f, MTXMODE_NEW);
                 Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
                 Matrix_RotateX(-pauseCtx->unk_1F4 / 100.0f, MTXMODE_APPLY);
+                if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
+                    KaleidoScope_TouchCacheItemSlots(play);
+                }
 
                 gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
@@ -1877,7 +1881,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                     RandoKaleido_DrawMiscCollectibles(play);
                 } else {
                     // Tabbed menu: the stone background is removed; the background and frames are drawn by code
-                    // (KaleidoScope_DrawQuestFrames) e a moldura dourada faz o papel do cursor
+                    // (KaleidoScope_DrawQuestFrames) and the gold frame acts as the cursor
                     if (!KaleidoScope_IsTabbedQuestPage(pauseCtx)) {
                         POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->questPageVtx,
                                                                       sQuestStatusTexs[gSaveContext.language]);
@@ -1899,7 +1903,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
                 // Tabbed menu: the background and frames are drawn by code (KaleidoScope_DrawEquipment) and the
-                // moldura dourada faz o papel do cursor de cantos amarelos
+                // gold frame acts as the yellow-corner cursor
                 if (!KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
                     POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->equipPageVtx,
                                                                   sEquipmentTexs[gSaveContext.language]);
@@ -3295,7 +3299,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
 
     for (phi_t4 = 0, phi_t2 = 0, phi_t5 = 58; phi_t4 < 4; phi_t4++, phi_t5 -= 32) {
         for (phi_t1 = -96, phi_t3 = 0; phi_t3 < 6; phi_t3++, phi_t2 += 4, phi_t1 += 32) {
-            // Posicao vinda da tabela de layout (z_kaleido_item.c): centro do icone -> canto superior esquerdo.
+            // Position from the layout table (z_kaleido_item.c): icon center -> top-left corner.
             {
                 s16 slotIdx = phi_t4 * 6 + phi_t3;
                 s16 iconSize = KaleidoScope_GetItemSlotIconSize(slotIdx);
@@ -3567,8 +3571,8 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
         pauseCtx->equipVtx[phi_t4 + 0].v.tc[0] = pauseCtx->equipVtx[phi_t4 + 0].v.tc[1] =
             pauseCtx->equipVtx[phi_t4 + 1].v.tc[1] = pauseCtx->equipVtx[phi_t4 + 2].v.tc[0] = 0;
 
-        // As coordenadas de textura acompanham a resolucao do framebuffer do Link (PAUSE_EQUIP_PLAYER_*):
-        // largura toda e a altura do tile carregado em DrawEquipmentImage (4096 / (largura * 2) linhas), em s10.5.
+        // Texture coordinates follow the resolution of Link's framebuffer (PAUSE_EQUIP_PLAYER_*):
+        // full width and tile height loaded in DrawEquipmentImage (4096 / (width * 2) rows), in s10.5.
         pauseCtx->equipVtx[phi_t4 + 1].v.tc[0] = pauseCtx->equipVtx[phi_t4 + 3].v.tc[0] =
             PAUSE_EQUIP_PLAYER_WIDTH << 5;
 
@@ -3599,7 +3603,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
     }
 
     // Tabbed menu: Link's image (quad 80..83) sits in the central panel. Its drawing extends the
-    // altura em 80 unidades (ver KaleidoScope_DrawEquipmentImage), entao aqui a altura inicial e 32.
+    // height in 80 units (see KaleidoScope_DrawEquipmentImage), so the initial height here is 32.
     if (KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
         s16 linkX;
         s16 linkTop;
@@ -3611,7 +3615,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
         pauseCtx->equipVtx[80].v.ob[1] = pauseCtx->equipVtx[81].v.ob[1] = linkTop + pauseCtx->offsetY;
         pauseCtx->equipVtx[82].v.ob[1] = pauseCtx->equipVtx[83].v.ob[1] = linkTop + pauseCtx->offsetY - 32;
     } else {
-        // Layout classico: o quadrilatero continua 64 x 112, mas o framebuffer do Link tem outra proporcao.
+        // Classic layout: the quad stays 64 x 112, but Link's framebuffer has a different ratio.
         // Uses only the central strip of the texture (same 64:112 ratio) so Link is not stretched.
         s32 cropW = (PAUSE_EQUIP_PLAYER_HEIGHT * 64) / 112;
 
@@ -4874,7 +4878,7 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
         }
     }
 
-    // Caixas dos botoes L e R nas pontas
+    // L and R button boxes at the ends
     KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 74, 56, 34, alpha);
     KaleidoScope_TabBarFill(play, TAB_FIRST_X + 4 * TAB_WIDTH + 8, 5, TAB_FIRST_X + 4 * TAB_WIDTH + 22, 17, 74, 56, 34,
                             alpha);
@@ -5005,7 +5009,7 @@ static s32 KaleidoScope_ItemHasAmmo(u16 item) {
 // ---------------------------------------------------------------------------------------------------------------
 // Tabbed menu text: uses the atlas of the Lora font from z_kaleido_tabfont.h (generated by gen_font.py).
 // Horizontal text positions are in quarters of a screen unit (xq); "sc" is the scale in percent
-// (100 = 4 texels por unidade, ou seja, ~9 unidades de altura de fonte).
+// (100 = 4 texels per unit, i.e. ~9 units of font height).
 // ---------------------------------------------------------------------------------------------------------------
 static u8 sTabFontTex[TABFONT_TEXEL_COUNT];
 static bool sTabFontReady = false;
@@ -5016,7 +5020,7 @@ static void KaleidoScope_FontInit(void) {
     if (sTabFontReady) {
         return;
     }
-    // O atlas guarda 4 bits de alfa por texel; o IA8 usa intensidade maxima (F) e esse alfa
+    // The atlas stores 4 bits of alpha per texel; IA8 uses max intensity (F) and this alpha
     for (i = 0; i < TABFONT_TEXEL_COUNT / 2; i++) {
         sTabFontTex[i * 2] = 0xF0 | (sTabFontPacked[i] >> 4);
         sTabFontTex[i * 2 + 1] = 0xF0 | (sTabFontPacked[i] & 0x0F);
@@ -5181,7 +5185,7 @@ static const TabItemText* KaleidoScope_FindItemText(u16 item) {
     return NULL;
 }
 
-// Quantidade e maximo mostrados no painel (as flechas magicas usam a municao do arco)
+// Amount and maximum shown in the panel (magic arrows use the bow's ammo)
 static bool KaleidoScope_GetItemQty(u16 item, s32* qty, s32* maxQty) {
     if (KaleidoScope_ItemHasAmmo(item)) {
         *qty = (s32)AMMO(item);
@@ -5289,7 +5293,7 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
         s32 nameWq = KaleidoScope_FontWidthQ(text->name, -1, nameSc);
         s32 qtyWq = 0;
         s32 maxWq = 0;
-        s32 sepWq = 13 * 4; // espaco + losango + espaco, em quartos de unidade
+        s32 sepWq = 13 * 4; // space + diamond + space, in quarter units
         s32 lineH = (TABFONT_GH * DETAIL_NAME_SC / 100) / 4 + 1;
         s32 maxDy = (TABFONT_ASCENT * (DETAIL_NAME_SC - DETAIL_MAX_SC) / 100 + 2) / 4;
         bool stacked = false;
@@ -5345,14 +5349,14 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
 
         dividerY = nameY + lineH + 2;
 
-        // Divisor com losango no centro
+        // Divider with a diamond in the center
         KaleidoScope_SetupFillState(play);
         KaleidoScope_TabBarFill(play, panelL + 4, dividerY, centerX - 6, dividerY + 1, 120, 92, 52, alpha);
         KaleidoScope_TabBarFill(play, centerX + 7, dividerY, panelR - 4, dividerY + 1, 120, 92, 52, alpha);
         KaleidoScope_DrawDiamond(play, centerX, dividerY, 2, 150, 118, 66, alpha);
         gDPPipeSync(POLY_OPA_DISP++);
 
-        // Descricao e custo de magia (so se o painel for largo o bastante; em 4:3 fica so o nome)
+        // Description and magic cost (only if the panel is wide enough; in 4:3 only the name remains)
         if (panelW >= 100) {
             descY = dividerY + 6;
             lines = KaleidoScope_FontDrawWrapped(play, text->desc, centerX * 4, descY, DETAIL_DESC_LINE_H, availW * 4,
@@ -5378,7 +5382,7 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
 #define EQUIP_DESC_SC 90
 #define EQUIP_DESC_LINE_H 10
 
-// Meia largura da elipse (centro cxs/cys, semi-eixos hws/hhs) na altura y
+// Half width of the ellipse (center cxs/cys, semi-axes hws/hhs) at height y
 static s32 KaleidoScope_EquipOvalChord(f32 cys, f32 hws, f32 hhs, s32 y) {
     f32 t = ((f32)y + 0.5f - cys) / hhs;
 
@@ -5415,7 +5419,7 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // Degrade escuro na parte de baixo do oval (faixas de 1 unidade, do tamanho da corda da elipse naquela altura)
+    // Dark gradient at the bottom of the oval (1-unit bands, sized to the ellipse chord at that height)
     gradStart = (s32)(cys + hhs * 0.05f);
     gradEnd = (s32)(cys + hhs) - 2;
     KaleidoScope_SetupFillState(play);
@@ -5474,7 +5478,7 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
             dividerY = nameY + nameH + 3;
         }
 
-        // Divisor com losango no centro
+        // Divider with a diamond in the center
         halfDiv = KaleidoScope_EquipOvalChord(cys, hws, hhs, dividerY) - 8;
         if (halfDiv > 46) {
             halfDiv = 46;
@@ -5511,7 +5515,7 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
 #define TAB_RUPEE_ICON_W 16
 #define TAB_RUPEE_ICON_H 16
 
-// Formata com ponto de milhar (1.000), como no remake em portugues
+// Formats with a thousands separator (1.000), as the remake does in Portuguese
 static void KaleidoScope_FormatThousands(char* out, size_t size, s32 value) {
     if (value >= 1000) {
         snprintf(out, size, "%d.%03d", (int)(value / 1000), (int)(value % 1000));
@@ -5558,8 +5562,8 @@ static void KaleidoScope_DrawTabBarRupees(PlayState* play) {
     maxStr[0] = '/';
     KaleidoScope_FormatThousands(maxStr + 1, sizeof(maxStr) - 1, capacity);
 
-    // Tenta, em ordem: numero grande + "/maximo", so o numero grande, so o numero pequeno.
-    // Com TAB_RUPEE_MIN_ROOM garantido, a ultima opcao sempre cabe (o contador original so some se couber).
+    // Tries, in order: big number + "/max", only the big number, only the small number.
+    // With TAB_RUPEE_MIN_ROOM guaranteed, the last option always fits (the original counter only disappears if it fits).
     maxW = KaleidoScope_PixelTextWidth(maxStr, 1);
     numW = KaleidoScope_PixelTextWidth(num, 2);
     maxX = endX - maxW;
@@ -5617,7 +5621,7 @@ static void KaleidoScope_DrawTabBarRupees(PlayState* play) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Dicas do rodape (canto inferior direito), como no remake: "Selecionar (A)" e "Voltar (B)".
+// Footer hints (bottom-right corner), as in the remake: "Select (A)" and "Back (B)".
 // ---------------------------------------------------------------------------------------------------------------
 #define FOOTER_STRIP_T 221
 #define FOOTER_SC 94
@@ -5649,7 +5653,7 @@ static void KaleidoScope_DrawFooterHints(PlayState* play) {
     s32 badgeBx = x2 + backW + gap + 5;
     s32 hintW;
 
-    // Faixa escura translucida atras das dicas
+    // Translucent dark strip behind the hints
     KaleidoScope_SetupFillState(play);
     KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, SCREEN_HEIGHT, 18, 13, 10, (u8)(alpha * 7 / 10));
     KaleidoScope_DrawFooterBadge(play, badgeAx, cy, alpha);
@@ -5685,7 +5689,7 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
         KaleidoScope_TabBarFill(play, l, y, r, y + 2, 0, 0, 0, (u8)(alpha * 22 / 255));
     }
 
-    // Vinheta no topo e na base
+    // Vignette at the top and bottom
     for (i = 0; i < 6; i++) {
         u8 a = (u8)(alpha * ((6 - i) * 14) / 255);
         KaleidoScope_TabBarFill(play, l, TAB_BAR_H + 1 + i * 3, r, TAB_BAR_H + 4 + i * 3, 0, 0, 0, a);
@@ -5707,7 +5711,7 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
 
 // ---------------------------------------------------------------------------------------------------------------
 // Collection tab, as in the remake: black left panel with the highlighted item (name, divider and description) and, on the right,
-// um hexagono de bronze com os medalhoes nos vertices e as pedras espirituais no centro. As posicoes dos slots vem de
+// a bronze hexagon with the medallions at the vertices and the spiritual stones in the center. Slot positions come from
 // z_kaleido_collect.c (sQuestSlotLayout); here only what sits behind the icons (background and frames) and the panel is drawn.
 // ---------------------------------------------------------------------------------------------------------------
 #define QUEST_PANEL_EDGE 128
@@ -5742,7 +5746,7 @@ static const QuestSlotText sQuestSlotTexts[25] = {
     { "Piece of Heart", "Collect four pieces to gain a new heart container." },
 };
 
-// Formas suaves: os discos e as pontas do hexagono usam texturas IA8 64x64 com borda anti-serrilhada (4 bits de alfa),
+// Smooth shapes: the discs and hexagon tips use 64x64 IA8 textures with an anti-aliased edge (4 bits of alpha),
 // generated once by code and stretched with bilinear filtering; the straight parts are rectangles with 1/4-unit
 // precision (~1 pixel). So nothing looks "stepped", unlike the other tabs.
 #define QUEST_AA_TEX 64
@@ -5805,7 +5809,7 @@ static void KaleidoScope_QuestTexBind(PlayState* play, s32 which) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Retangulo solido (coordenadas em quartos de unidade) amostrando o centro opaco da textura do disco
+// Solid rectangle (coordinates in quarter units) sampling the opaque center of the disc texture
 static void KaleidoScope_QuestSolidQ(PlayState* play, s32 l, s32 t, s32 r, s32 b, u8 cr, u8 cg, u8 cb, u8 ca) {
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -5815,7 +5819,7 @@ static void KaleidoScope_QuestSolidQ(PlayState* play, s32 l, s32 t, s32 r, s32 b
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Textura inteira esticada no retangulo (quartos de unidade)
+// Whole texture stretched over the rectangle (quarter units)
 static void KaleidoScope_QuestTexRectQ(PlayState* play, s32 l, s32 t, s32 r, s32 b, u8 cr, u8 cg, u8 cb, u8 ca) {
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -5826,7 +5830,7 @@ static void KaleidoScope_QuestTexRectQ(PlayState* play, s32 l, s32 t, s32 r, s32
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Disco de raio rq (quartos de unidade) centrado em (cxq, cyq); a textura deixa 1 texel de folga na borda
+// Disc of radius rq (quarter units) centered at (cxq, cyq); the texture leaves 1 texel of margin at the edge
 static void KaleidoScope_QuestDiscQ(PlayState* play, s32 cxq, s32 cyq, s32 rq, u8 cr, u8 cg, u8 cb, u8 ca) {
     s32 half = (rq * 32 + 15) / 31;
 
@@ -5868,7 +5872,7 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
     }
     KaleidoScope_TabBarFill(play, l, 0, QUEST_PANEL_EDGE, SCREEN_HEIGHT, 6, 6, 9, alpha);
 
-    // Hexagono: parte reta do meio (retangulos solidos)...
+    // Hexagon: straight middle part (solid rectangles)...
     KaleidoScope_QuestTexBind(play, QUEST_TEX_DISC);
     for (k = 0; k < 4; k++) {
         s32 rq = sHexLayers[k].r * 4;
@@ -5879,7 +5883,7 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
                                  sHexLayers[k].cb, alpha);
     }
 
-    // ...e as quatro pontas inclinadas (texturas triangulares anti-serrilhadas)
+    // ...and the four slanted tips (anti-aliased triangular textures)
     for (i = 0; i < 4; i++) {
         KaleidoScope_QuestTexBind(play, QUEST_TEX_TR + i);
         for (k = 0; k < 4; k++) {
@@ -5894,14 +5898,14 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
         }
     }
 
-    // Faixa central das pedras espirituais
+    // Central strip of the spiritual stones
     KaleidoScope_GetQuestSlotCenterQ(18, &lxq, &dummyY, &ringR);
     KaleidoScope_GetQuestSlotCenterQ(20, &rxq, &dummyY, &ringR);
     KaleidoScope_SetupFillState(play);
     KaleidoScope_TabBarFill(play, lxq / 4 - 18, hcy / 4 - 16, rxq / 4 + 18, hcy / 4 + 16, 150, 118, 66, alpha);
     KaleidoScope_TabBarFill(play, lxq / 4 - 17, hcy / 4 - 15, rxq / 4 + 17, hcy / 4 + 15, 60, 44, 28, alpha);
 
-    // Molduras redondas
+    // Round frames
     KaleidoScope_QuestTexBind(play, QUEST_TEX_DISC);
     for (slot = 0; slot < 25; slot++) {
         s32 sxq;
@@ -6006,7 +6010,7 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
     lineH = (TABFONT_GH * nameSc / 100) / 4 + 1;
     KaleidoScope_FontDraw(play, nameBuf, -1, QUEST_PANEL_CX * 4 - nameWq / 2, nameY, nameSc, 255, 244, 214, alpha);
 
-    // Divisor com losango
+    // Divider with a diamond
     dividerY = nameY + lineH + 3;
     halfDiv = 46;
     KaleidoScope_SetupFillState(play);
@@ -6038,9 +6042,9 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
 #define MAP_SIDEBAR_BTN_STEP 38
 
 typedef enum {
-    MAP_SIDEBAR_VIEW_MAIN,    // Salvar / Carregar / Configuracoes
-    MAP_SIDEBAR_VIEW_SLOTS,   // Arquivo 1..3 / Voltar
-    MAP_SIDEBAR_VIEW_CONFIRM, // aviso + Carregar / Cancelar
+    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Settings
+    MAP_SIDEBAR_VIEW_SLOTS,   // File 1..3 / Back
+    MAP_SIDEBAR_VIEW_CONFIRM, // warning + Load / Cancel
 } MapSidebarView;
 
 typedef enum {
@@ -6265,15 +6269,15 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
             break;
 
         case MAP_SIDEBAR_VIEW_SLOTS:
-            if (sMapSidebarIndex == 3) { // Voltar
+            if (sMapSidebarIndex == 3) { // Back
                 KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                 KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, MAP_SIDEBAR_LOAD);
             } else if (!KaleidoScope_MapSidebarSlotUsable(sMapSidebarIndex)) {
-                KaleidoScope_MapSidebarSfx(NA_SE_SY_ERROR); // slot vazio ou incompativel
+                KaleidoScope_MapSidebarSfx(NA_SE_SY_ERROR); // empty or incompatible slot
             } else {
                 KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                 sMapSidebarSlot = sMapSidebarIndex;
-                KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_CONFIRM, 1); // comeca em "Cancelar"
+                KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_CONFIRM, 1); // starts on "Cancel"
             }
             break;
 
@@ -6321,7 +6325,7 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
 
     KaleidoScope_SetupFillState(play);
 
-    // Painel escuro da esquerda
+    // Dark left panel
     KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X, TAB_BAR_H + 10, MAP_SIDEBAR_X + MAP_SIDEBAR_W, SCREEN_HEIGHT - 16, 16,
                             12, 10, (u8)(alpha * 200 / 255));
 
@@ -6339,7 +6343,7 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
         } else {
             KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 46, 34, 24, alpha);
         }
-        // Borda de 1 unidade (topo, base e direita)
+        // 1-unit border (top, bottom and right)
         KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 120, 92, 52, alpha);
         KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 120, 92, 52, alpha);
         KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 120, 92, 52, alpha);

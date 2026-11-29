@@ -949,6 +949,7 @@ public class MainActivity extends SDLActivity{
     native void integratedTouchButton(int mask, boolean down);
     native void integratedTouchStick(int x, int y);
     native void integratedTouchReset();
+    native void integratedPauseTouch(int action, float x, float y, float aspect, int hud);
     native void integratedTouchLayout(float[] anchors, boolean active, boolean naviUtilityIcon);
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {

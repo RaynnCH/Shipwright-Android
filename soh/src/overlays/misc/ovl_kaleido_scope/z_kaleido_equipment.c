@@ -137,11 +137,11 @@ bool KaleidoScope_IsTabbedEquipPage(PauseContext* pauseCtx);
 // Framing of Link on the Equipment tab (tabbed menu). Values are offsets from the base pose below,
 // and the current pose approaches the target on each draw (smooth transition instead of an instant switch).
 typedef struct {
-    f32 dx;       // deslocamento de pos.x
-    f32 dy;       // deslocamento de pos.y
-    f32 dz;       // deslocamento de pos.z
-    f32 scaleMul; // multiplicador de scale
-    s16 rotAdd;   // somado a rot.y (0x8000 = de costas)
+    f32 dx;       // pos.x offset
+    f32 dy;       // pos.y offset
+    f32 dz;       // pos.z offset
+    f32 scaleMul; // scale multiplier
+    s16 rotAdd;   // added to rot.y (0x8000 = facing away)
 } EquipLinkFraming;
 
 typedef enum {
@@ -151,7 +151,7 @@ typedef enum {
     // (tunics: no framing of their own, as in the remake; switching tunic already highlights all of Link)
 } EquipLinkFramingId;
 
-// Escala base do Link dentro do oval (o oval e bem maior que o antigo painel). Ajuste ao vivo:
+// Base scale of Link inside the oval (the oval is much larger than the old panel). Live tuning:
 //   set gEnhancements.EquipPose.BaseScale 1.12   set gEnhancements.EquipPose.BaseY 0
 #define EQUIP_LINK_BASE_SCALE 1.12f
 
@@ -173,7 +173,7 @@ static EquipLinkFramingId KaleidoScope_GetEquipLinkFramingId(PlayState* play) {
     }
 
     slot = pauseCtx->cursorPoint[PAUSE_EQUIP];
-    if ((slot & 3) == 0) { // coluna das melhorias
+    if ((slot & 3) == 0) { // upgrades column
         return EQUIP_FRAMING_DEFAULT;
     }
 
@@ -281,15 +281,15 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 //   cursorX: 0 melhoria (bolsa/aljava, bombas, forca, escama), 1..3 equipamento
 // This way equip logic, ownership (gBitFlags) and the C buttons do not change.
 //
-// Disposicao (celulas de 34, moldura de 32, icone de 28):
-//   esquerda : coluna A = 4 melhorias, coluna B = 3 botas
-//   centro   : painel do Link
-//   direita  : espadas / escudos / tunicas (3 x 3)
+// Layout (cells of 34, frame of 32, icon of 28):
+//   left  : column A = 4 upgrades, column B = 3 boots
+//   center   : Link panel
+//   right : swords / shields / tunics (3 x 3)
 // ---------------------------------------------------------------------------------------------------------------
-#define EQUIP_FRAME_GROW 2        // quanto o slot selecionado cresce por lado
+#define EQUIP_FRAME_GROW 2        // how much the selected slot grows per side
 #define EQUIP_DRAW_EMPTY_FRAMES 1 // 1 = also draws a frame on slots the player does not have yet
 
-// Tamanhos por grupo, como no remake: espadas > escudos > tunicas (hw/hh = meia largura/meia altura da moldura;
+// Sizes per group, as in the remake: swords > shields > tunics (hw/hh = half width/half height of the frame;
 // icon = icon side). Upgrades and boots (left column) use the same size among themselves.
 #define EQUIP_SWORD_HW 20
 #define EQUIP_SWORD_HH 26
@@ -304,13 +304,13 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 #define EQUIP_LEFT_HH 19
 #define EQUIP_LEFT_ICON 34
 
-// Oval do Link (centro, meia largura e meia altura). Proporcao ~0,74 como no remake.
+// Link oval (center, half width and half height). Ratio ~0.74 as in the remake.
 #define EQUIP_OVAL_CX -4
 #define EQUIP_OVAL_CY -14
 #define EQUIP_OVAL_HW 71
 #define EQUIP_OVAL_HH 96
-#define EQUIP_OVAL_SEGMENTS 72 // lados do poligono que aproxima a elipse (multiplo de EQUIP_OVAL_CHUNK)
-#define EQUIP_OVAL_CHUNK 24    // segmentos por carga de vertices (maximo 30)
+#define EQUIP_OVAL_SEGMENTS 72 // sides of the polygon approximating the ellipse (multiple of EQUIP_OVAL_CHUNK)
+#define EQUIP_OVAL_CHUNK 24    // segments per vertex load (max 30)
 
 // Offset of the page arrows (L/R), in info panel units, outward from the grid
 #define EQUIP_ARROW_SHIFT_INFO 32
@@ -323,11 +323,11 @@ static const s16 sEquipSlotCenter[16][2] = {
     { -164, -4 }, { 96, -30 }, { 138, -30 }, { 180, -30 },
     // linha 2: melhoria | tunicas
     { -164, -46 }, { 96, -79 }, { 138, -79 }, { 180, -79 },
-    // linha 3: melhoria | botas (coluna B, a esquerda, intercaladas com as melhorias)
+    // row 3: upgrade | boots (column B, on the left, interleaved with the upgrades)
     { -164, -88 }, { -116, 17 }, { -116, -25 }, { -116, -67 },
 };
 
-// Tamanho da moldura (meia largura / meia altura) e do icone de um slot
+// Size of a slot frame (half width / half height) and of its icon
 static void KaleidoScope_EquipGetSlotSize(s16 slot, s16* hw, s16* hh, s16* icon) {
     s16 row = slot >> 2;
     s16 col = slot & 3;
@@ -393,7 +393,7 @@ s16 KaleidoScope_GetEquipArrowShiftInfo(bool right) {
     return right ? EQUIP_ARROW_SHIFT_INFO : -EQUIP_ARROW_SHIFT_INFO;
 }
 
-// O jogador tem o item/melhoria deste slot?
+// Does the player have the item/upgrade for this slot?
 static bool KaleidoScope_EquipSlotOwned(s16 slot) {
     s16 row = slot >> 2;
     s16 col = slot & 3;
@@ -414,7 +414,7 @@ static bool KaleidoScope_EquipSlotEquipped(s16 slot) {
     return (col != 0) && (CUR_EQUIP_VALUE(row) == col);
 }
 
-// O cursor pode parar neste slot?
+// Can the cursor stop on this slot?
 static bool KaleidoScope_EquipSlotSelectable(s16 slot, bool pauseAnyCursor) {
     if ((slot & 3) != 0 && pauseAnyCursor) {
         return true;
@@ -422,7 +422,7 @@ static bool KaleidoScope_EquipSlotSelectable(s16 slot, bool pauseAnyCursor) {
     return KaleidoScope_EquipSlotOwned(slot);
 }
 
-// dir: 0 esquerda, 1 direita, 2 cima, 3 baixo. Devolve o slot selecionavel mais proximo naquela direcao, ou -1.
+// dir: 0 left, 1 right, 2 up, 3 down. Returns the nearest selectable slot in that direction, or -1.
 static s16 KaleidoScope_EquipFindSlotInDir(s16 cur, s32 dir, bool pauseAnyCursor) {
     s16 best = -1;
     s32 bestCost = 0x7FFFFFFF;
@@ -559,7 +559,7 @@ static void KaleidoScope_EquipTabbedEnter(PlayState* play, bool fromLeft) {
     }
 }
 
-// Poligono de 8 pontos (retangulo com os cantos cortados), em sentido anti-horario
+// 8-point polygon (rectangle with cut corners), counter-clockwise
 static void KaleidoScope_EquipDrawPoly(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh, s16 cut, u8 r, u8 g, u8 b,
                                        u8 a) {
     Vtx* vtx = Graph_Alloc(play->state.gfxCtx, 8 * sizeof(Vtx));
@@ -608,15 +608,15 @@ static void KaleidoScope_EquipDrawPoly(PlayState* play, s16 cx, s16 cy, s16 hw, 
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Moldura de um slot: borda + miolo
+// Frame of a slot: border + inner fill
 static void KaleidoScope_EquipDrawFrame(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh, bool selected,
                                         bool equipped, bool owned, u8 alpha) {
-    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // corte dos cantos (octogono) proporcional ao tamanho
+    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // corner cut (octagon) proportional to size
     if (cut < 5) {
         cut = 5;
     }
-    u8 br, bg, bb; // borda
-    u8 fr, fg, fb; // miolo
+    u8 br, bg, bb; // border
+    u8 fr, fg, fb; // inner fill
 
     if (selected) {
         br = 255; bg = 250; bb = 230;
@@ -659,7 +659,7 @@ static void KaleidoScope_DrawEquipFrames(PlayState* play) {
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
 
-    // (O painel do Link agora e o oval, desenhado por KaleidoScope_DrawEquipOvalImage)
+    // (The Link panel is now the oval, drawn by KaleidoScope_DrawEquipOvalImage)
 
     // Frames (the selected slot last, so it sits on top)
     for (slot = 0; slot < 16; slot++) {
@@ -694,14 +694,14 @@ static void KaleidoScope_DrawEquipFrames(PlayState* play) {
 // Fills the ellipse with Link's texture (framebuffer): fan of triangles with the center + edge points.
 // Each point gets the texture coordinate matching its position on the ellipse, so Link is clipped to the oval
 // without needing a scissor. Texture coordinates follow the same convention as the original quad
-// (largura inteira = W << 5, altura do tile = 4096 / (W * 2) linhas, em s10.5).
+// (full width = W << 5, tile height = 4096 / (W * 2) rows, in s10.5).
 static void KaleidoScope_EquipDrawOvalFill(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh) {
     const s32 chunks = EQUIP_OVAL_SEGMENTS / EQUIP_OVAL_CHUNK;
     const f32 texW = (f32)(PAUSE_EQUIP_PLAYER_WIDTH << 5);
     const f32 texH = (f32)((4096 / (PAUSE_EQUIP_PLAYER_WIDTH * 2)) << 5);
-    // Recuo da amostragem nas bordas do framebuffer. Com filtro bilinear, amostrar perto da borda le texels vizinhos
+    // Sampling inset at the framebuffer edges. With bilinear filtering, sampling near the edge reads neighboring texels
     // that "wrap around" and show the top of Link (the neck) at the base of the oval. A ~1.5 texel inset was not enough
-    // (o vazamento tem varios texels), entao o padrao agora e 8 texels (~3% da altura). O recuo e uniforme em U e V
+    // (the bleed spans several texels), so the default is now 8 texels (~3% of the height). The inset is uniform in U and V
     // (the oval's ratio is ~3:4, the framebuffer's), so Link only appears ~3% bigger, without distortion.
     // Adjustable live via the CVar gEnhancements.EquipPose.OvalInset (in framebuffer texels).
     const f32 insetTexels = CLAMP(CVarGetFloat(CVAR_ENHANCEMENT("EquipPose.OvalInset"), 8.0f), 0.0f, 40.0f);
@@ -715,7 +715,7 @@ static void KaleidoScope_EquipDrawOvalFill(PlayState* play, s16 cx, s16 cy, s16 
     for (chunk = 0; chunk < chunks; chunk++) {
         Vtx* vtx = Graph_Alloc(play->state.gfxCtx, (EQUIP_OVAL_CHUNK + 2) * sizeof(Vtx));
 
-        // vertice 0: centro
+        // vertex 0: center
         vtx[0].v.ob[0] = cx;
         vtx[0].v.ob[1] = cy;
         vtx[0].v.ob[2] = 0;
@@ -804,7 +804,7 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer), but with bilinear filtering, because the
-    // oval e bem maior que o quadro antigo.
+    // oval is much larger than the old frame.
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
@@ -819,7 +819,7 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
 
     KaleidoScope_EquipDrawOvalFill(play, cx, cy, EQUIP_OVAL_HW, EQUIP_OVAL_HH);
 
-    // 2) Aneis (cor lisa): sombra escura por fora e linha dourada por cima da borda da imagem
+    // 2) Rings (flat color): dark shadow outside and a gold line over the image edge
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     KaleidoScope_EquipDrawOvalRing(play, cx, cy, EQUIP_OVAL_HW + 6, EQUIP_OVAL_HH + 6, EQUIP_OVAL_HW + 2,

@@ -58,7 +58,7 @@ bool RemakeControls_IsCornerHidden() {
 }
 
 // N64 buttons used as "carriers" (see the summary table):
-//   ZR -> C-cima    : usar item em foco
+//   ZR -> C-up    : use focused item
 //   L  -> C-esquerdo: item anterior
 //   R  -> C-right   : next item
 //   X  -> C-down    : jump (see RemakeControls_ConsumeJumpPress; the jump itself is in z_player.c)
@@ -69,7 +69,7 @@ static const u16 kRemakeCarrierButtons = BTN_CUP | BTN_CLEFT | BTN_CRIGHT | BTN_
 #endif
 
 // Does the slot item apply to Link's current age? Uses the same tables as the pause menu
-// (gSlotAgeReqs e gItemAgeReqs), lidas ao vivo porque o SoH as altera em z_play.c.
+// (gSlotAgeReqs and gItemAgeReqs), read live because SoH changes them in z_play.c.
 static bool IsSlotUsableForCurrentAge(int slot) {
     const u8 item = gSaveContext.inventory.items[slot];
     if (item == ITEM_NONE) {
@@ -151,7 +151,7 @@ int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots) {
     return count;
 }
 
-// O item em foco vive no slot C-esquerdo (buttonItems[1] / cButtonSlots[0]).
+// The focused item lives in the C-left slot (buttonItems[1] / cButtonSlots[0]).
 // This way the HUD, ammo, the "disabled button" and all the game's usage rules work unchanged.
 // Returns false if there is no valid item for the current age.
 static bool CycleFocusedItem(PlayState* play, int dir) {
@@ -219,7 +219,7 @@ static void PlayCarouselCursorSound() {
 }
 
 // Called by Play_Update (z_play.c), right after isPaused is computed.
-// Retorna 1 se o mundo deve ficar parado neste frame.
+// Returns 1 if the world should stay frozen this frame.
 extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     if (!CVAR_REMAKE_CONTROLS_VALUE || isPaused || !CanUseCarousel(play)) {
         sCarouselOpen = false;

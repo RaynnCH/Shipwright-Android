@@ -12,7 +12,7 @@ extern const char* digitTextures[];
 // Collection tab in the tabbed menu (as in the remake): medallions at the vertices of a hexagon, spiritual stones in a central strip,
 // and a column on the right with Gold Skulltula, Piece of Heart, Stone of Agony and Gerudo Membership Card.
 // The songs left this tab. The background, frames and detail panel are drawn in z_kaleido_scope_PAL.c
-// (KaleidoScope_DrawQuestFrames / KaleidoScope_DrawQuestDetailPanel); aqui ficam o layout, a navegacao e os icones.
+// (KaleidoScope_DrawQuestFrames / KaleidoScope_DrawQuestDetailPanel); the layout, navigation and icons live here.
 // ---------------------------------------------------------------------------------------------------------------
 #define QUEST_SLOT_COUNT 25
 #define QUEST_SLOT_HEART_PIECE 24
@@ -29,33 +29,33 @@ typedef struct {
 
 // Index = game slot number (QUEST_MEDALLION_FOREST = 0 ... heart piece = 24). Slots 6..17 were the songs.
 static const QuestSlotLayout sQuestSlotLayout[QUEST_SLOT_COUNT] = {
-    { 99, 28, 28, 19 },   // 0  Medalhao da Floresta (vertice superior direito)
-    { 99, -32, 28, 19 },  // 1  Medalhao do Fogo (inferior direito)
-    { 47, -62, 28, 19 },  // 2  Medalhao da Agua (inferior)
-    { -5, -32, 28, 19 },  // 3  Medalhao do Espirito (inferior esquerdo)
-    { -5, 28, 28, 19 },   // 4  Medalhao da Sombra (superior esquerdo)
-    { 47, 58, 28, 19 },   // 5  Medalhao da Luz (superior)
+    { 99, 28, 28, 19 },   // 0  Forest Medallion (top-right vertex)
+    { 99, -32, 28, 19 },  // 1  Fire Medallion (bottom-right)
+    { 47, -62, 28, 19 },  // 2  Water Medallion (bottom)
+    { -5, -32, 28, 19 },  // 3  Spirit Medallion (bottom-left)
+    { -5, 28, 28, 19 },   // 4  Shadow Medallion (top-left)
+    { 47, 58, 28, 19 },   // 5  Light Medallion (top)
     { 0, 0, 0, 0 },       // 6..17 songs: no longer exist here
     { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },
     { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },
     { 0, 0, 0, 0 },
-    { 15, -2, 24, 14 },   // 18 Esmeralda Kokiri (centro do hexagono)
-    { 47, -2, 24, 14 },   // 19 Rubi Goron (e o centro do hexagono)
-    { 79, -2, 24, 14 },   // 20 Safira Zora
-    { 136, -19, 24, 15 }, // 21 Pedra da Agonia (coluna da direita)
-    { 136, -55, 24, 15 }, // 22 Cartao Gerudo
-    { 136, 68, 24, 15 },  // 23 Skulltula Dourada (o contador fica logo abaixo)
-    { 136, 18, 24, 15 },  // 24 Peca de Coracao
+    { 15, -2, 24, 14 },   // 18 Kokiri Emerald (center of the hexagon)
+    { 47, -2, 24, 14 },   // 19 Goron Ruby (is the center of the hexagon)
+    { 79, -2, 24, 14 },   // 20 Zora Sapphire
+    { 136, -19, 24, 15 }, // 21 Stone of Agony (right column)
+    { 136, -55, 24, 15 }, // 22 Gerudo Card
+    { 136, 68, 24, 15 },  // 23 Gold Skulltula (the counter sits just below)
+    { 136, 18, 24, 15 },  // 24 Piece of Heart
 };
 
 // Navigation: { up, down, left, right }. -1 = nothing, -3 = left page arrow, -2 = right.
 static const s8 sQuestNav[QUEST_SLOT_COUNT][4] = {
-    { 5, 1, 20, 24 },      // 0  Floresta
-    { 0, 2, 20, 21 },      // 1  Fogo
-    { 19, -1, 3, 1 },      // 2  Agua
-    { 4, 2, -3, 18 },      // 3  Espirito
-    { 5, 3, -3, 18 },      // 4  Sombra
-    { -1, 19, 4, 0 },      // 5  Luz
+    { 5, 1, 20, 24 },      // 0  Forest
+    { 0, 2, 20, 21 },      // 1  Fire
+    { 19, -1, 3, 1 },      // 2  Water
+    { 4, 2, -3, 18 },      // 3  Spirit
+    { 5, 3, -3, 18 },      // 4  Shadow
+    { -1, 19, 4, 0 },      // 5  Light
     { -1, -1, -1, -1 },    // 6..17
     { -1, -1, -1, -1 },    { -1, -1, -1, -1 },    { -1, -1, -1, -1 },    { -1, -1, -1, -1 },
     { -1, -1, -1, -1 },    { -1, -1, -1, -1 },    { -1, -1, -1, -1 },    { -1, -1, -1, -1 },
@@ -63,10 +63,10 @@ static const s8 sQuestNav[QUEST_SLOT_COUNT][4] = {
     { 5, 2, 4, 19 },       // 18 Kokiri
     { 5, 2, 18, 20 },      // 19 Goron
     { 0, 1, 19, 24 },      // 20 Zora
-    { 24, 22, 1, -2 },     // 21 Agonia
-    { 21, -1, 1, -2 },     // 22 Cartao Gerudo
+    { 24, 22, 1, -2 },     // 21 Stone of Agony
+    { 21, -1, 1, -2 },     // 22 Gerudo Card
     { -1, 24, 0, -2 },     // 23 Skulltula
-    { 23, 21, 0, -2 },     // 24 Peca de Coracao
+    { 23, 21, 0, -2 },     // 24 Piece of Heart
 };
 
 bool KaleidoScope_IsTabbedQuestPage(PauseContext* pauseCtx) {
@@ -279,7 +279,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
     gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
 
-    // Medalhoes
+    // Medallions
     for (i = 0; i < 6; i++) {
         if (CHECK_QUEST_ITEM(i)) {
             gDPPipeSync(POLY_OPA_DISP++);
@@ -290,7 +290,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
         }
     }
 
-    // Pedras espirituais
+    // Spiritual stones
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
     gDPSetEnvColor(POLY_OPA_DISP++, 0, 0, 0, 255);
@@ -302,7 +302,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
         }
     }
 
-    // Pedra da Agonia, Cartao Gerudo e Skulltula Dourada
+    // Stone of Agony, Gerudo Card and Gold Skulltula
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 

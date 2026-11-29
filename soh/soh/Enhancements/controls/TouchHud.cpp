@@ -17,12 +17,14 @@
 #include <atomic>
 #include <array>
 #include <mutex>
+#include <deque>
 extern "C" {
 #include "functions.h"
 #include "macros.h"
 #include "variables.h"
 extern PlayState* gPlayState;
 }
+extern "C" void TouchPause_Clear();
 namespace {
 std::atomic<bool> active{false};
 std::atomic<bool> naviUtilityIcon{false};
@@ -57,14 +59,45 @@ void Init() {
                    (CVarGetInteger(CVAR_SETTING("FreeLook.Enabled"), 0) ? 16 : 0) |
                    (CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"), 0) ? 32 : 0) |
                    (gPlayState && gPlayState->pauseCtx.state != 0 ? 64 : 0) |
-                   (OcarinaPlaying() ? 128 : 0);
+                   (OcarinaPlaying() ? 128 : 0) |
+                   (gPlayState && gPlayState->pauseCtx.state != 0 &&
+                            CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0)
+                        ? (1 << 24)
+                        : 0);
         const auto content = drawnContent.exchange(0);
         if (!menu && active && gPlayState != nullptr) next |= content << 8;
         state = next;
+        if (!(next & (1 << 24))) TouchPause_Clear();
         if (menu) Reset();
     });
 }
 RegisterShipInitFunc init(Init);
+}
+
+// Pause menu touch events (tabbed pause menu): Java queues them, the pause menu code polls them on the game thread.
+namespace {
+struct PauseTouchEvent { int action; float u, v; int hud; };
+std::mutex pauseTouchMutex;
+std::deque<PauseTouchEvent> pauseTouchQueue;
+}
+extern "C" void TouchPause_Push(int action, float nx, float ny, float aspect, int hud) {
+    std::lock_guard lock(pauseTouchMutex);
+    if (pauseTouchQueue.size() > 64) pauseTouchQueue.pop_front();
+    pauseTouchQueue.push_back({action, (nx - 0.5f) * 2.0f * aspect, (0.5f - ny) * 2.0f, hud});
+}
+// Returns 1 and fills the outputs while events remain. u/v: vertical-normalized screen coordinates (v = +1 top,
+// u = +aspect right), the same space the pause menu projects its slots into.
+extern "C" int TouchPause_Poll(int* action, float* u, float* v, int* hud) {
+    std::lock_guard lock(pauseTouchMutex);
+    if (pauseTouchQueue.empty()) return 0;
+    const auto e = pauseTouchQueue.front();
+    pauseTouchQueue.pop_front();
+    *action = e.action; *u = e.u; *v = e.v; *hud = e.hud;
+    return 1;
+}
+extern "C" void TouchPause_Clear() {
+    std::lock_guard lock(pauseTouchMutex);
+    pauseTouchQueue.clear();
 }
 extern "C" int RemakeControls_IsEnabled(void);
 extern "C" int TouchHud_GetState() { return state; }
@@ -151,6 +184,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchStick(JNIEnv*, jobject, jint x, jint y) {
     TouchHud_SetStick(x, y);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedPauseTouch(JNIEnv*, jobject, jint action, jfloat x, jfloat y, jfloat aspect, jint hud) {
+    TouchPause_Push(action, x, y, aspect, hud);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchReset(JNIEnv*, jobject) { TouchHud_Reset(); }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchLayout(JNIEnv* env, jobject, jfloatArray values, jboolean visible, jboolean useNaviIcon) {

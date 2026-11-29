@@ -10,10 +10,10 @@
 #define TABFONT_TEXEL_COUNT 115584
 
 typedef struct {
-    u16 cp;   // ponto de codigo Unicode
-    u8 cw;    // largura da celula em texels (multiplo de 8)
-    u8 adv;   // avanco em texels
-    u32 off;  // deslocamento (em texels) no atlas
+    u16 cp;   // Unicode code point
+    u8 cw;    // cell width in texels (multiple of 8)
+    u8 adv;   // advance in texels
+    u32 off;  // offset (in texels) in the atlas
 } TabFontGlyph;
 
 static const TabFontGlyph sTabFontGlyphs[TABFONT_GLYPH_COUNT] = {
