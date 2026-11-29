@@ -56,9 +56,7 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
 
     OPEN_DISPS(gfxCtx);
 
-    if (GameInteractor_Should(VB_OVERRIDE_AMMO_COUNT, true, &item, &ammo)) {
-        ammo = AMMO(item);
-    }
+    ammo = AMMO(item);
 
     gDPPipeSync(POLY_OPA_DISP++);
 
