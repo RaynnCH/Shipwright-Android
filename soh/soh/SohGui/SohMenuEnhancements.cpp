@@ -2200,6 +2200,15 @@ void SohMenu::AddMenuEnhancements() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintModes).Tooltip(
             "Hold A After Roll: roll with A as usual and keep A held to sprint. Toggle and Hold use the Sprint "
             "button (bind it in Controls > Manual Jump / Sprint)."));
+    static const std::map<int32_t, const char*> remakePromptMap = { { 0, "Xbox" }, { 1, "PlayStation" }, { 2, "Switch" } };
+    AddWidget(path, "Controller Prompts", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeControlsPrompts"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(remakePromptMap).Tooltip(
+            "Button names shown by the item HUD (RT / R2 / ZR, X / Sq). Switch also makes Apply Remake Gamepad "
+            "Layout swap A and B (Actions on the right button, Put Away on the bottom one), as in the "
+            "button swap diagram. Choose this before applying the layout."));
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })

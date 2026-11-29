@@ -67,7 +67,11 @@ bool Apply() {
         auto button = controller->GetButton(bitmask);
         if (button) button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
     }
-    for (const ButtonBind& b : kButtons) {
+    // Switch layout (button swap): Actions on the right button (SDL B) and Put Away on the bottom one (SDL A).
+    const bool switchLayout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0) == 2;
+    for (ButtonBind b : kButtons) {
+        if (switchLayout && b.bitmask == BTN_A) b.button = SDL_CONTROLLER_BUTTON_B;
+        else if (switchLayout && b.bitmask == BTN_L) b.button = SDL_CONTROLLER_BUTTON_A;
         auto button = controller->GetButton(b.bitmask);
         if (!button) continue;
         button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);

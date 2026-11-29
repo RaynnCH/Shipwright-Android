@@ -6,8 +6,11 @@
 #include <ship/Context.h>
 #include <fast/Fast3dGui.h>
 #include <imgui.h>
+#include <libultraship/bridge/consolevariablebridge.h>
+#include "soh/cvar_prefixes.h"
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 extern "C" {
@@ -148,6 +151,16 @@ float TextWidth(const char* text, float fs) {
 }
 
 // Texto centralizado em 'center' (horizontal e vertical), com sombra escura.
+// Button prompt style (Enhancements > Addon Gameplay > Controller Prompts): 0 = Xbox, 1 = PlayStation, 2 = Switch.
+enum PromptKind { PROMPT_USE, PROMPT_SORT };
+const char* PromptLabel(PromptKind kind) {
+    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0);
+    static const char* use[3] = { "RT", "R2", "ZR" };
+    static const char* sort[3] = { "X", "Sq", "X" };
+    const int i = style >= 0 && style <= 2 ? style : 0;
+    return kind == PROMPT_USE ? use[i] : sort[i];
+}
+
 void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs, ImU32 col) {
     const ImVec2 p(center.x - TextWidth(text, fs) * 0.5f, center.y - fs * 0.5f);
     const ImU32 shadow = IM_COL32(0, 0, 0, (col >> IM_COL32_A_SHIFT) & 0xFF);
@@ -245,7 +258,7 @@ void DrawCornerItem() {
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
         dl->AddRectFilled(bmn, bmx, IM_COL32(12, 12, 12, (int)(220.0f * alpha)), bh * 0.2f);
         dl->AddRect(bmn, bmx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), bh * 0.2f, 0, 1.0f);
-        DrawTextCentered(dl, "ZR", ImVec2(c.x, cy), bh * 0.62f, IM_COL32(235, 235, 235, (int)(255.0f * alpha)));
+        DrawTextCentered(dl, PromptLabel(PROMPT_USE), ImVec2(c.x, cy), bh * 0.62f, IM_COL32(235, 235, 235, (int)(255.0f * alpha)));
     }
 }
 
@@ -577,14 +590,17 @@ void RemakeControlsOverlay_Draw() {
         const float between = H * 0.006f;
         const float tw = TextWidth(label, fs);
         const float total = tw + gap + 4.0f * r + between;
+        // D-Pad left/right (or the left stick) pick the item while the quick select is held
         const float y = cy + H * 0.308f;
         const float startX = cx - total * 0.5f;
         DrawTextCentered(dl, label, ImVec2(startX + tw * 0.5f, y), fs, IM_COL32(255, 255, 255, fadeA));
-        const char* keys[2] = { "L", "R" };
         for (int i = 0; i < 2; i++) {
             const ImVec2 kc(startX + tw + gap + r + (float)i * (2.0f * r + between), y);
             dl->AddCircleFilled(kc, r, IM_COL32(255, 255, 255, (int)(235.0f * sFade)), 24);
-            DrawTextCentered(dl, keys[i], kc, r * 1.45f, IM_COL32(30, 30, 30, fadeA));
+            const float t = r * 0.5f;
+            const float d = i == 0 ? -1.0f : 1.0f;
+            dl->AddTriangleFilled(ImVec2(kc.x + d * t, kc.y), ImVec2(kc.x - d * t * 0.6f, kc.y - t),
+                                  ImVec2(kc.x - d * t * 0.6f, kc.y + t), IM_COL32(30, 30, 30, fadeA));
         }
     }
 
@@ -620,6 +636,7 @@ void RemakeControlsOverlay_Draw() {
         x += hintW + gap;
         const ImVec2 kc(x + r, y);
         dl->AddCircleFilled(kc, r, IM_COL32(255, 255, 255, (int)(235.0f * sFade)), 24);
-        DrawTextCentered(dl, "Y", kc, r * 1.45f, IM_COL32(30, 30, 30, fadeA));
+        DrawTextCentered(dl, PromptLabel(PROMPT_SORT), kc, r * (strlen(PromptLabel(PROMPT_SORT)) > 1 ? 1.1f : 1.45f),
+                         IM_COL32(30, 30, 30, fadeA));
     }
 }
