@@ -10,7 +10,7 @@ extern "C" {
 #include "variables.h"
 #include "macros.h"
 extern PlayState* gPlayState;
-void Player_Action_Roll(Player* this, PlayState* play);
+void Player_Action_Roll(Player* player, PlayState* play);
 }
 
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
