@@ -228,16 +228,30 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
 
     // Lê o input físico direto: L/R chegam aqui como C-esquerdo/C-direito.
     const Input* input = &play->state.input[0];
-    const bool prevPress = CHECK_BTN_ANY(input->press.button, BTN_CLEFT);
-    const bool nextPress = CHECK_BTN_ANY(input->press.button, BTN_CRIGHT);
+    // LB (C-Left) opens and holds the carousel. While it is open, D-Pad left/right or the left stick pick the
+    // previous / next item. C-Right (touch button) also picks the next item.
+    static int sLastStickDir = 0;
+    const int stickX = input->cur.stick_x;
+    const int stickDir = stickX >= 50 ? 1 : (stickX <= -50 ? -1 : 0);
+    const bool stickPrev = stickDir == -1 && sLastStickDir == 0;
+    const bool stickNext = stickDir == 1 && sLastStickDir == 0;
+    if (stickX > -30 && stickX < 30) {
+        sLastStickDir = 0;
+    } else if (stickDir != 0) {
+        sLastStickDir = stickDir;
+    }
+    const bool openPress = CHECK_BTN_ANY(input->press.button, BTN_CLEFT);
+    const bool prevPress = sCarouselOpen && (CHECK_BTN_ANY(input->press.button, BTN_DLEFT) || stickPrev);
+    const bool nextPress = sCarouselOpen && (CHECK_BTN_ANY(input->press.button, BTN_DRIGHT | BTN_CRIGHT) || stickNext);
     const bool held = CHECK_BTN_ANY(input->cur.button, BTN_CLEFT | BTN_CRIGHT);
 
     // O toque que abre o carrossel só abre: o item em foco continua o mesmo. Os toques seguintes é que trocam.
     bool justOpened = false;
     if (!sCarouselOpen) {
-        if (!(prevPress || nextPress)) {
+        if (!(openPress || CHECK_BTN_ANY(input->press.button, BTN_CRIGHT))) {
             return 0;
         }
+        sLastStickDir = stickDir; // a stick already held over does not pick an item right away
         sCarouselOpen = true;
         justOpened = true;
         ValidateFocusedItem(play); // garante um item em foco já na primeira abertura

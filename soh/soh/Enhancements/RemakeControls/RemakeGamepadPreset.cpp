@@ -30,8 +30,8 @@ struct AxisBind {
 
 // Layout of the Xbox/PlayStation controller diagram.
 const ButtonBind kButtons[] = {
-    { BTN_CLEFT, SDL_CONTROLLER_BUTTON_LEFTSHOULDER },   // LB: quick select items
-    { BTN_CRIGHT, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER }, // RB: quick select items
+    { BTN_CLEFT, SDL_CONTROLLER_BUTTON_LEFTSHOULDER },   // LB: hold to open quick select; D-Pad / left stick picks
+    { BTN_R, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },         // RB: R (shield, next pause page)
     { BTN_A, SDL_CONTROLLER_BUTTON_A },                  // A: actions, hold after a roll to sprint
     { BTN_L, SDL_CONTROLLER_BUTTON_B },                  // B: put away
     { BTN_CDOWN, SDL_CONTROLLER_BUTTON_Y },              // Y: jump
@@ -44,7 +44,7 @@ const AxisBind kAxes[] = {
     { BTN_CUP, SDL_CONTROLLER_AXIS_TRIGGERRIGHT }, // RT: use item
 };
 // Slots that must end up with no gamepad binding so no button works twice.
-const CONTROLLERBUTTONS_T kClearOnly[] = { BTN_R };
+const CONTROLLERBUTTONS_T kClearOnly[] = { BTN_CRIGHT };
 
 void Bind(const std::shared_ptr<Ship::ControllerButton>& button,
           const std::shared_ptr<Ship::ControllerButtonMapping>& mapping) {
@@ -96,7 +96,7 @@ extern "C" void RemakeGamepadPreset_Draw() {
             "This replaces the gamepad (SDL) bindings of A, B, L, R, Z, Start, Open Map and the four C buttons\n"
             "on port 1, and turns on Free Look, Right Stick Aiming and Sprint (hold A after a roll). The D-Pad,\n"
             "the sticks and the keyboard bindings are not changed.\n\n"
-            "  LT  ->  Target (Z)\n  RT  ->  Use Item (C-Up)\n  LB / RB  ->  Quick Select Items (C-Left / C-Right)\n"
+            "  LT  ->  Target (Z)\n  RT  ->  Use Item (C-Up)\n  LB  ->  Hold: Quick Select Items. D-Pad left/right or the left\n         stick picks, release LB, then use with RT\n  RB  ->  R (shield, next page in the pause menu)\n"
             "  View (Back)  ->  Open Map\n  Menu (Start)  ->  Open Menu\n"
             "  A  ->  Actions (roll, then hold A to sprint)\n  B  ->  Put Away\n  Y  ->  Jump (C-Down)\n"
             "  X  ->  Attack\n  D-Pad Up  ->  Talk to Navi\n  D-Pad Left / Right / Down  ->  free item slots\n"

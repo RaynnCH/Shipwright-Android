@@ -2171,7 +2171,7 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Remake-style item controls: the D-Pad equips items, ZR uses the focused item shown in the top-right "
-            "corner, and holding L or R pauses the game and opens the item carousel. The C buttons are no longer "
+            "corner, and holding L (C-Left) pauses the game and opens the item carousel; pick with D-Pad left/right or the left stick, release L to close. The C buttons are no longer "
             "drawn on the HUD. The buttons read the game's C buttons: ZR is C-Up, L is C-Left, R is C-Right and "
             "X is C-Down, so bind them in the controller settings. Turn this off to get the original behavior back."));
     AddWidget(path, "Jump (C-Down)", WIDGET_CVAR_CHECKBOX)

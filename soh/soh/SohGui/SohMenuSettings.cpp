@@ -872,6 +872,40 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Sets the right camera stick's origin where you touch inside its area. "
             "When disabled, its origin is fixed. Independent of Floating Left Stick."));
+    AddWidget(path, "Modern-Xbox Preset", WIDGET_BUTTON)
+        .Callback([](WidgetInfo&) {
+            // Xbox layout of Modern Item Switching on the Modern touch style. Order of keys:
+            // a, b, cl, cd, cr, cu, z, l, r, du, dd, dl, dr, start, fairy, map
+            static const int xbox[TouchHud::BindingCount] = {
+                TouchHud::ActionA,    // a      A: actions, hold after a roll to sprint
+                TouchHud::SwordB,     // b      X: attack
+                TouchHud::ItemLeft,   // cl     LB: hold for quick select items
+                TouchHud::ItemDown,   // cd     Y: jump
+                TouchHud::ItemRight,  // cr     picks the next item while quick select is open
+                TouchHud::FirstPerson,// cu     RT: use the selected item
+                TouchHud::Target,     // z      LT: target
+                TouchHud::ExtraL,     // l      B: put away
+                TouchHud::Shield,     // r      RB: shield
+                TouchHud::DpadUp,     // du     talk to Navi
+                TouchHud::DpadDown,   // dd     free item slot (boots)
+                TouchHud::DpadLeft,   // dl     free slot / previous item in quick select
+                TouchHud::DpadRight,  // dr     free slot (ocarina) / next item in quick select
+                TouchHud::Pause,      // start  open menu
+                TouchHud::Disabled,   // fairy
+                TouchHud::ToggleMap,  // map    open map
+            };
+            for (int i = 0; i < TouchHud::BindingCount; ++i) CVarSetInteger(TouchHud::BindingCvar(3, i), xbox[i]);
+            CVarSetInteger(CVAR_SETTING("TouchControls.Style"), 3);
+            CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
+            CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
+            CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2);
+            CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
+            SetMobileIntegratedTouch();
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
+            "(D-pad left/right or the left stick picks), RT uses the item, X attacks, Y jumps, B puts away, A "
+            "acts and rolls (hold after a roll to sprint). Also turns on Modern Item Switching, Sprint and Free Look."));
     AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.SwipeLook"))
         .RaceDisable(false)
