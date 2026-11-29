@@ -85,7 +85,7 @@ bool Apply() {
 }
 } // namespace
 
-void RemakeGamepadPreset_Draw() {
+extern "C" void RemakeGamepadPreset_Draw() {
     static double messageUntil = 0.0;
     static bool failed = false;
     ImGui::TextWrapped("Sets the gamepad bindings of port 1 to the layout used by Modern Item Switching (Xbox button "
