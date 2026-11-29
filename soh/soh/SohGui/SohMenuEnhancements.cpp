@@ -2209,6 +2209,17 @@ void SohMenu::AddMenuEnhancements() {
             "Button names shown by the item HUD (RT / R2 / ZR, X / Sq). Switch also makes Apply Remake Gamepad "
             "Layout swap A and B (Actions on the right button, Put Away on the bottom one), as in the "
             "button swap diagram. Choose this before applying the layout."));
+    static const std::map<int32_t, const char*> remakeHudMap = { { 0, "Original" }, { 1, "Wind Waker HD" },
+                                                                 { 2, "Project Restoration" } };
+    AddWidget(path, "Controller HUD", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeControlsHudStyle"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(remakeHudMap).Tooltip(
+            "Draws a button cluster (Y Jump, X Attack, B Put Away, A Actions) in the bottom-right corner and "
+            "restyles the use-item plate. Wind Waker HD art is by Hyrule Hysteria; Project Restoration art is "
+            "by the Project Restoration team (see assets/custom/controller-hud/CREDITS.txt). "
+            "Wind Waker HD plates show Nintendo letters, so pick Controller Prompts: Switch for matching ZR."));
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
