@@ -2205,6 +2205,16 @@ void SohMenu::AddMenuEnhancements() {
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
         .HideInSearch(true);
 
+    AddWidget(path, "Pause Menu", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Tabbed Pause Menu (Remake Style)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("TabbedPauseMenu"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Replaces the pause menu with the tabbed layout of the Ocarina of Time remake: a tab bar on top "
+            "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
+            "to open the SoH menu. Off by default; takes effect the next time you pause. "
+            "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
+
     AddWidget(path, "Third Person Aim", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Third Person Aim", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ThirdPersonAim"))
