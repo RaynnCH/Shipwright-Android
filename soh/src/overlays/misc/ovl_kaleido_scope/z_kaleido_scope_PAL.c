@@ -5333,23 +5333,23 @@ typedef struct {
     const char* desc;
 } QuestSlotText;
 
-// Indice = slot da aba Colecao. Acentos funcionam desde que a fonte tenha o glifo (senao aparece '?').
+// Index = slot of the Collection tab.
 static const QuestSlotText sQuestSlotTexts[25] = {
-    { "Medalhão da Floresta", "Medalhão sagrado de Saria, a Sábia da Floresta." },
-    { "Medalhão do Fogo", "Medalhão sagrado de Darunia, o Sábio do Fogo." },
-    { "Medalhão da Água", "Medalhão sagrado de Ruto, a Sábia da Água." },
-    { "Medalhão do Espírito", "Medalhão sagrado de Nabooru, a Sábia do Espírito." },
-    { "Medalhão da Sombra", "Medalhão sagrado de Impa, a Sábia da Sombra." },
-    { "Medalhão da Luz", "Medalhão sagrado de Rauru, o Sábio da Luz." },
+    { "Forest Medallion", "Sacred medallion of Saria, Sage of the Forest." },
+    { "Fire Medallion", "Sacred medallion of Darunia, Sage of Fire." },
+    { "Water Medallion", "Sacred medallion of Ruto, Sage of Water." },
+    { "Spirit Medallion", "Sacred medallion of Nabooru, Sage of Spirit." },
+    { "Shadow Medallion", "Sacred medallion of Impa, Sage of Shadow." },
+    { "Light Medallion", "Sacred medallion of Rauru, Sage of Light." },
     { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL },
     { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL }, { NULL, NULL },
-    { "Esmeralda Kokiri", "Pedra espiritual da floresta, confiada pela Grande Árvore Deku." },
-    { "Rubi Goron", "Pedra espiritual dos Gorons, presente de Darunia." },
-    { "Safira Zora", "Pedra espiritual do povo Zora, entregue pela Princesa Ruto." },
-    { "Pedra da Agonia", "Faz o controle vibrar quando há um segredo por perto." },
-    { "Cartão Gerudo", "Prova de que você é membro honorário das ladras Gerudo." },
-    { "Skulltula Dourada", "Símbolos das Skulltulas Douradas que você já derrotou." },
-    { "Peça de Coração", "Reúna quatro peças para ganhar um novo coração." },
+    { "Kokiri's Emerald", "Spiritual Stone of the forest, entrusted by the Great Deku Tree." },
+    { "Goron's Ruby", "Spiritual Stone of the Gorons, a gift from Darunia." },
+    { "Zora's Sapphire", "Spiritual Stone of the Zoras, given by Princess Ruto." },
+    { "Stone of Agony", "Makes the controller rumble when a secret is nearby." },
+    { "Gerudo Membership Card", "Proof that you are an honorary member of the Gerudo thieves." },
+    { "Gold Skulltula Token", "Tokens of the Gold Skulltulas you have defeated." },
+    { "Piece of Heart", "Collect four pieces to gain a new heart container." },
 };
 
 // Formas suaves: os discos e as pontas do hexagono usam texturas IA8 64x64 com borda anti-serrilhada (4 bits de alfa),
