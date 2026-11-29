@@ -11,9 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <map>
 #include <memory>
-#include <string>
 
 extern "C" {
 #include "z64.h"
@@ -174,123 +172,6 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
 // Item em foco no canto superior direito (estilo remake): quadrado escuro com o ícone, quantidade no canto
 // inferior direito, etiqueta "R" pequena em cima e o rótulo "ZR" embaixo.
 // Segue a opacidade do C-esquerdo do HUD original (some e escurece junto com o HUD).
-// ---- Controller HUD style (Enhancements > Addon Gameplay > Controller HUD) ----
-// 0 = original, 1 = Wind Waker HD, 2 = Project Restoration. Art: soh/assets/custom/controller-hud (see CREDITS.txt).
-int HudStyle() {
-    const int v = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsHudStyle"), 0);
-    return v >= 0 && v <= 2 ? v : 0;
-}
-
-// Loads controller-hud/<file> from the support archive once and returns its ImGui texture (nullptr if missing).
-ImTextureID GetHudArt(const char* file) {
-    static std::map<std::string, bool> sRequested;
-    auto gui = GetFastGui();
-    if (gui == nullptr) {
-        return nullptr;
-    }
-    const std::string name = std::string("RemakeHud_") + file;
-    if (!sRequested[name]) {
-        sRequested[name] = true;
-        const std::string path = std::string("controller-hud/") + file;
-        auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager();
-        if (archives != nullptr && archives->HasFile(path)) {
-            gui->LoadTextureFromRawImage(name, path);
-        }
-    }
-    return gui->HasTextureByName(name) ? gui->GetTextureByName(name) : nullptr;
-}
-
-// Plate of one controller button. letter: "A" "B" "X" "Y". PlayStation uses drawn symbols instead of letters.
-void DrawFacePlate(ImDrawList* dl, ImVec2 c, float size, char letter, int alpha) {
-    const int style = HudStyle();
-    const int prompts = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0);
-    const float r = size * 0.5f;
-    if (style == 1 && prompts != 1) {
-        char file[16];
-        snprintf(file, sizeof(file), "wind-%c.png", (char)(letter - 'A' + 'a'));
-        if (ImTextureID tex = GetHudArt(file)) {
-            dl->AddImage(tex, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ImVec2(0, 0), ImVec2(1, 1),
-                         IM_COL32(255, 255, 255, alpha));
-            return;
-        }
-    }
-    if (style == 2) {
-        // Blank round plate from the Project Restoration atlas (2048x1024, plate at 190,0, 156x156)
-        if (ImTextureID tex = GetHudArt("project-restoration.png")) {
-            dl->AddImage(tex, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ImVec2(190.0f / 2048.0f, 0.0f),
-                         ImVec2(346.0f / 2048.0f, 156.0f / 1024.0f), IM_COL32(255, 255, 255, alpha));
-        }
-    } else {
-        dl->AddCircleFilled(c, r, IM_COL32(235, 235, 235, alpha), 32);
-        dl->AddCircle(c, r, IM_COL32(40, 40, 40, alpha), 32, 2.0f);
-    }
-    const ImU32 ink = IM_COL32(40, 40, 40, alpha);
-    if (prompts == 1) {
-        // PlayStation symbols drawn with shapes (SDL A/B/X/Y = cross/circle/square/triangle)
-        const float k = r * 0.45f;
-        switch (letter) {
-            case 'A': // cross
-                dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, 3.0f);
-                dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), ink, 3.0f);
-                break;
-            case 'B': dl->AddCircle(c, k, ink, 24, 3.0f); break;
-            case 'X': dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, 0, 0, 3.0f); break;
-            default:
-                dl->AddTriangle(ImVec2(c.x, c.y - k), ImVec2(c.x + k, c.y + k * 0.8f),
-                                ImVec2(c.x - k, c.y + k * 0.8f), ink, 3.0f);
-                break;
-        }
-        return;
-    }
-    const char text[2] = { letter, 0 };
-    DrawTextCentered(dl, text, c, size * 0.62f, ink);
-}
-
-// Face button cluster (Y top, X left, B right, A bottom) with what each button does, bottom-right corner.
-void DrawButtonCluster() {
-    if (HudStyle() == 0 || !RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden() ||
-        gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0 ||
-        gPlayState->pauseCtx.debugState != 0) {
-        return;
-    }
-    const float alpha = (float)gPlayState->interfaceCtx.cLeftAlpha / 255.0f;
-    if (alpha <= 0.01f) {
-        return;
-    }
-    const int a = (int)(255.0f * alpha);
-    const bool swapped = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0) == 2;
-    ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const float W = vp->Size.x;
-    const float H = vp->Size.y;
-    const float size = H * 0.075f;
-    const float step = H * 0.066f;
-    const ImVec2 c(vp->Pos.x + W - H * 0.13f, vp->Pos.y + H - H * 0.15f);
-    const float fs = H * 0.030f;
-    struct Entry { ImVec2 off; char letter; const char* label; bool labelLeft; };
-    const Entry entries[4] = {
-        { ImVec2(0, -step), 'Y', "Jump", false },
-        { ImVec2(-step, 0), 'X', "Attack", true },
-        { ImVec2(step, 0), swapped ? 'A' : 'B', "Put Away", false },
-        { ImVec2(0, step), swapped ? 'B' : 'A', "Actions", false },
-    };
-    for (const Entry& e : entries) {
-        const ImVec2 p(c.x + e.off.x, c.y + e.off.y);
-        DrawFacePlate(dl, p, size, e.letter, a);
-        const char* label = e.label;
-        // The right button is Actions on the Switch layout and Put Away on Xbox/PlayStation
-        if (e.letter == 'B' && !swapped) label = "Put Away";
-        if (e.letter == 'A' && swapped) label = "Put Away";
-        if (e.letter == 'B' && swapped) label = "Actions";
-        if (e.letter == 'A' && !swapped) label = "Actions";
-        const float tw = TextWidth(label, fs);
-        const ImVec2 t = e.labelLeft ? ImVec2(p.x - size * 0.5f - H * 0.01f - tw * 0.5f, p.y)
-                                     : (e.off.y != 0 ? ImVec2(p.x + size * 0.5f + H * 0.01f + tw * 0.5f, p.y)
-                                                      : ImVec2(p.x + size * 0.5f + H * 0.01f + tw * 0.5f, p.y));
-        DrawTextCentered(dl, label, t, fs, IM_COL32(255, 255, 255, a));
-    }
-}
-
 void DrawCornerItem() {
     // Ajuste fino (frações da altura da tela), medido no print do remake (1148x645)
     const float kSize = 0.112f;        // lado do quadrado
@@ -375,23 +256,9 @@ void DrawCornerItem() {
         const float cy = mx.y + size * 0.10f + bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        const int hudStyle = HudStyle();
-        const int promptStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0);
-        ImTextureID plate = hudStyle == 1 && promptStyle == 2 ? GetHudArt("wind-zr.png")
-                            : hudStyle == 2 ? GetHudArt("restoration-zr.png") : nullptr;
-        if (plate) {
-            const float ps = bh * 1.5f;
-            dl->AddImage(plate, ImVec2(c.x - ps * 0.5f, cy - ps * 0.5f), ImVec2(c.x + ps * 0.5f, cy + ps * 0.5f),
-                         ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
-            if (hudStyle == 2) { // the Project Restoration plate is blank
-                DrawTextCentered(dl, PromptLabel(PROMPT_USE), ImVec2(c.x, cy), bh * 0.62f,
-                                 IM_COL32(235, 235, 235, (int)(255.0f * alpha)));
-            }
-        } else {
         dl->AddRectFilled(bmn, bmx, IM_COL32(12, 12, 12, (int)(220.0f * alpha)), bh * 0.2f);
         dl->AddRect(bmn, bmx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), bh * 0.2f, 0, 1.0f);
         DrawTextCentered(dl, PromptLabel(PROMPT_USE), ImVec2(c.x, cy), bh * 0.62f, IM_COL32(235, 235, 235, (int)(255.0f * alpha)));
-        }
     }
 }
 
@@ -490,7 +357,6 @@ extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
 }
 
 void RemakeControlsOverlay_Draw() {
-    DrawButtonCluster();
     DrawCornerItem(); // desenhado antes do carrossel: o escurecimento do carrossel passa por cima
     DrawNaviIcon();
     const ImGuiIO& io = ImGui::GetIO();
