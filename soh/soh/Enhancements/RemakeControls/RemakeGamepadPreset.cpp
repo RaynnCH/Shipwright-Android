@@ -61,17 +61,16 @@ bool Apply() {
 #endif
     CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
     CVarSetInteger(CVAR_SETTING("Controls.RightStickAim"), 1);
+    // Ocarina notes: the D-Pad and the right stick play notes too, since RB is R now and C-Right has no button.
+    CVarSetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 1);
+    CVarSetInteger(CVAR_SETTING("CustomOcarina.RightStick"), 1);
     CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
     CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2); // hold A after a roll
     for (CONTROLLERBUTTONS_T bitmask : kClearOnly) {
         auto button = controller->GetButton(bitmask);
         if (button) button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
     }
-    // Switch layout (button swap): Actions on the right button (SDL B) and Put Away on the bottom one (SDL A).
-    const bool switchLayout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsPrompts"), 0) == 2;
-    for (ButtonBind b : kButtons) {
-        if (switchLayout && b.bitmask == BTN_A) b.button = SDL_CONTROLLER_BUTTON_B;
-        else if (switchLayout && b.bitmask == BTN_L) b.button = SDL_CONTROLLER_BUTTON_A;
+    for (const ButtonBind& b : kButtons) {
         auto button = controller->GetButton(b.bitmask);
         if (!button) continue;
         button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
@@ -98,7 +97,7 @@ extern "C" void RemakeGamepadPreset_Draw() {
     if (ImGui::BeginPopupModal("Apply Remake Gamepad Layout##Confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted(
             "This replaces the gamepad (SDL) bindings of A, B, L, R, Z, Start, Open Map and the four C buttons\n"
-            "on port 1, and turns on Free Look, Right Stick Aiming and Sprint (hold A after a roll). The D-Pad,\n"
+            "on port 1, and turns on Free Look, Right Stick Aiming, Sprint (hold A after a roll) and D-Pad + Right Stick Ocarina Playback. The D-Pad,\n"
             "the sticks and the keyboard bindings are not changed.\n\n"
             "  LT  ->  Target (Z)\n  RT  ->  Use Item (C-Up)\n  LB  ->  Hold: Quick Select Items. D-Pad left/right or the left\n         stick picks, release LB, then use with RT\n  RB  ->  R (shield, next page in the pause menu)\n"
             "  View (Back)  ->  Open Map\n  Menu (Start)  ->  Open Menu\n"
