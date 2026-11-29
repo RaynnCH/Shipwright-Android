@@ -19,6 +19,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
+void RemakeGamepadPreset_Draw();
 extern PlayState* gPlayState;
 }
 
@@ -2185,6 +2186,11 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
+
+    AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
+        .HideInSearch(true);
 
     AddWidget(path, "Third Person Aim", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Third Person Aim", WIDGET_CVAR_CHECKBOX)
