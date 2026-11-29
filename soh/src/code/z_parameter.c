@@ -27,8 +27,8 @@
 #include "message_data_static.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
-// Menu de pausa em abas: desce o HUD do topo (botoes B/Start/A, setas C) para ficar abaixo da barra de abas.
-// Ajuste TABBED_PAUSE_HUD_OFFSET_Y (unidades de tela, 320x240) se quiser mais ou menos folga.
+// Tabbed pause menu: moves the HUD down from the top (B/Start/A buttons, C arrows) to sit below the tab bar.
+// Adjust TABBED_PAUSE_HUD_OFFSET_Y (screen units, 320x240) for more or less room.
 #define TABBED_PAUSE_HUD_OFFSET_Y 8
 
 static s16 Interface_GetTabbedPauseHudOffsetY(PlayState* play) {
@@ -42,8 +42,8 @@ static s16 Interface_GetTabbedPauseHudOffsetY(PlayState* play) {
     return 0;
 }
 
-// Menu de pausa em abas: as rupias passam a ser desenhadas no topo direito, na barra de abas (z_kaleido_scope_PAL.c).
-// Isso so acontece se houver espaco ao lado da aba R (tela larga); em 4:3 o contador original continua embaixo.
+// Tabbed pause menu: rupees are now drawn at the top right, on the tab bar (z_kaleido_scope_PAL.c).
+// This only happens if there is space beside the R tab (wide screen); in 4:3 the original counter stays below.
 // Mantenha TABBED_PAUSE_RUPEE_TABS_END_X e TABBED_PAUSE_RUPEE_MIN_ROOM iguais aos do z_kaleido_scope_PAL.c.
 #define TABBED_PAUSE_RUPEE_TABS_END_X 294
 #define TABBED_PAUSE_RUPEE_MIN_ROOM 60
@@ -62,16 +62,16 @@ static bool Interface_HideRupeesForTabbedPause(PlayState* play) {
     return (OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - TABBED_PAUSE_RUPEE_TABS_END_X) >=
            TABBED_PAUSE_RUPEE_MIN_ROOM;
 }
-// Menu de pausa em abas, aba Colecao: esconde os botoes C (circulos, setas vazias, icones e municao) so nessa aba, para
-// nao cobrir os itens. A funcao fica em z_kaleido_scope_PAL.c (sabe qual sera a pagina final durante a abertura).
+// Tabbed pause menu, Collection tab: hides the C buttons (circles, empty arrows, icons and ammo) only on this tab, so
+// they do not cover the items. The function is in z_kaleido_scope_PAL.c (knows which page will be final during the opening).
 extern bool KaleidoScope_IsQuestTabShown(PauseContext* pauseCtx);
 
 static bool Interface_HideCButtonsForQuestTab(PlayState* play) {
     return KaleidoScope_IsQuestTabShown(&play->pauseCtx);
 }
 
-// Menu de pausa em abas, aba Mapa: esconde o HUD inteiro (coracoes, magia, botoes B/Start/A/C com icones e legendas).
-// A funcao fica em z_kaleido_scope_PAL.c (sabe qual sera a pagina final durante a abertura).
+// Tabbed pause menu, Map tab: hides the whole HUD (hearts, magic, B/Start/A/C buttons with icons and labels).
+// The function is in z_kaleido_scope_PAL.c (knows which page will be final during the opening).
 extern bool KaleidoScope_IsMapTabShown(PauseContext* pauseCtx);
 
 static bool Interface_HideHudForMapTab(PlayState* play) {
@@ -5784,7 +5784,7 @@ void Interface_Draw(PlayState* play) {
                                         (DpadPosY + 32) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10), (1 << 10));
             }
 
-            // DPad-Up Button Icon & Ammo Count (no modo moderno o D-Pad cima é da Navi, sem item)
+            // DPad-Up Button Icon & Ammo Count (in modern mode D-Pad up belongs to Navi, no item)
             if (gSaveContext.equips.buttonItems[4] < 0xF0 && !RemakeControls_IsEnabled()) {
                 gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->dpadUpAlpha);
                 gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
@@ -5795,7 +5795,7 @@ void Interface_Draw(PlayState* play) {
                 Interface_DrawAmmoCount(play, 4, interfaceCtx->dpadUpAlpha);
             }
 
-            // No modo moderno o D-Pad cima chama a Navi. O ícone dela é desenhado pelo overlay
+            // In modern mode D-Pad up calls Navi. Her icon is drawn by the overlay
             // (RemakeControlsOverlay.cpp), no lugar do slot de item: centro do slot = D-Pad + (15, 0).
             if (RemakeControls_IsEnabled()) {
                 RemakeControls_SetNaviIcon(DpadPosX + 15, DpadPosY, dpadAlpha, interfaceCtx->naviCalling);
@@ -6154,9 +6154,9 @@ void Interface_Draw(PlayState* play) {
             !Play_InCsMode(play) && (gSaveContext.minigameState != 1) && (play->shootingGalleryStatus <= 1) &&
             !((play->sceneNum == SCENE_BOMBCHU_BOWLING_ALLEY) && Flags_GetSwitch(play, 0x38))) {
             timerId = TIMER_ID_MAIN;
-            // Remake controls (SoH): com o carrossel aberto a contagem dos timers para (cai direto no caso que só
-            // dá break), mas o timer continua sendo desenhado. Sem timer principal ligado, o que aparece é o
-            // sub-timer, então o timerId (posição na tela) precisa continuar apontando para ele.
+            // Remake controls (SoH): with the carousel open, timer counting stops (falls straight into the case that only
+            // breaks), but the timer is still drawn. With no main timer on, what shows is the
+            // sub-timer, so timerId (screen position) must keep pointing to it.
             if (gRemakeCarouselFrozen && (gSaveContext.timerState == TIMER_STATE_OFF)) {
                 timerId = TIMER_ID_SUB;
             }

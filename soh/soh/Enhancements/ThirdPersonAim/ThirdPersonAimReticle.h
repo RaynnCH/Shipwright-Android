@@ -1,12 +1,12 @@
 #pragma once
 
-// Retículo da mira em terceira pessoa (estilingue, arco e hookshot).
-// Desenhado com a draw list de primeiro plano do ImGui: não cria nenhuma janela, moldura, título ou botão.
-// Chame uma vez por frame, DENTRO de um frame do ImGui (ex.: no DrawElement de uma janela invisível).
+// Third-person aiming reticle (slingshot, bow and hookshot).
+// Drawn with ImGui's foreground draw list: creates no window, frame, title or button.
+// Call once per frame, INSIDE an ImGui frame (e.g. in the DrawElement of an invisible window).
 
 extern "C" {
-// Definida em z_player.c: true enquanto o Link está mirando com a mira em terceira pessoa
-// (e não enquanto o jogo está pausado).
+// Defined in z_player.c: true while Link is aiming with third-person aim
+// (and not while the game is paused).
 unsigned char Player_IsThirdPersonAiming(void);
 // Ammo the HUD would show for the weapon in hand (arrows, seeds, minigame shots), or -1 for none.
 int Player_GetThirdPersonAimAmmo(void);
@@ -14,10 +14,10 @@ int Player_GetThirdPersonAimAmmo(void);
 int Player_GetThirdPersonAimScore(int* kind);
 }
 
-//   aiming:      o retículo deve estar visível agora (aparece e some suavemente)
-//   sizePercent: raio do anel em % da altura da tela
-//   opacity:     opacidade máxima, de 0 a 1
-//   ammo:        munição ao lado do anel (-1 = não mostrar)
-//   score:       contador do minigame abaixo da munição (-1 = não mostrar)
+//   aiming:      the reticle should be visible now (fades in and out smoothly)
+//   sizePercent: ring radius as % of screen height
+//   opacity:     maximum opacity, from 0 to 1
+//   ammo:        ammo next to the ring (-1 = do not show)
+//   score:       minigame counter below the ammo (-1 = do not show)
 //   scoreKind:   1 = acertos na Galeria de Tiro, 2 = pontos no arco a cavalo
 void ThirdPersonAimReticle_Draw(bool aiming, float sizePercent, float opacity, int ammo, int score, int scoreKind);

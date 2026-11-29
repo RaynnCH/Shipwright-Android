@@ -1252,7 +1252,7 @@ void Play_Update(PlayState* play) {
             PLAY_LOG(3737);
 
             PLAY_LOG(3742);
-            // Remake controls (SoH): com o carrossel aberto, timers, magia e HUD ficam parados
+            // Remake controls (SoH): with the carousel open, timers, magic and HUD stay frozen
             if (!remakeFrozen) {
                 Interface_Update(play);
             }
@@ -1300,7 +1300,7 @@ skip:
     }
 
     PLAY_LOG(3816);
-    // Remake controls (SoH): com o carrossel aberto, o ciclo de dia e noite fica parado
+    // Remake controls (SoH): with the carousel open, the day and night cycle stays frozen
     if (!remakeFrozen) {
         Environment_Update(play, &play->envCtx, &play->lightCtx, &play->pauseCtx, &play->msgCtx, &play->gameOverCtx,
                            play->state.gfxCtx);

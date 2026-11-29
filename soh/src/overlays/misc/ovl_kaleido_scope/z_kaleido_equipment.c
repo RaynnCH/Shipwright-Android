@@ -7,7 +7,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
-// Definidas em RemakeControls.cpp (ligação C)
+// Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 
@@ -134,8 +134,8 @@ void KaleidoScope_DrawAButton(PlayState* play, Vtx* vtx, int16_t xTranslate, int
 
 bool KaleidoScope_IsTabbedEquipPage(PauseContext* pauseCtx);
 
-// Enquadramento do Link na aba Equipamento (menu em abas). Os valores sao deslocamentos sobre a pose base abaixo,
-// e a pose atual se aproxima do destino a cada desenho (transicao suave em vez de troca instantanea).
+// Framing of Link on the Equipment tab (tabbed menu). Values are offsets from the base pose below,
+// and the current pose approaches the target on each draw (smooth transition instead of an instant switch).
 typedef struct {
     f32 dx;       // deslocamento de pos.x
     f32 dy;       // deslocamento de pos.y
@@ -146,9 +146,9 @@ typedef struct {
 
 typedef enum {
     EQUIP_FRAMING_DEFAULT,
-    EQUIP_FRAMING_SWORD,  // espada selecionada: gira para mostrar a espada na mao
-    EQUIP_FRAMING_SHIELD, // escudo selecionado: gira para mostrar o escudo no braco
-    // (tunicas: sem enquadramento proprio, como no remake; trocar a tunica ja destaca o Link inteiro)
+    EQUIP_FRAMING_SWORD,  // sword selected: rotates to show the sword in hand
+    EQUIP_FRAMING_SHIELD, // shield selected: rotates to show the shield on the arm
+    // (tunics: no framing of their own, as in the remake; switching tunic already highlights all of Link)
 } EquipLinkFramingId;
 
 // Escala base do Link dentro do oval (o oval e bem maior que o antigo painel). Ajuste ao vivo:
@@ -187,7 +187,7 @@ static EquipLinkFramingId KaleidoScope_GetEquipLinkFramingId(PlayState* play) {
     }
 }
 
-// Destino do enquadramento. O giro da espada/escudo (em unidades de angulo do jogo, 0x4000 = 90 graus; trocar o sinal inverte o lado):
+// Framing target. The sword/shield rotation (in game angle units, 0x4000 = 90 degrees; flipping the sign inverts the side):
 //   set gEnhancements.EquipPose.SwordRot -12288   set gEnhancements.EquipPose.ShieldRot 12288
 static EquipLinkFraming KaleidoScope_GetEquipLinkFraming(EquipLinkFramingId id) {
     EquipLinkFraming f = sEquipFramings[id];
@@ -207,7 +207,7 @@ static void KaleidoScope_UpdateEquipLinkFraming(PlayState* play) {
     EquipLinkFraming target = KaleidoScope_GetEquipLinkFraming(KaleidoScope_GetEquipLinkFramingId(play));
     EquipLinkFraming* cur = &sEquipFramingCur;
 
-    // Primeira vez nesta visita a pagina (ou fora da pagina por um tempo): comeca ja no destino
+    // First time on this page during this visit (or off the page for a while): starts right at the target
     if ((u32)(play->state.frames - sEquipFramingLastFrame) > 2) {
         *cur = target;
     } else {
@@ -244,7 +244,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
         scale = 0.047f;
     }
 
-    // Menu em abas: aplica o enquadramento (costas / zoom no torso) com transicao suave
+    // Tabbed menu: applies the framing (back / torso zoom) with a smooth transition
     if (KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
         KaleidoScope_UpdateEquipLinkFraming(play);
         pos.x += sEquipFramingCur.dx;
@@ -272,14 +272,14 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Menu em abas (CVar gEnhancements.TabbedPauseMenu): layout da aba Equipamento inspirado no remake.
+// Tabbed menu (CVar gEnhancements.TabbedPauseMenu): Equipment tab layout inspired by the remake.
 //
-// Posicao e tamanho de cada slot ficam na tabela abaixo (unidades locais da pagina, X para a direita, Y para cima).
-// O InitVertices (z_kaleido_scope_PAL.c), as molduras e a navegacao leem desta mesma fonte.
-// Os indices logicos continuam os do jogo: slot = cursorY * 4 + cursorX
+// Position and size of each slot are in the table below (local page units, X to the right, Y up).
+// InitVertices (z_kaleido_scope_PAL.c), the frames and navigation all read from this same source.
+// Logical indices remain the game's: slot = cursorY * 4 + cursorX
 //   cursorY: 0 espadas, 1 escudos, 2 tunicas, 3 botas
 //   cursorX: 0 melhoria (bolsa/aljava, bombas, forca, escama), 1..3 equipamento
-// Assim a logica de equipar, a posse (gBitFlags) e os botoes C nao mudam.
+// This way equip logic, ownership (gBitFlags) and the C buttons do not change.
 //
 // Disposicao (celulas de 34, moldura de 32, icone de 28):
 //   esquerda : coluna A = 4 melhorias, coluna B = 3 botas
@@ -287,10 +287,10 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 //   direita  : espadas / escudos / tunicas (3 x 3)
 // ---------------------------------------------------------------------------------------------------------------
 #define EQUIP_FRAME_GROW 2        // quanto o slot selecionado cresce por lado
-#define EQUIP_DRAW_EMPTY_FRAMES 1 // 1 = desenha moldura tambem nos slots que o jogador ainda nao tem
+#define EQUIP_DRAW_EMPTY_FRAMES 1 // 1 = also draws a frame on slots the player does not have yet
 
 // Tamanhos por grupo, como no remake: espadas > escudos > tunicas (hw/hh = meia largura/meia altura da moldura;
-// icon = lado do icone). Melhorias e botas (coluna da esquerda) usam o mesmo tamanho entre si.
+// icon = icon side). Upgrades and boots (left column) use the same size among themselves.
 #define EQUIP_SWORD_HW 20
 #define EQUIP_SWORD_HH 26
 #define EQUIP_SWORD_ICON 42
@@ -312,10 +312,10 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 #define EQUIP_OVAL_SEGMENTS 72 // lados do poligono que aproxima a elipse (multiplo de EQUIP_OVAL_CHUNK)
 #define EQUIP_OVAL_CHUNK 24    // segmentos por carga de vertices (maximo 30)
 
-// Deslocamento das setas de pagina (L/R), em unidades do painel de informacoes, para fora da grade
+// Offset of the page arrows (L/R), in info panel units, outward from the grid
 #define EQUIP_ARROW_SHIFT_INFO 32
 
-// Centro {x, y} de cada slot, indexado por cursorY * 4 + cursorX
+// Center {x, y} of each slot, indexed by cursorY * 4 + cursorX
 static const s16 sEquipSlotCenter[16][2] = {
     // linha 0: melhoria | espadas
     { -164, 38 }, { 96, 22 }, { 138, 22 }, { 180, 22 },
@@ -374,7 +374,7 @@ s16 KaleidoScope_GetEquipSlotIconSize(s16 slot) {
     return icon;
 }
 
-// Retangulo do oval (centro, meia largura, meia altura) em unidades da pagina
+// Oval rectangle (center, half width, half height) in page units
 void KaleidoScope_GetEquipOvalRect(s16* cx, s16* cy, s16* hw, s16* hh) {
     *cx = EQUIP_OVAL_CX;
     *cy = EQUIP_OVAL_CY;
@@ -382,13 +382,13 @@ void KaleidoScope_GetEquipOvalRect(s16* cx, s16* cy, s16* hw, s16* hh) {
     *hh = EQUIP_OVAL_HH;
 }
 
-// Posicao do quadrilatero 80..83 (usado so no layout classico; no layout em abas o oval desenha o Link)
+// Position of quad 80..83 (used only in the classic layout; in the tab layout the oval draws Link)
 void KaleidoScope_GetEquipLinkImagePos(s16* x, s16* top) {
     *x = -50;
     *top = 51;
 }
 
-// Deslocamento horizontal das setas de pagina (esquerda negativo, direita positivo)
+// Horizontal offset of the page arrows (left negative, right positive)
 s16 KaleidoScope_GetEquipArrowShiftInfo(bool right) {
     return right ? EQUIP_ARROW_SHIFT_INFO : -EQUIP_ARROW_SHIFT_INFO;
 }
@@ -472,7 +472,7 @@ static s16 KaleidoScope_EquipFindSlotInDir(s16 cur, s32 dir, bool pauseAnyCursor
     return best;
 }
 
-// Entrada vinda de uma seta de pagina: o slot mais proximo da borda (esquerda ou direita), de cima para baixo.
+// Entry from a page arrow: the slot closest to the edge (left or right), from top to bottom.
 static s16 KaleidoScope_EquipFindEntrySlot(bool fromLeft) {
     s16 best = -1;
     s16 s;
@@ -509,7 +509,7 @@ static void KaleidoScope_EquipSetCursorSlot(PauseContext* pauseCtx, s16 slot) {
     pauseCtx->cursorY[PAUSE_EQUIP] = slot >> 2;
 }
 
-// Navegacao do cursor por posicao na tela (substitui os dois loops de grade 4x4 do jogo original)
+// Cursor navigation by screen position (replaces the game's two 4x4 grid loops)
 static void KaleidoScope_EquipTabbedMoveCursor(PlayState* play, bool dpad, bool pauseAnyCursor) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Input* input = &play->state.input[0];
@@ -547,7 +547,7 @@ static void KaleidoScope_EquipTabbedMoveCursor(PlayState* play, bool dpad, bool 
     KaleidoScope_EquipSetCursorSlot(pauseCtx, cur);
 }
 
-// Entrada vinda das setas de pagina (fromLeft = veio da seta esquerda).
+// Entry from the page arrows (fromLeft = came from the left arrow).
 static void KaleidoScope_EquipTabbedEnter(PlayState* play, bool fromLeft) {
     PauseContext* pauseCtx = &play->pauseCtx;
     s16 slot = KaleidoScope_EquipFindEntrySlot(fromLeft);
@@ -640,8 +640,8 @@ static void KaleidoScope_EquipDrawFrame(PlayState* play, s16 cx, s16 cy, s16 hw,
     KaleidoScope_EquipDrawPoly(play, cx, cy, hw - 2, hh - 2, cut - 1, fr, fg, fb, alpha);
 }
 
-// Painel do Link e molduras dos slots, desenhados antes dos icones (mesma matriz dos icones, entao acompanham
-// o deslocamento da pagina e a animacao de abrir/fechar).
+// Link panel and slot frames, drawn before the icons (same matrix as the icons, so they follow
+// the page offset and the open/close animation).
 static void KaleidoScope_DrawEquipFrames(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
@@ -661,7 +661,7 @@ static void KaleidoScope_DrawEquipFrames(PlayState* play) {
 
     // (O painel do Link agora e o oval, desenhado por KaleidoScope_DrawEquipOvalImage)
 
-    // Molduras (o slot selecionado por ultimo, para ficar por cima)
+    // Frames (the selected slot last, so it sits on top)
     for (slot = 0; slot < 16; slot++) {
         bool owned = KaleidoScope_EquipSlotOwned(slot);
 
@@ -682,7 +682,7 @@ static void KaleidoScope_DrawEquipFrames(PlayState* play) {
                                     KaleidoScope_EquipSlotEquipped(selectedSlot), true, alpha);
     }
 
-    // Restaura o estado grafico esperado pelo resto da pagina
+    // Restores the graphics state the rest of the page expects
     gDPPipeSync(POLY_OPA_DISP++);
     Gfx_SetupDL_42Opa(play->state.gfxCtx);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -691,19 +691,19 @@ static void KaleidoScope_DrawEquipFrames(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Preenche a elipse com a textura do Link (framebuffer): leque de triangulos com o centro + pontos da borda.
-// Cada ponto recebe a coordenada de textura correspondente a sua posicao na elipse, entao o Link e recortado no oval
-// sem precisar de scissor. As coordenadas de textura seguem a mesma convencao do quadrilatero original
+// Fills the ellipse with Link's texture (framebuffer): fan of triangles with the center + edge points.
+// Each point gets the texture coordinate matching its position on the ellipse, so Link is clipped to the oval
+// without needing a scissor. Texture coordinates follow the same convention as the original quad
 // (largura inteira = W << 5, altura do tile = 4096 / (W * 2) linhas, em s10.5).
 static void KaleidoScope_EquipDrawOvalFill(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh) {
     const s32 chunks = EQUIP_OVAL_SEGMENTS / EQUIP_OVAL_CHUNK;
     const f32 texW = (f32)(PAUSE_EQUIP_PLAYER_WIDTH << 5);
     const f32 texH = (f32)((4096 / (PAUSE_EQUIP_PLAYER_WIDTH * 2)) << 5);
     // Recuo da amostragem nas bordas do framebuffer. Com filtro bilinear, amostrar perto da borda le texels vizinhos
-    // que "dao a volta" e mostram o topo do Link (o pescoco) na base do oval. Um recuo de ~1,5 texel nao bastou
+    // that "wrap around" and show the top of Link (the neck) at the base of the oval. A ~1.5 texel inset was not enough
     // (o vazamento tem varios texels), entao o padrao agora e 8 texels (~3% da altura). O recuo e uniforme em U e V
-    // (a proporcao do oval e ~3:4, a do framebuffer), entao o Link so aparece ~3% maior, sem distorcer.
-    // Ajustavel ao vivo pela CVar gEnhancements.EquipPose.OvalInset (em texels do framebuffer).
+    // (the oval's ratio is ~3:4, the framebuffer's), so Link only appears ~3% bigger, without distortion.
+    // Adjustable live via the CVar gEnhancements.EquipPose.OvalInset (in framebuffer texels).
     const f32 insetTexels = CLAMP(CVarGetFloat(CVAR_ENHANCEMENT("EquipPose.OvalInset"), 8.0f), 0.0f, 40.0f);
     const f32 insetU = 1.0f - insetTexels / (f32)PAUSE_EQUIP_PLAYER_HEIGHT;
     const f32 insetV = insetU;
@@ -792,7 +792,7 @@ static void KaleidoScope_EquipDrawOvalRing(PlayState* play, s16 cx, s16 cy, s16 
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Moldura oval do Link (menu em abas): a textura do framebuffer do Link recortada na elipse + anel dourado/marrom.
+// Link oval frame (tabbed menu): the Link framebuffer texture clipped to the ellipse + gold/brown ring.
 static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
@@ -803,7 +803,7 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // 1) Link: mesma sequencia de DrawEquipmentImage (tile + framebuffer), mas com filtro bilinear, porque o
+    // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer), but with bilinear filtering, because the
     // oval e bem maior que o quadro antigo.
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -827,7 +827,7 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
     KaleidoScope_EquipDrawOvalRing(play, cx, cy, EQUIP_OVAL_HW + 3, EQUIP_OVAL_HH + 3, EQUIP_OVAL_HW - 1,
                                    EQUIP_OVAL_HH - 1, 164, 128, 74, alpha);
 
-    // Restaura o estado grafico esperado pelo resto da pagina
+    // Restores the graphics state the rest of the page expects
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
@@ -1219,7 +1219,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
         if (RemakeControls_DpadEquipsActive() &&
             (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
             buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-            // D-Pad cima fica reservado para a Navi no modo moderno
+            // D-Pad up is reserved for Navi in modern mode
             if (!RemakeControls_IsEnabled()) {
                 buttonsToCheck |= BTN_DUP;
             }
@@ -1430,7 +1430,7 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
                         pauseCtx->equipVtx[j + 2].v.ob[1] = pauseCtx->equipVtx[j + 3].v.ob[1] =
                             pauseCtx->equipVtx[j + 2].v.ob[1] - 4;
                         if (tabbedLayout) {
-                            // Crescimento simetrico (+2 por lado) no layout em abas
+                            // Symmetric growth (+2 per side) in the tabbed layout
                             pauseCtx->equipVtx[j + 1].v.ob[0] = pauseCtx->equipVtx[j + 3].v.ob[0] =
                                 pauseCtx->equipVtx[j + 1].v.ob[0] - 2;
                             pauseCtx->equipVtx[j + 2].v.ob[1] = pauseCtx->equipVtx[j + 3].v.ob[1] =

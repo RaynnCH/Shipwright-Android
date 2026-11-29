@@ -1,6 +1,6 @@
-// Faixa de itens do carrossel (estilo remake): fundo escurecido, slots quadrados em linha com o selecionado
-// maior e dourado, setas, nome do item, barra de posição e dica "Select". Desenha com a draw list de primeiro plano,
-// igual ao OcarinaSongMenu.
+// Carousel item strip (remake style): darkened background, square slots in a row with the selected one
+// larger and gold, arrows, item name, position bar and a "Select" hint. Drawn with the foreground draw list,
+// same as OcarinaSongMenu.
 #include "RemakeControls.h"
 
 #include <ship/Context.h>
@@ -23,23 +23,23 @@ extern PlayState* gPlayState;
 
 namespace {
 
-float sFade = 0.0f;         // 0 = invisível, 1 = totalmente visível
-float sScroll = 0.0f;       // posição (em itens) que a faixa está mostrando, com animação
-bool sScrollValid = false;  // false = a próxima abertura começa já no item atual, sem deslizar
-bool sLastSortByType = false; // para detectar a troca de ordenação e não deslizar pela faixa embaralhada
+float sFade = 0.0f;         // 0 = invisible, 1 = fully visible
+float sScroll = 0.0f;       // position (in items) the strip is showing, animated
+bool sScrollValid = false;  // false = next opening starts already at the current item, without sliding
+bool sLastSortByType = false; // to detect the sort change and not slide through the reshuffled strip
 
-// Ícone da Navi no D-Pad cima (preenchido por RemakeControls_SetNaviIcon, chamada pelo Interface_Draw)
+// Navi icon on D-Pad up (filled by RemakeControls_SetNaviIcon, called by Interface_Draw)
 int sNaviX = 0;            // centro do slot, em unidades do HUD (320x240)
 int sNaviY = 0;
 int sNaviAlpha = 0;        // alpha do D-Pad (0-255)
-bool sNaviCalling = false; // naviCalling do jogo
+bool sNaviCalling = false; // the game's naviCalling
 float sNaviLit = 0.0f;     // 0 = apagada, 1 = acesa (anima suave entre os dois)
 
 std::shared_ptr<Fast::Fast3dGui> GetFastGui() {
     return std::dynamic_pointer_cast<Fast::Fast3dGui>(Ship::Context::GetRawInstance()->GetWindow()->GetGui());
 }
 
-// Registra o ícone do item no ImGui na primeira vez que ele é usado (mesma tabela do HUD: gItemIcons).
+// Registers the item icon in ImGui the first time it is used (same table as the HUD: gItemIcons).
 ImTextureID GetItemTexture(int item) {
     static bool sRegistered[256] = {};
     if (item < 0 || item >= ITEM_NONE) {
@@ -62,11 +62,11 @@ ImTextureID GetItemTexture(int item) {
     return gui->GetTextureByName(name);
 }
 
-// Mesma regra do HUD original (Interface_DrawAmmoCount): quais itens mostram quantidade e quando é "cheio".
+// Same rule as the original HUD (Interface_DrawAmmoCount): which items show a quantity and when it is "full".
 bool GetAmmoInfo(int item, int* outAmmo, bool* outFull) {
     int i = item;
     if (i >= ITEM_BOW_ARROW_FIRE && i <= ITEM_BOW_ARROW_LIGHT) {
-        i = ITEM_BOW; // flechas mágicas mostram a quantidade do arco
+        i = ITEM_BOW; // magic arrows show the bow's quantity
     }
     if (!(i == ITEM_STICK || i == ITEM_NUT || i == ITEM_BOMB || i == ITEM_BOW || i == ITEM_SLINGSHOT ||
           i == ITEM_BOMBCHU || i == ITEM_BEAN)) {
@@ -83,7 +83,7 @@ bool GetAmmoInfo(int item, int* outAmmo, bool* outFull) {
     return true;
 }
 
-// Nome do item, pela numeração dos itens do inventário do jogo (os mesmos valores dos ITEM_*).
+// Item name, by the game's inventory item numbering (same values as ITEM_*).
 const char* GetItemName(int item) {
     switch (item) {
         case 0x00: return "Deku Stick";
@@ -159,14 +159,14 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
     dl->AddText(ImGui::GetFont(), fs, p, col, text);
 }
 
-// Item em foco no canto superior direito (estilo remake): quadrado escuro com o ícone, quantidade no canto
-// inferior direito, etiqueta "R" pequena em cima e o rótulo "ZR" embaixo.
-// Segue a opacidade do C-esquerdo do HUD original (some e escurece junto com o HUD).
+// Focused item in the top-right corner (remake style): dark square with the icon, quantity in the corner
+// bottom right, small "R" label above and "ZR" label below.
+// Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 void DrawCornerItem() {
-    // Ajuste fino (frações da altura da tela), medido no print do remake (1148x645)
+    // Fine adjustment (fractions of screen height), measured from the remake screenshot (1148x645)
     const float kSize = 0.112f;        // lado do quadrado
-    const float kMarginRight = 0.080f; // distância da borda direita
-    const float kTop = 0.062f;         // distância do topo até o quadrado
+    const float kMarginRight = 0.080f; // distance from the right edge
+    const float kTop = 0.062f;         // distance from the top to the square
 
     if (!RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden()) {
         return;
@@ -174,12 +174,12 @@ void DrawCornerItem() {
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
-    // Menu de pausa (e o de debug) aberto: o item do canto some, senão cobre as rupias.
-    // O carrossel não usa o pauseCtx (é só o isPaused do Play_Update), então não é afetado.
+    // Pause menu (and debug menu) open: the corner item disappears, otherwise it covers the rupees.
+    // The carousel does not use pauseCtx (it is just Play_Update's isPaused), so it is unaffected.
     if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
         return;
     }
-    // Sem item em foco o quadrado continua aparecendo, vazio (só moldura e etiquetas), como no remake
+    // With no focused item the square still shows, empty (just frame and labels), as in the remake
     const int item = gSaveContext.equips.buttonItems[1];
     const bool hasItem = item < 0xF0;
     const float alpha = (float)gPlayState->interfaceCtx.cLeftAlpha / 255.0f;
@@ -188,7 +188,7 @@ void DrawCornerItem() {
     }
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    // Camada de FUNDO do ImGui: fica por cima do jogo, mas atrás do menu do SoH (como o HUD de verdade)
+    // ImGui BACKGROUND layer: above the game, but behind the SoH menu (like the real HUD)
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
@@ -202,7 +202,7 @@ void DrawCornerItem() {
     dl->AddRectFilled(mn, mx, IM_COL32(8, 8, 8, (int)(225.0f * alpha)), round);
     dl->AddRect(mn, mx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), round, 0, fmaxf(1.0f, size * 0.02f));
 
-    // Ícone do item (grande, quase do tamanho do quadrado)
+    // Item icon (large, almost the size of the square)
     ImTextureID tex = hasItem ? GetItemTexture(item) : nullptr;
     if (tex) {
         const float is = size * 0.92f;
@@ -210,7 +210,7 @@ void DrawCornerItem() {
                      ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
     }
 
-    // Quantidade no canto inferior direito (número grande)
+    // Quantity in the bottom right corner (large number)
     int ammo = 0;
     bool full = false;
     if (hasItem && GetAmmoInfo(item, &ammo, &full)) {
@@ -228,7 +228,7 @@ void DrawCornerItem() {
         DrawTextCentered(dl, buf, ImVec2(mx.x - size * 0.10f - tw * 0.5f, mx.y - size * 0.08f - fs * 0.5f), fs, col);
     }
 
-    // Etiqueta "R" pequena, ACIMA do quadrado (não encosta na borda)
+    // Small "R" label, ABOVE the square (does not touch the edge)
     {
         const float bw = size * 0.24f;
         const float bh = size * 0.18f;
@@ -239,7 +239,7 @@ void DrawCornerItem() {
         DrawTextCentered(dl, "R", ImVec2(c.x, cy), bh * 0.85f, IM_COL32(30, 30, 30, (int)(255.0f * alpha)));
     }
 
-    // Rótulo "ZR" em uma caixinha escura com borda, ABAIXO do quadrado
+    // "ZR" label in a dark bordered box, BELOW the square
     {
         const float bw = size * 0.28f;
         const float bh = size * 0.24f;
@@ -252,7 +252,7 @@ void DrawCornerItem() {
     }
 }
 
-// Monta um polígono em forma de elipse girada (para as asas da Navi).
+// Builds a polygon in the shape of a rotated ellipse (for Navi's wings).
 void MakeEllipse(ImVec2* pts, int n, ImVec2 c, float rx, float ry, float rot) {
     const float cr = cosf(rot);
     const float sr = sinf(rot);
@@ -264,11 +264,11 @@ void MakeEllipse(ImVec2* pts, int n, ImVec2 c, float rx, float ry, float rot) {
     }
 }
 
-// Ícone da Navi no slot do D-Pad cima: apagado (cinza azulado) quando ela não chama, aceso (branco azulado, com
-// brilho) quando ela faz o "Hey, Listen". Segue a posição do D-Pad do HUD e a opacidade dele.
+// Navi icon on the D-Pad up slot: dimmed (bluish gray) when she is not calling, lit (bluish white, with
+// glow) when she does "Hey, Listen". Follows the HUD's D-Pad position and its opacity.
 void DrawNaviIcon() {
     // Ajuste fino
-    const float kSizeUnits = 16.0f; // lado do slot (igual ao dos outros itens do D-Pad), em unidades do HUD
+    const float kSizeUnits = 16.0f; // side of the slot (same as the other D-Pad items), in HUD units
     const float kScale = 1.0f;      // multiplicador do tamanho do desenho
     const float kOffsetX = 0.0f;    // deslocamento extra, em unidades do HUD
     const float kOffsetY = 0.0f;
@@ -280,7 +280,7 @@ void DrawNaviIcon() {
         return;
     }
     if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
-        return; // menu de pausa aberto: o D-Pad do HUD também some
+        return; // pause menu open: the HUD's D-Pad also disappears
     }
     if (sNaviX < -1000) {
         return; // D-Pad escondido em Cosmetics
@@ -295,14 +295,14 @@ void DrawNaviIcon() {
     const float target = sNaviCalling ? 1.0f : 0.0f;
     sNaviLit += (target - sNaviLit) * fminf(1.0f, dt * 14.0f);
     const float lit = sNaviLit;
-    // Pulso leve enquanto está acesa
+    // Slight pulse while lit
     const float pulse = 1.0f - 0.12f * lit * (0.5f + 0.5f * sinf((float)ImGui::GetTime() * 9.0f));
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* dl = ImGui::GetBackgroundDrawList(); // atrás do menu do SoH, como o resto do HUD
+    ImDrawList* dl = ImGui::GetBackgroundDrawList(); // behind the SoH menu, like the rest of the HUD
     const float W = vp->Size.x;
     const float H = vp->Size.y;
-    // 1 unidade do HUD = H/240 pixels; x = 160 é o centro da tela
+    // 1 HUD unit = H/240 pixels; x = 160 is the screen center
     const float unit = H / 240.0f;
     const float s = kSizeUnits * kScale * unit;
     const ImVec2 c(vp->Pos.x + W * 0.5f + ((float)sNaviX + kOffsetX - 160.0f) * unit,
@@ -310,7 +310,7 @@ void DrawNaviIcon() {
 
     auto mix = [&](int dim, int on) { return dim + (int)((float)(on - dim) * lit); };
 
-    // Brilho em volta (só quando acesa)
+    // Glow around it (only when lit)
     if (lit > 0.02f) {
         const float glowA = lit * pulse * hudAlpha;
         dl->AddCircleFilled(c, s * 0.62f, IM_COL32(110, 190, 255, (int)(22.0f * glowA)), 32);
@@ -331,14 +331,14 @@ void DrawNaviIcon() {
     MakeEllipse(pts, 14, ImVec2(c.x + s * 0.30f, c.y + s * 0.10f), s * 0.20f, s * 0.09f, 0.40f);
     dl->AddConvexPolyFilled(pts, 14, wingCol);
 
-    // Corpo: halo e núcleo
+    // Body: halo and core
     dl->AddCircleFilled(c, s * 0.26f, IM_COL32(mix(60, 130), mix(80, 200), mix(110, 255), (int)((float)mix(70, 170) * hudAlpha)), 24);
     dl->AddCircleFilled(c, s * 0.15f, IM_COL32(mix(110, 255), mix(130, 255), mix(160, 255), (int)(255.0f * hudAlpha)), 20);
 }
 
 } // namespace
 
-// Chamada por Interface_Draw (z_parameter.c) a cada frame.
+// Called by Interface_Draw (z_parameter.c) every frame.
 extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
     sNaviX = x;
     sNaviY = y;
@@ -347,12 +347,12 @@ extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
 }
 
 void RemakeControlsOverlay_Draw() {
-    DrawCornerItem(); // desenhado antes do carrossel: o escurecimento do carrossel passa por cima
+    DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     const ImGuiIO& io = ImGui::GetIO();
     const float dt = fminf(io.DeltaTime, 0.1f);
 
-    // Fade de entrada e saída (suavizado, independe da velocidade do jogo, que está parado)
+    // Fade in and out (smoothed, independent of game speed, which is paused)
     const bool open = RemakeControls_IsCarouselOpen();
     sFade += ((open ? 1.0f : 0.0f) - sFade) * fminf(1.0f, dt * 18.0f);
     if (!open && sFade < 0.02f) {
@@ -366,10 +366,10 @@ void RemakeControlsOverlay_Draw() {
     const float W = vp->Size.x;
     const float H = vp->Size.y;
 
-    // Fundo escurecido (o desfoque vem numa etapa própria)
+    // Darkened background (the blur comes in a separate step)
     dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + W, vp->Pos.y + H), IM_COL32(0, 0, 0, (int)(165.0f * sFade)));
 
-    // Itens do inventário que servem para a idade atual, na ordem escolhida (slots ou por tipo)
+    // Inventory items usable at the current age, in the chosen order (slots or by type)
     int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
     const int count = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
     int sel = -1;
@@ -381,7 +381,7 @@ void RemakeControlsOverlay_Draw() {
         }
     }
     if (count == 0) {
-        // Nenhum item utilizável: mostra um slot vazio no centro em vez de só escurecer a tela
+        // No usable item: shows an empty slot in the center instead of just darkening the screen
         const float ecx = vp->Pos.x + W * 0.5f;
         const float ecy = vp->Pos.y + H * 0.47f;
         const float esize = H * 0.134f * 1.12f;
@@ -399,17 +399,17 @@ void RemakeControlsOverlay_Draw() {
         return;
     }
     if (sel < 0) {
-        sel = 0; // só por um instante, até o foco automático valer
+        sel = 0; // only for an instant, until automatic focus takes effect
     }
 
-    // Trocou a ordenação: a faixa pula direto para a nova posição do item, sem deslizar
+    // Sort changed: the strip jumps straight to the item's new position, without sliding
     const bool sortByType = RemakeControls_IsSortByType();
     if (sortByType != sLastSortByType) {
         sLastSortByType = sortByType;
         sScrollValid = false;
     }
 
-    // Desliza até o item selecionado pelo caminho mais curto (a lista dá a volta, como o L/R)
+    // Slides to the selected item by the shortest path (the list wraps around, like L/R)
     if (!sScrollValid) {
         sScroll = (float)sel;
         sScrollValid = true;
@@ -430,17 +430,17 @@ void RemakeControlsOverlay_Draw() {
         sScroll -= (float)count;
     }
 
-    // Medidas proporcionais à altura da tela (valores tirados da imagem de referência, 1080p)
+    // Proportional measures relative to screen height (values taken from the reference image, 1080p)
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.47f;
     const float slotBase = H * 0.134f; // lado do slot comum
-    const float spacing = H * 0.213f;  // distância entre os centros dos slots
+    const float spacing = H * 0.213f;  // distance between slot centers
 
     auto drawSlot = [&](int pos) {
         const int idx = ((pos % count) + count) % count;
         const int item = gSaveContext.inventory.items[slots[idx]];
         const float d = fabsf((float)pos - sScroll);
-        const float focus = fmaxf(0.0f, 1.0f - d); // 1 = no centro, 0 = a um item ou mais de distância
+        const float focus = fmaxf(0.0f, 1.0f - d); // 1 = at the center, 0 = one item or more away
         float alpha = 0.55f + 0.45f * focus;
         if (d > 2.0f) {
             alpha *= fmaxf(0.0f, 3.0f - d); // some nas pontas da faixa
@@ -463,7 +463,7 @@ void RemakeControlsOverlay_Draw() {
         const int fb = (int)(24.0f + 42.0f * focus);
         dl->AddRectFilled(mn, mx, IM_COL32(fr, fg, fb, (int)(235.0f * alpha)), round);
 
-        // Brilho em volta do selecionado
+        // Glow around the selected one
         if (focus > 0.01f) {
             for (int g = 3; g >= 1; g--) {
                 const float o = (float)g * size * 0.025f;
@@ -487,7 +487,7 @@ void RemakeControlsOverlay_Draw() {
             dl->AddRect(mn, mx, IM_COL32(255, 255, 255, (int)(255.0f * focus * sFade)), round, 0, 3.0f);
         }
 
-        // Ícone do item
+        // Item icon
         ImTextureID tex = GetItemTexture(item);
         if (tex) {
             const float is = size * 0.74f;
@@ -514,7 +514,7 @@ void RemakeControlsOverlay_Draw() {
         }
     };
 
-    // Até 7 slots visíveis (menos se o inventário tiver menos); o do centro é desenhado por último
+    // Up to 7 visible slots (fewer if the inventory has fewer); the center one is drawn last
     const int base = (int)roundf(sScroll);
     int lo = -3;
     int hi = 3;
@@ -553,7 +553,7 @@ void RemakeControlsOverlay_Draw() {
         DrawTextCentered(dl, name, ImVec2(cx, cy + H * 0.206f), H * 0.052f, IM_COL32(255, 255, 255, fadeA));
     }
 
-    // Barra de posição: trilho com um marcador que anda conforme o item selecionado
+    // Position bar: track with a marker that moves with the selected item
     {
         const float bw = H * 0.14f;
         const float bh = H * 0.008f;
@@ -594,8 +594,8 @@ void RemakeControlsOverlay_Draw() {
         }
     }
 
-    // Ordenação: pontinhos (um por modo, o atual aceso), nome do modo e dica "Sort" com a tecla Y.
-    // Posição e tamanhos são frações de H, fáceis de ajustar aqui.
+    // Sort: dots (one per mode, current one lit), mode name and a "Sort" hint with the Y key.
+    // Position and sizes are H fractions, easy to adjust here.
     {
         const char* modeNames[2] = { "Default", "By Type" };
         const char* label = modeNames[sortByType ? 1 : 0];
@@ -607,7 +607,7 @@ void RemakeControlsOverlay_Draw() {
         const float gap = H * 0.012f;
         const float bigGap = H * 0.030f;
         const float y = cy + H * 0.352f;
-        // Largura fixa para o nome do modo: a linha não anda quando o texto muda
+        // Fixed width for the mode name: the line does not shift when the text changes
         const float labelW = fmaxf(TextWidth(modeNames[0], fs), TextWidth(modeNames[1], fs));
         const float hintW = TextWidth(hint, fs);
         const float dotsW = 4.0f * dotR + dotGap;

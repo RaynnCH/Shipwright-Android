@@ -1,12 +1,12 @@
-// ---- "Better Save Menu": janelinha de salvar na parte de baixo da tela ----
+// ---- "Better Save Menu": small save window at the bottom of the screen ----
 // Incluir em z_kaleido_scope_PAL.c ENTRE o fim de KaleidoScope_DrawMapSidebar e KaleidoScope_Draw:
 //     #include "z_kaleido_save_popup.inc"
 // Usa helpers que ja existem no arquivo: KaleidoScope_SetupFillState, KaleidoScope_TabBarFill,
 // KaleidoScope_TabBarText, KaleidoScope_MapSidebarSfx e KaleidoScope_UseSavePopup (definida perto de
 // MAP_PAGE_SHIFT_X, ver PATCH.md).
 //
-// Estados reaproveitando pauseCtx->unk_1EC (so enquanto pauseCtx->state == 7 e a janelinha esta ativa):
-//   0/1 = perguntando (Sim/Nao), 4 = "Jogo salvo!" visivel. Nao ha rotacao do cubo nem pagina de save.
+// States reusing pauseCtx->unk_1EC (only while pauseCtx->state == 7 and the window is active):
+//   0/1 = asking (Yes/No), 4 = "Game saved!" visible. No cube rotation or save page.
 
 #include "z_kaleido_save_popup_tex.h"
 
@@ -20,7 +20,7 @@
 
 static s16 sSavePopupTimer = 0;
 
-// Volta para o menu (state 6) na mesma aba, sem fechar o menu de pausa.
+// Returns to the menu (state 6) on the same tab, without closing the pause menu.
 static void KaleidoScope_SavePopupClose(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
 
@@ -40,7 +40,7 @@ static void KaleidoScope_SavePopupClose(PlayState* play) {
     pauseCtx->state = 6;
 }
 
-// Chamada de dentro do `case 7:` de KaleidoScope_Update. Devolve true quando a janelinha cuidou do frame.
+// Called from within `case 7:` of KaleidoScope_Update. Returns true when the window handled the frame.
 static bool KaleidoScope_SavePopupUpdate(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Input* input = &play->state.input[0];
@@ -49,12 +49,12 @@ static bool KaleidoScope_SavePopupUpdate(PlayState* play) {
         return false;
     }
 
-    pauseCtx->unk_204 = -314.0f; // sem rotacao: o cubo fica parado na pagina atual
+    pauseCtx->unk_204 = -314.0f; // no rotation: the cube stays still on the current page
 
     if (pauseCtx->unk_1EC < 4) {
         pauseCtx->unk_1EC = 1;
 
-        // Sim (0) em cima, Nao (1) embaixo
+        // Yes (0) on top, No (1) below
         if (CHECK_BTN_ALL(input->press.button, BTN_DUP) || input->rel.stick_y > 30) {
             if (pauseCtx->promptChoice != 0) {
                 pauseCtx->promptChoice = 0;
@@ -104,11 +104,11 @@ static void KaleidoScope_DrawSavePopup(PlayState* play) {
 
     KaleidoScope_SetupFillState(play);
 
-    // Escurece a tela inteira (inclusive as bordas em widescreen) para dar foco a janelinha
+    // Darkens the whole screen (including the edges in widescreen) to focus the window
     KaleidoScope_TabBarFill(play, OTRGetRectDimensionFromLeftEdge(0), 0, OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH),
                             SCREEN_HEIGHT, 0, 0, 0, (u8)(alpha * 120 / 255));
 
-    // Janela: borda dourada de 1 unidade + fundo escuro
+    // Window: 1-unit gold border + dark background
     KaleidoScope_TabBarFill(play, SAVE_POPUP_L, SAVE_POPUP_T, SAVE_POPUP_R, SAVE_POPUP_B, 120, 92, 52, alpha);
     KaleidoScope_TabBarFill(play, SAVE_POPUP_L + 1, SAVE_POPUP_T + 1, SAVE_POPUP_R - 1, SAVE_POPUP_B - 1, 16, 12, 10,
                             alpha);
@@ -130,7 +130,7 @@ static void KaleidoScope_DrawSavePopup(PlayState* play) {
     }
     gDPPipeSync(POLY_OPA_DISP++);
 
-    // Textos (IA8 coloridos pela cor primaria, igual a sidebar)
+    // Text (IA8 colored by the primary color, same as the sidebar)
     gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0,
                       TEXEL0, 0, PRIMITIVE, 0);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);

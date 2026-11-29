@@ -9,25 +9,25 @@
 extern const char* digitTextures[];
 
 // ---------------------------------------------------------------------------------------------------------------
-// Aba Colecao no menu em abas (como no remake): medalhoes nos vertices de um hexagono, pedras espirituais na faixa
-// central, e uma coluna a direita com Skulltula Dourada, Peca de Coracao, Pedra da Agonia e Cartao Gerudo.
-// As musicas sairam desta aba. O fundo, as molduras e o painel de detalhes sao desenhados em z_kaleido_scope_PAL.c
+// Collection tab in the tabbed menu (as in the remake): medallions at the vertices of a hexagon, spiritual stones in a central strip,
+// and a column on the right with Gold Skulltula, Piece of Heart, Stone of Agony and Gerudo Membership Card.
+// The songs left this tab. The background, frames and detail panel are drawn in z_kaleido_scope_PAL.c
 // (KaleidoScope_DrawQuestFrames / KaleidoScope_DrawQuestDetailPanel); aqui ficam o layout, a navegacao e os icones.
 // ---------------------------------------------------------------------------------------------------------------
 #define QUEST_SLOT_COUNT 25
 #define QUEST_SLOT_HEART_PIECE 24
 
 typedef struct {
-    s16 x;    // centro do slot, em unidades da PAGINA (as mesmas dos vertices; x p/ direita, y p/ cima)
+    s16 x;    // slot center, in PAGE units (same as the vertices; x right, y up)
     s16 y;    // idem
-    s16 icon; // lado do icone, em unidades da pagina (0 = slot que nao existe nesta aba)
-    s16 ring; // raio da moldura redonda, em unidades de tela
+    s16 icon; // icon side, in page units (0 = slot that does not exist on this tab)
+    s16 ring; // radius of the round frame, in screen units
 } QuestSlotLayout;
 
-// Tela = 160 + x * 1,03 ; 120 - y * 1,03. O layout fica em unidades da pagina para o icone e a moldura cairem exatamente
-// no mesmo ponto (antes eu convertia de tela para pagina truncando e o icone saia ate 1 unidade do lugar).
+// Screen = 160 + x * 1.03 ; 120 - y * 1.03. The layout is in page units so the icon and frame land exactly
+// on the same point (before, I converted from screen to page by truncating, and the icon came out up to 1 unit off).
 
-// Indice = numero do slot do jogo (QUEST_MEDALLION_FOREST = 0 ... heart piece = 24). Slots 6..17 eram as musicas.
+// Index = game slot number (QUEST_MEDALLION_FOREST = 0 ... heart piece = 24). Slots 6..17 were the songs.
 static const QuestSlotLayout sQuestSlotLayout[QUEST_SLOT_COUNT] = {
     { 99, 28, 28, 19 },   // 0  Medalhao da Floresta (vertice superior direito)
     { 99, -32, 28, 19 },  // 1  Medalhao do Fogo (inferior direito)
@@ -35,7 +35,7 @@ static const QuestSlotLayout sQuestSlotLayout[QUEST_SLOT_COUNT] = {
     { -5, -32, 28, 19 },  // 3  Medalhao do Espirito (inferior esquerdo)
     { -5, 28, 28, 19 },   // 4  Medalhao da Sombra (superior esquerdo)
     { 47, 58, 28, 19 },   // 5  Medalhao da Luz (superior)
-    { 0, 0, 0, 0 },       // 6..17 musicas: nao existem mais aqui
+    { 0, 0, 0, 0 },       // 6..17 songs: no longer exist here
     { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },
     { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },       { 0, 0, 0, 0 },
     { 0, 0, 0, 0 },
@@ -48,7 +48,7 @@ static const QuestSlotLayout sQuestSlotLayout[QUEST_SLOT_COUNT] = {
     { 136, 18, 24, 15 },  // 24 Peca de Coracao
 };
 
-// Navegacao: { cima, baixo, esquerda, direita }. -1 = nada, -3 = seta de pagina da esquerda, -2 = da direita.
+// Navigation: { up, down, left, right }. -1 = nothing, -3 = left page arrow, -2 = right.
 static const s8 sQuestNav[QUEST_SLOT_COUNT][4] = {
     { 5, 1, 20, 24 },      // 0  Floresta
     { 0, 2, 20, 21 },      // 1  Fogo
@@ -74,7 +74,7 @@ bool KaleidoScope_IsTabbedQuestPage(PauseContext* pauseCtx) {
            !pauseCtx->randoQuestMode;
 }
 
-// Centro do slot em QUARTOS de unidade de tela (precisao de ~1 pixel) e raio da moldura em unidades de tela
+// Slot center in QUARTERS of a screen unit (~1 pixel precision) and frame radius in screen units
 bool KaleidoScope_GetQuestSlotCenterQ(s16 slot, s32* xq, s32* yq, s16* ring) {
     if (slot < 0 || slot >= QUEST_SLOT_COUNT || sQuestSlotLayout[slot].icon == 0) {
         return false;
@@ -95,8 +95,8 @@ bool KaleidoScope_IsQuestSlotOwned(s16 slot) {
     return CHECK_QUEST_ITEM(slot);
 }
 
-// Posiciona os quadrilateros (questVtx) de cada slot e dos digitos da Skulltula. Chamado pelo InitVertices a cada
-// quadro, depois do preenchimento padrao. So muda posicao/tamanho (ob); as coordenadas de textura continuam as do jogo.
+// Positions the quads (questVtx) of each slot and of the Skulltula digits. Called by InitVertices every
+// frame, after the default fill. Only changes position/size (ob); texture coordinates stay the game's.
 void KaleidoScope_SetQuestTabbedVertices(PauseContext* pauseCtx) {
     s16 slot;
     s16 k;
@@ -121,8 +121,8 @@ void KaleidoScope_SetQuestTabbedVertices(PauseContext* pauseCtx) {
         v[2].v.ob[1] = v[3].v.ob[1] = py - half + pauseCtx->offsetY;
     }
 
-    // Contador de Skulltulas: ate 3 digitos, centralizado logo abaixo do icone. Quadrilateros 41..43 = sombra,
-    // 44..46 = digitos (o jogo so desenha os digitos que existem; o ultimo sempre).
+    // Skulltula counter: up to 3 digits, centered just below the icon. Quads 41..43 = shadow,
+    // 44..46 = digits (the game only draws the digits that exist; the last one always).
     n = (gSaveContext.inventory.gsTokens >= 100) ? 3 : (gSaveContext.inventory.gsTokens >= 10) ? 2 : 1;
     pcx = sQuestSlotLayout[23].x;
     ytop = sQuestSlotLayout[23].y - 18;
@@ -149,7 +149,7 @@ static void KaleidoScope_QuestCursorSfx(void) {
                          &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
 }
 
-// Id do icone que o jogo guarda em cursorItem para cada slot (vazio = PAUSE_ITEM_NONE)
+// Icon ID the game stores in cursorItem for each slot (empty = PAUSE_ITEM_NONE)
 static u16 KaleidoScope_QuestSlotCursorItem(s16 slot) {
     if (slot == QUEST_SLOT_HEART_PIECE) {
         return ((gSaveContext.inventory.questItems & 0xF0000000) != 0) ? 0x72 : PAUSE_ITEM_NONE;
@@ -187,7 +187,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
     OPEN_DISPS(gfxCtx);
 
-    // Cursor num slot que nao existe mais nesta aba (ex.: parado numa antiga musica): volta para a Luz
+    // Cursor on a slot that no longer exists on this tab (e.g. stuck on an old song): returns to Light
     if (pauseCtx->cursorPoint[PAUSE_QUEST] < 0 || pauseCtx->cursorPoint[PAUSE_QUEST] >= QUEST_SLOT_COUNT ||
         sQuestSlotLayout[pauseCtx->cursorPoint[PAUSE_QUEST]].icon == 0) {
         pauseCtx->cursorPoint[PAUSE_QUEST] = 5;
@@ -251,7 +251,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
             KaleidoScope_SetCursorVtx(pauseCtx, slot * 4, pauseCtx->questVtx);
         } else {
-            // Cursor nas setas de pagina: volta para a grade ao apertar na direcao oposta
+            // Cursor on the page arrows: returns to the grid when pressing the opposite direction
             s16 back = (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT) ? 4 : QUEST_SLOT_HEART_PIECE;
             bool leaves = (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT) ? (pauseCtx->stickRelX > 30)
                                                                                  : (pauseCtx->stickRelX < -30);
@@ -314,7 +314,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
         }
     }
 
-    // Pulso de cor da Peca de Coracao (mesma animacao do jogo original)
+    // Color pulse of the Piece of Heart (same animation as the original game)
     if (sHeartTimer <= 0) {
         sHeartTimer = 1;
     }
@@ -358,7 +358,7 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
             gItemIcons[0x79 + (((gSaveContext.inventory.questItems & 0xF0000000) & 0xF0000000) >> 0x1C)], 48, 48, 0);
     }
 
-    // Contador de Skulltulas Douradas (digitos do jogo; vermelho ao chegar em 100)
+    // Gold Skulltula counter (game digits; red on reaching 100)
     if (CHECK_QUEST_ITEM(QUEST_SKULL_TOKEN)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
@@ -480,7 +480,7 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
     s16 phi_s0_2;
     s16 sp208[3];
 
-    // Menu em abas: a aba Colecao usa o layout novo (sem as musicas)
+    // Tabbed menu: the Collection tab uses the new layout (without songs)
     if (KaleidoScope_IsTabbedQuestPage(pauseCtx)) {
         KaleidoScope_DrawQuestStatusTabbed(play, gfxCtx);
         return;

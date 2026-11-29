@@ -1,34 +1,34 @@
 #pragma once
 
-// Funções com ligação C: chamadas também por z_parameter.c (usam int no lugar de s32 de propósito).
+// C-linked functions: also called by z_parameter.c (uses int instead of s32 on purpose).
 extern "C" {
-// O sistema de controles do remake está ligado (CVar)?
+// Is the remake controls system on (CVar)?
 int RemakeControls_IsEnabled(void);
-// O D-Pad deve equipar itens? (modo moderno ligado OU a opção "D-Pad equipa itens" ligada)
+// Should D-Pad equip items? (modern mode on OR the "D-Pad equips items" option on)
 int RemakeControls_DpadEquipsActive(void);
-// 1 = o HUD original não deve desenhar os botões C (o item em foco vai para o canto da tela)
+// 1 = the original HUD should not draw the C buttons (the focused item moves to the corner of the screen)
 int RemakeControls_HideOriginalCButtons(void);
-// Chamada por Interface_Draw a cada frame: o HUD está escondendo os botões C neste momento (aba Quest/Mapa)?
+// Called by Interface_Draw every frame: is the HUD hiding the C buttons right now (Quest/Map tab)?
 void RemakeControls_SetCornerHidden(int hidden);
-// Chamada por Interface_Draw a cada frame (modo moderno): posição do slot do D-Pad cima, em unidades do HUD
-// (320x240 do N64, já com a posição do D-Pad escolhida em Cosmetics), o alpha do D-Pad (0-255) e se a Navi está
-// chamando (interfaceCtx->naviCalling). O ícone da Navi é desenhado em RemakeControlsOverlay.cpp.
+// Called by Interface_Draw every frame (modern mode): position of the D-Pad up slot, in HUD units
+// (N64 320x240, already with the D-Pad position chosen in Cosmetics), the D-Pad alpha (0-255) and whether Navi is
+// calling (interfaceCtx->naviCalling). The Navi icon is drawn in RemakeControlsOverlay.cpp.
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 }
 bool RemakeControls_IsCornerHidden();
 
 // Estado do carrossel de itens (RemakeControls.cpp)
 bool RemakeControls_IsCarouselOpen();
-// O item deste slot do inventário serve para a idade atual do Link?
+// Does the item in this inventory slot apply to Link's current age?
 bool RemakeControls_IsSlotUsable(int slot);
-// Slots do inventário que aparecem no carrossel, já na ordem atual (padrão = ordem dos slots, ou "por tipo").
-// Preenche outSlots (até maxSlots) e retorna quantos são. L/R e a faixa da tela usam esta mesma lista.
+// Inventory slots shown in the carousel, already in the current order (default = slot order, or "by type").
+// Fills outSlots (up to maxSlots) and returns how many there are. L/R and the on-screen strip use this same list.
 int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots);
-// A ordenação "por tipo" está ligada? (alterna com Y com o carrossel aberto)
+// Is "by type" sorting on? (toggled with Y while the carousel is open)
 bool RemakeControls_IsSortByType();
 
 // Faixa de itens do carrossel (RemakeControlsOverlay.cpp).
-// Chame uma vez por frame, de dentro do Draw() de uma janela hospedeira SEM moldura (sem ImGui::Begin).
-// Desenha direto numa camada da tela: não existe janela, título nem X para a pessoa fechar.
-// Também desenha o item em foco no canto superior direito (substitui os botões C no HUD).
+// Call once per frame, from inside Draw() of a host window WITHOUT a frame (no ImGui::Begin).
+// Draws directly on a screen layer: there is no window, title or X for the player to close it.
+// Also draws the focused item in the top-right corner (replaces the C buttons on the HUD).
 void RemakeControlsOverlay_Draw();

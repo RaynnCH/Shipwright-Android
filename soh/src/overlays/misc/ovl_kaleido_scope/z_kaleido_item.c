@@ -10,7 +10,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
-// Definidas em RemakeControls.cpp (ligação C)
+// Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 
@@ -443,9 +443,9 @@ void KaleidoScope_ResetItemCycling() {
 #pragma endregion
 
 // ---------------------------------------------------------------------------------------------
-// Layout do menu de itens (estilo remake). Posicao do CENTRO de cada slot, em unidades de tela
-// (320x240, X para a direita, Y para cima). Cada slot tem um retangulo proprio, sem sobrepor os
-// vizinhos; o tamanho de cada um fica em sSlotStyle (mais abaixo). A navegacao do cursor segue
+// Item menu layout (remake style). Position of the CENTER of each slot, in screen units
+// (320x240, X to the right, Y up). Each slot has its own rectangle, without overlapping its
+// neighbors; the size of each is in sSlotStyle (further below). Cursor navigation follows
 // estas posicoes automaticamente.
 //
 // Grade base: celulas de 32x32 (moldura de 30 + 2 de folga).
@@ -453,7 +453,7 @@ void KaleidoScope_ResetItemCycling() {
 // Itens grandes ocupam varias celulas: arco = colunas 3-4 x linhas 0-1, martelo = colunas 5-6 x
 // linhas 0-1, gancho = colunas 5-6 x linhas 2-3, vara = coluna 0 x linhas 0-1.
 // ---------------------------------------------------------------------------------------------
-// ATENCAO: a ordem abaixo e a ordem dos SLOTs (0 a 23). Nao reordene as linhas; mude so os numeros.
+// CAUTION: the order below is the SLOT order (0 to 23). Do not reorder the lines; only change the numbers.
 s16 gKaleidoItemSlotLayout[24][2] = {
     { -88, 31 },  //  0 SLOT_DEKU_STICK (alto, 2 linhas)
     { -56, -49 }, //  1 SLOT_DEKU_NUT
@@ -481,8 +481,8 @@ s16 gKaleidoItemSlotLayout[24][2] = {
     { 72, -81 },  // 23 SLOT_TRADE_CHILD
 };
 
-// Acha o slot mais proximo de "from" na direcao (dx, dy). dx/dy valem -1, 0 ou 1 (dy > 0 = para cima).
-// Retorna -1 se nao houver nenhum. Slots vazios so contam se anySlot for true (opcao "PauseAnyCursor").
+// Finds the slot closest to "from" in direction (dx, dy). dx/dy are -1, 0 or 1 (dy > 0 = up).
+// Returns -1 if there is none. Empty slots only count if anySlot is true ("PauseAnyCursor" option).
 static s16 KaleidoScope_FindItemSlotInDir(s16 from, s32 dx, s32 dy, bool anySlot) {
     s16 best = -1;
     s32 bestScore = 0x7FFFFFFF;
@@ -520,7 +520,7 @@ static s16 KaleidoScope_FindItemSlotInDir(s16 from, s32 dx, s32 dy, bool anySlot
 }
 
 // Slot ocupado mais a esquerda (fromLeft) ou mais a direita, preferindo o de cima. Usado ao entrar na
-// grade vindo das setas de pagina.
+// grid coming from the page arrows.
 static s16 KaleidoScope_FindItemSlotAtEdge(bool fromLeft, bool anySlot) {
     s16 best = -1;
     s16 i;
@@ -554,11 +554,11 @@ static s16 KaleidoScope_FindItemSlotAtEdge(bool fromLeft, bool anySlot) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Estilo de cada slot (mesma ordem dos SLOTs, 0 a 23). Nao reordene; mude so os numeros.
+// Style of each slot (same order as the SLOTs, 0 to 23). Do not reorder; only change the numbers.
 //   icon = tamanho do icone, fw/fh = largura/altura da moldura,
-//   cx/cy = quanto os cantos sao cortados (cx = fw/2 ou cy = fh/2 faz um hexagono).
-// Use numeros PARES. A posicao de cada slot esta em gKaleidoItemSlotLayout; a moldura precisa
-// caber na area do slot (celulas de 32, 30 de moldura) para nao sobrepor os vizinhos.
+//   cx/cy = how much the corners are cut (cx = fw/2 or cy = fh/2 makes a hexagon).
+// Use EVEN numbers. Each slot's position is in gKaleidoItemSlotLayout; the frame must
+// fit within the slot area (32 cells, 30 for the frame) so it does not overlap its neighbors.
 // O icone deve ser no maximo 2 unidades menor que o menor lado da moldura.
 // ---------------------------------------------------------------------------------------------
 typedef struct {
@@ -570,7 +570,7 @@ typedef struct {
 } KaleidoSlotStyle;
 
 #define STYLE_NORMAL { 26, 30, 30, 6, 6 }
-// Hexagono com pontas em cima e embaixo. Para pontas nos lados, troque por { 26, 30, 30, 8, 15 }
+// Hexagon with points at top and bottom. For points on the sides, swap in { 26, 30, 30, 8, 15 }
 #define STYLE_HEX { 26, 30, 30, 15, 8 }
 // Flechas magicas: icone e moldura menores
 #define STYLE_ARROW { 22, 30, 26, 6, 6 }
@@ -604,17 +604,17 @@ static const KaleidoSlotStyle sSlotStyle[24] = {
     STYLE_NORMAL,             // 23 SLOT_TRADE_CHILD
 };
 
-// 1 = desenha moldura tambem nos slots vazios (como o remake faz com os frascos), 0 = so onde ha item
+// 1 = also draws a frame on empty slots (as the remake does with bottles), 0 = only where there is an item
 #define KALEIDO_DRAW_EMPTY_FRAMES 0
-// 1 = a moldura dourada substitui o cursor de cantos amarelos no menu em abas
+// 1 = the gold frame replaces the yellow-corner cursor in the tabbed menu
 #define KALEIDO_FRAME_AS_CURSOR 1
 
-// Usado pelo z_kaleido_scope_PAL.c ao montar os vertices
+// Used by z_kaleido_scope_PAL.c when building the vertices
 s16 KaleidoScope_GetItemSlotIconSize(s16 slot) {
     return sSlotStyle[slot].icon;
 }
 
-// Canto inferior direito da moldura do slot (sem o deslocamento da pagina). Usado para posicionar a
+// Bottom-right corner of the slot frame (without the page offset). Used to position the
 // quantidade de municao no z_kaleido_scope_PAL.c.
 s16 KaleidoScope_GetItemSlotFrameRight(s16 slot) {
     return gKaleidoItemSlotLayout[slot][0] + sSlotStyle[slot].fw / 2;
@@ -660,7 +660,7 @@ static void KaleidoScope_DrawPoly(Gfx** dl, Vtx* v) {
     }
 }
 
-// Desenha a moldura de cada slot (borda + miolo) antes dos icones
+// Draws each slot's frame (border + fill) before the icons
 static void KaleidoScope_DrawItemFrames(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
@@ -723,7 +723,7 @@ static void KaleidoScope_DrawItemFrames(PlayState* play) {
         KaleidoScope_DrawPoly(&POLY_OPA_DISP, v + 8);
     }
 
-    // Volta ao estado que o resto da pagina espera
+    // Returns to the state the rest of the page expects
     gDPPipeSync(POLY_OPA_DISP++);
     Gfx_SetupDL_42Opa(gfxCtx);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
@@ -801,7 +801,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         pauseCtx->cursorY[PAUSE_ITEM] = nextSlot / 6;
                         moveCursorResult = 1;
                     } else {
-                        // Nada mais naquela direcao: passa para a aba/pagina vizinha.
+                        // Nothing further in that direction: moves to the neighboring tab/page.
                         pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
                         pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
                         pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
@@ -917,7 +917,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                          CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
                         buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-                        // D-Pad cima fica reservado para a Navi no modo moderno
+                        // D-Pad up is reserved for Navi in modern mode
                         if (!RemakeControls_IsEnabled()) {
                             buttonsToCheck |= BTN_DUP;
                         }

@@ -1,5 +1,5 @@
 // Gerado por gen_save_popup_tex.py (Lora SemiBold). IA8: nibble alto = intensidade (F), baixo = alfa.
-// 4 texels por unidade de tela, altura fixa de 40 texels (TAB_TEX_H). Pronto para KaleidoScope_TabBarText.
+// 4 texels per screen unit, fixed height of 40 texels (TAB_TEX_H). Ready for KaleidoScope_TabBarText.
 #pragma once
 
 #define SAVE_POPUP_TEX_ASK_W 272

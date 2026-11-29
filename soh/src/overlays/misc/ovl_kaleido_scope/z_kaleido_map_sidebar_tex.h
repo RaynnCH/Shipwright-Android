@@ -1,5 +1,5 @@
-// Gerado automaticamente: rotulos da sidebar da aba Mapa (IA8, 4 texels por unidade de tela, altura 40, fonte Lora SIL OFL).
-// Cada texel = (15 << 4) | alfa4. 0xF0 = transparente, 0xFF = opaco.
+// Auto-generated: sidebar labels for the Map tab (IA8, 4 texels per screen unit, height 40, Lora SIL OFL font).
+// Each texel = (15 << 4) | alpha4. 0xF0 = transparent, 0xFF = opaque.
 #ifndef Z_KALEIDO_MAP_SIDEBAR_TEX_H
 #define Z_KALEIDO_MAP_SIDEBAR_TEX_H
 
