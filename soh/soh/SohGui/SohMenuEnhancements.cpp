@@ -2187,6 +2187,19 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
 
+    AddWidget(path, "Sprint", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("Sprint"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Lets Link sprint: faster run with a wind-up, a leaning pose and kicked-up dust. Ground only."));
+    static const std::map<int32_t, const char*> sprintModes = { { 0, "Toggle" }, { 1, "Hold" }, { 2, "Hold A After Roll" } };
+    AddWidget(path, "Sprint Mode", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintMode"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintModes).Tooltip(
+            "Hold A After Roll: roll with A as usual and keep A held to sprint. Toggle and Hold use the Sprint "
+            "button (bind it in Controls > Manual Jump / Sprint)."));
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })

@@ -979,7 +979,7 @@ void SohMenu::AddMenuSettings() {
                 "Touch button used for Sprint. It replaces that button's item assignment (Off restores it) and is "
                 "not used if Manual Jump already uses the same button. Physical controller bindings are unchanged."));
     }
-    static const std::map<int32_t,const char*> touchSprintModes = {{0,"Toggle"},{1,"Hold"}};
+    static const std::map<int32_t,const char*> touchSprintModes = {{0,"Toggle"},{1,"Hold"},{2,"Hold A After Roll"}};
     AddWidget(path,"Sprint Mode",WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("SprintMode"))
         .PreFunc([](WidgetInfo& info) {
@@ -988,7 +988,7 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchSprintModes).Tooltip(
             "Toggle: tap once to start sprinting; it stops when you stop moving or tap again. "
-            "Hold: sprint only while the button is held."));
+            "Hold: sprint only while the button is held. Hold A After Roll: roll with A, keep A held to sprint."));
     static const std::map<int32_t,const char*> touchVaultModes = {{0,"Automatic"},{1,"Manual"}};
     AddWidget(path,"Vaulting Mode",WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJumpVaultMode"))

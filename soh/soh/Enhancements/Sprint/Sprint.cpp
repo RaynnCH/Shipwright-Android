@@ -10,14 +10,16 @@ extern "C" {
 #include "variables.h"
 #include "macros.h"
 extern PlayState* gPlayState;
+void Player_Action_Roll(Player* this, PlayState* play);
 }
 
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
-#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold
+#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll
 constexpr float kSprintSpeed = 1.3f;     // fixed 130% top speed
 constexpr float kSprintRampFrames = 10.0f; // wind-up: frames to reach full sprint speed
 
 static bool sToggled = false;
+static bool sRolledHeld = false; // mode 2: A was held through a roll
 static bool sActive = false;
 static int sStillFrames = 0;
 static int sDustTimer = 0;
@@ -29,6 +31,7 @@ static bool SprintEnabled() {
 
 static void ClearSprint() {
     sToggled = false;
+    sRolledHeld = false;
     sActive = false;
     sStillFrames = 0;
     sDustTimer = 0;
@@ -56,7 +59,17 @@ static void UpdateSprint() {
     const bool moving = player->linearVelocity > 3.0f;
     const bool allowed = CanSprintNow(player);
 
-    if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 1) {
+    if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 2) {
+        // Same button as the roll (A): roll as usual, keep A held and Link keeps going as a sprint.
+        const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
+        if (aHeld && player->actionFunc == Player_Action_Roll) {
+            sRolledHeld = true;
+        }
+        if (!aHeld || !allowed) {
+            sRolledHeld = false;
+        }
+        sActive = sRolledHeld && moving && allowed;
+    } else if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 1) {
         sActive = held && moving && allowed;
     } else {
         if (pressed) {

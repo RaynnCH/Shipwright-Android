@@ -778,6 +778,7 @@ void Minimap_DrawCompassIcons(PlayState* play) {
     }
 }
 
+int RemakeControls_IsEnabled(void);
 void Minimap_Draw(PlayState* play) {
     s32 pad[2];
     const int touchMapPressed = TouchHud_MapPressed();
@@ -877,7 +878,7 @@ void Minimap_Draw(PlayState* play) {
                     }
                 }
 
-                if ((touchMapPressed || (enableMapToggle && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
+                if ((touchMapPressed || CHECK_BTN_ALL(play->state.input[0].press.button, 0x02000000 /* BTN_CUSTOM_MAP */) || (enableMapToggle && !RemakeControls_IsEnabled() && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
                     osSyncPrintf("Game_play_demo_mode_check=%d\n", Play_InCsMode(play));
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
@@ -1069,7 +1070,7 @@ void Minimap_Draw(PlayState* play) {
                     Minimap_DrawCompassIcons(play); // Draw icons for the player spawn and current position
                 }
 
-                if ((touchMapPressed || (enableMapToggle && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
+                if ((touchMapPressed || CHECK_BTN_ALL(play->state.input[0].press.button, 0x02000000 /* BTN_CUSTOM_MAP */) || (enableMapToggle && !RemakeControls_IsEnabled() && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
                                                                       &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb); }

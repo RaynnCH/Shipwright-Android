@@ -1592,6 +1592,7 @@ void SohInputEditorWindow::DrawLinkTab() {
                                                    "game's default automatic ledge jumps."));
             DrawButtonLine("Jump", portIndex, BTN_CUSTOM_JUMP);
             DrawButtonLine("Sprint", portIndex, BTN_CUSTOM_SPRINT);
+            DrawButtonLine("Open Map", portIndex, BTN_CUSTOM_MAP);
             static std::vector<const char*> vaultModes = { "Automatic", "Manual" };
             CVarCombobox("Vaulting Mode", CVAR_ENHANCEMENT("ManualJumpVaultMode"), vaultModes,
                          UIWidgets::ComboboxOptions().DefaultIndex(1).Tooltip(
