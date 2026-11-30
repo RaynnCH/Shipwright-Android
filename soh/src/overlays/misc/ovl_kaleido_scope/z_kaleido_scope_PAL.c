@@ -6458,24 +6458,6 @@ void KaleidoScope_Draw(PlayState* play) {
             }
         }
 
-        // Tabbed menu: the other pages are not drawn, so the Equipment page (which renders Link into his own
-        // framebuffer) would sample a framebuffer that was never rendered when it is first shown, leaving the oval empty
-        // until the setting is toggled. Render Link into it while the menu opens, regardless of the current page.
-        {
-            static s16 sLinkWarmupFrames = 0;
-
-            if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && pauseCtx->state >= 4 &&
-                pauseCtx->state <= 6) {
-                if (pauseCtx->state != 6) {
-                    sLinkWarmupFrames = 0;
-                }
-                if (pauseCtx->pageIndex != PAUSE_EQUIP && sLinkWarmupFrames < 40) {
-                    KaleidoScope_DrawPlayerWork(play);
-                    sLinkWarmupFrames++;
-                }
-            }
-        }
-
         Gfx_SetupDL_42Opa(play->state.gfxCtx);
         KaleidoScope_InitVertices(play, play->state.gfxCtx);
         KaleidoScope_DrawPages(play, play->state.gfxCtx);

@@ -74,7 +74,7 @@ void ThirdPersonAimReticle_Draw(bool aiming, float sizePercent, float opacity, i
 
         if (gScore >= 0 && gScoreKind != 0) {
             const float small = size * 0.6f;
-            std::snprintf(buf, sizeof(buf), "%s %d", (gScoreKind == 1) ? "Acertos" : "Pontos", gScore);
+            std::snprintf(buf, sizeof(buf), "%s %d", (gScoreKind == 1) ? "Hits" : "Points", gScore);
             DrawOutlinedText(dl, small, ImVec2(x, c.y + size * 0.55f), white, shadow, buf);
         }
     }
