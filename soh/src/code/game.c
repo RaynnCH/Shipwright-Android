@@ -260,17 +260,8 @@ void GameState_Update(GameState* gameState) {
     GraphicsContext* gfxCtx = gameState->gfxCtx;
 
     if (gPauseLinkFrameBuffer == -1) {
-#ifdef __ANDROID__
-        // Android: a fixed-size framebuffer (PAUSE_LINK_FB_SCALE x the native size; Player_DrawPause draws with the same size) instead of one that follows the window / internal
-        // resolution. The auto-resizing one stayed empty on some launches (Link missing in the tabbed Equipment page
-        // until the setting was toggled), probably because it was sized before the surface settled.
-        gPauseLinkFrameBuffer = gfx_create_framebuffer(PAUSE_EQUIP_PLAYER_WIDTH * PAUSE_LINK_FB_SCALE,
-                                                       PAUSE_EQUIP_PLAYER_HEIGHT * PAUSE_LINK_FB_SCALE,
-                                                       PAUSE_EQUIP_PLAYER_WIDTH, PAUSE_EQUIP_PLAYER_HEIGHT, false, true);
-#else
         gPauseLinkFrameBuffer = gfx_create_framebuffer(PAUSE_EQUIP_PLAYER_WIDTH, PAUSE_EQUIP_PLAYER_HEIGHT,
                                                        PAUSE_EQUIP_PLAYER_WIDTH, PAUSE_EQUIP_PLAYER_HEIGHT, true, true);
-#endif
     }
 
     GameState_SetFrameBuffer(gfxCtx);

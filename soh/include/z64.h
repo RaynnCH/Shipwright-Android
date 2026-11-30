@@ -850,14 +850,6 @@ typedef enum {
 #define PAUSE_EQUIP_PLAYER_WIDTH 64
 #define PAUSE_EQUIP_PLAYER_HEIGHT 112
 
-// Android: the Link preview framebuffer has a fixed size (SCALE x the native size) instead of following the window
-// size; the viewport/scissor used to draw Link must use the same scaled size.
-#ifdef __ANDROID__
-#define PAUSE_LINK_FB_SCALE 4
-#else
-#define PAUSE_LINK_FB_SCALE 1
-#endif
-
 typedef enum {
     /* 0x00 */ PAUSE_ITEM,
     /* 0x01 */ PAUSE_MAP,
