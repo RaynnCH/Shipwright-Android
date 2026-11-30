@@ -31,7 +31,6 @@ static s16 sAllAmmoVtxOffset[] = {
     0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46,
 };
 
-static void KaleidoScope_TouchUpdateItemPage(PlayState* play);
 extern const char* _gAmmoDigit0Tex[];
 extern void BombArrows_HandlePauseCursor(PlayState* play);
 extern u8 BombArrows_CanCycleBombSlot(void);
@@ -766,9 +765,6 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
              (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON));
 
         moveCursorResult = 0 || IsItemCycling();
-        if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
-            KaleidoScope_TouchUpdateItemPage(play);
-        }
         oldCursorPoint = pauseCtx->cursorPoint[PAUSE_ITEM];
 
         cursorItem = pauseCtx->cursorItem[PAUSE_ITEM];
@@ -1040,215 +1036,12 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Touch input for the tabbed item page: tap a slot to select it, drag an item onto a HUD button to equip it there,
-// tap a HUD button to unequip it. The slot positions are projected with the real page matrix and camera each frame,
-// so the hit areas always match what is drawn. Events come from the Android touch view (TouchHud.cpp).
-// ---------------------------------------------------------------------------------------------
-extern int TouchPause_Poll(int* action, float* u, float* v, int* hud);
-extern int RemakeControls_IsEnabled(void);
-
-typedef struct {
-    f32 u, v, hw, hh;
-} KaleidoTouchSlot;
-
-static KaleidoTouchSlot sTouchSlot[24];
-static s16 sTouchDownSlot = -1;
-static s16 sTouchDownHud = -1;
-static f32 sTouchStartU, sTouchStartV;
-static bool sTouchDragging = false;
-static s16 sTouchDragSlot = -1;
-static f32 sTouchDragU, sTouchDragV;
-static bool sTouchSlotsValid = false;
-
-// -1 = not set; otherwise the HUD button index (0..2 = C-Left/Down/Right, 3..6 = D-Pad Up/Down/Left/Right) that
-// KaleidoScope_SetupItemEquip must use instead of reading the pressed buttons.
-s16 gKaleidoTouchEquipTarget = -1;
-
-// Item being dragged (for the on-screen ghost icon). Returns 1 while a drag is active.
-int KaleidoTouch_GetDrag(int* item, float* u, float* v) {
-    if (!sTouchDragging || sTouchDragSlot < 0) {
-        return 0;
-    }
-    *item = gSaveContext.inventory.items[sTouchDragSlot];
-    *u = sTouchDragU;
-    *v = sTouchDragV;
-    return 1;
-}
-
-// Called while drawing the item page, right after the page matrix is set.
-void KaleidoScope_TouchCacheItemSlots(PlayState* play) {
-    PauseContext* pauseCtx = &play->pauseCtx;
-    f32 fx = -pauseCtx->eye.x;
-    f32 fy = -pauseCtx->eye.y;
-    f32 fz = -pauseCtx->eye.z;
-    f32 fl = sqrtf(fx * fx + fy * fy + fz * fz);
-    f32 rx, rz, rl, ux, uy, uz;
-    const f32 t = 0.57735f; // tan(30 deg): the pause camera uses a 60 degree vertical field of view
-    s32 i;
-
-    if (fl < 0.001f) {
-        return;
-    }
-    fx /= fl;
-    fy /= fl;
-    fz /= fl;
-    // right = forward x up(0,1,0); up' = right x forward
-    rx = -fz;
-    rz = fx;
-    rl = sqrtf(rx * rx + rz * rz);
-    if (rl < 0.001f) {
-        return;
-    }
-    rx /= rl;
-    rz /= rl;
-    ux = 0.0f * fz - rz * fy;
-    uy = rz * fx - rx * fz;
-    uz = rx * fy - 0.0f * fx;
-
-    for (i = 0; i < 24; i++) {
-        Vec3f pts[2];
-        Vec3f w[2];
-        f32 su[2], sv[2];
-        s32 k;
-
-        pts[0].x = gKaleidoItemSlotLayout[i][0];
-        pts[0].y = gKaleidoItemSlotLayout[i][1] + pauseCtx->offsetY;
-        pts[1].x = pts[0].x + sSlotStyle[i].fw / 2;
-        pts[1].y = pts[0].y + sSlotStyle[i].fh / 2;
-        pts[0].z = pts[1].z = 0.0f;
-
-        for (k = 0; k < 2; k++) {
-            f32 dx, dy, dz, d;
-
-            Matrix_MultVec3f(&pts[k], &w[k]);
-            dx = w[k].x - pauseCtx->eye.x;
-            dy = w[k].y - pauseCtx->eye.y;
-            dz = w[k].z - pauseCtx->eye.z;
-            d = dx * fx + dy * fy + dz * fz;
-            if (d < 1.0f) {
-                return;
-            }
-            su[k] = (dx * rx + dz * rz) / (t * d);
-            sv[k] = (dx * ux + dy * uy + dz * uz) / (t * d);
-        }
-        sTouchSlot[i].u = su[0];
-        sTouchSlot[i].v = sv[0];
-        sTouchSlot[i].hw = fabsf(su[1] - su[0]);
-        sTouchSlot[i].hh = fabsf(sv[1] - sv[0]);
-    }
-    sTouchSlotsValid = true;
-}
-
-static s16 KaleidoScope_TouchFindSlot(f32 u, f32 v) {
-    s16 best = -1;
-    f32 bestScore = 1e9f;
-    s32 i;
-
-    for (i = 0; i < 24; i++) {
-        f32 du = fabsf(u - sTouchSlot[i].u) / sTouchSlot[i].hw;
-        f32 dv = fabsf(v - sTouchSlot[i].v) / sTouchSlot[i].hh;
-
-        if (du <= 1.0f && dv <= 1.0f && du + dv < bestScore) {
-            bestScore = du + dv;
-            best = i;
-        }
-    }
-    return best;
-}
-
-// A HUD button index (as sent by the touch view: 1..3 C buttons, 4..7 D-Pad) can take an item?
-static bool KaleidoScope_TouchHudUsable(s16 hud) {
-    if (hud >= 1 && hud <= 3) {
-        return true;
-    }
-    if (hud >= 4 && hud <= 7) {
-        return RemakeControls_DpadEquipsActive() && !(hud == 4 && RemakeControls_IsEnabled());
-    }
-    return false;
-}
-
-// Processes the queued touch events. Returns true when the cursor was moved by touch.
-static void KaleidoScope_TouchUpdateItemPage(PlayState* play) {
-    PauseContext* pauseCtx = &play->pauseCtx;
-    int action, hud;
-    float u, v;
-
-    while (TouchPause_Poll(&action, &u, &v, &hud)) {
-        if (!sTouchSlotsValid) {
-            continue;
-        }
-        if (action == 0) { // down
-            sTouchDownSlot = KaleidoScope_TouchFindSlot(u, v);
-            sTouchDownHud = hud;
-            sTouchStartU = u;
-            sTouchStartV = v;
-            sTouchDragging = false;
-            sTouchDragSlot = -1;
-            if (sTouchDownSlot >= 0 && pauseCtx->cursorPoint[PAUSE_ITEM] != sTouchDownSlot &&
-                gSaveContext.inventory.items[sTouchDownSlot] != ITEM_NONE) {
-                pauseCtx->cursorPoint[PAUSE_ITEM] = sTouchDownSlot;
-                pauseCtx->cursorX[PAUSE_ITEM] = sTouchDownSlot % 6;
-                pauseCtx->cursorY[PAUSE_ITEM] = sTouchDownSlot / 6;
-            }
-        } else if (action == 1) { // move
-            if (!sTouchDragging && sTouchDownSlot >= 0 && gSaveContext.inventory.items[sTouchDownSlot] != ITEM_NONE &&
-                CHECK_AGE_REQ_SLOT(sTouchDownSlot) &&
-                (fabsf(u - sTouchStartU) + fabsf(v - sTouchStartV)) > 0.10f) {
-                sTouchDragging = true;
-                sTouchDragSlot = sTouchDownSlot;
-            }
-            sTouchDragU = u;
-            sTouchDragV = v;
-        } else if (action == 2) { // up
-            if (sTouchDragging && sTouchDragSlot >= 0) {
-                u16 item = gSaveContext.inventory.items[sTouchDragSlot];
-
-                if (KaleidoScope_TouchHudUsable(hud) && item != ITEM_NONE && item != ITEM_SOLD_OUT &&
-                    CHECK_AGE_REQ_SLOT(sTouchDragSlot) && pauseCtx->unk_1E4 == 0) {
-                    s16 index = sTouchDragSlot * 4;
-
-                    gKaleidoTouchEquipTarget = hud - 1;
-                    KaleidoScope_SetupItemEquip(play, item, sTouchDragSlot, pauseCtx->itemVtx[index].v.ob[0] * 10,
-                                                pauseCtx->itemVtx[index].v.ob[1] * 10);
-                    gKaleidoTouchEquipTarget = -1;
-                } else if (hud >= 1) {
-                    Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-                }
-            } else if (sTouchDownHud >= 1 && hud == sTouchDownHud && sTouchDownSlot < 0 &&
-                       KaleidoScope_TouchHudUsable(hud) && pauseCtx->unk_1E4 == 0) {
-                // Tap on a HUD button: unequip whatever is on it
-                s16 button = hud; // buttonItems index: 1..3 C buttons, 4..7 D-Pad
-
-                if (gSaveContext.equips.buttonItems[button] != ITEM_NONE) {
-                    gSaveContext.equips.buttonItems[button] = ITEM_NONE;
-                    gSaveContext.equips.cButtonSlots[button - 1] = SLOT_NONE;
-                    Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-                }
-            }
-            sTouchDragging = false;
-            sTouchDragSlot = -1;
-            sTouchDownSlot = -1;
-            sTouchDownHud = -1;
-        } else { // cancel
-            sTouchDragging = false;
-            sTouchDragSlot = -1;
-            sTouchDownSlot = -1;
-            sTouchDownHud = -1;
-        }
-    }
-}
-
 void KaleidoScope_SetupItemEquip(PlayState* play, u16 item, u16 slot, s16 animX, s16 animY) {
     Input* input = &play->state.input[0];
     PauseContext* pauseCtx = &play->pauseCtx;
     KaleidoScope_ResetItemCycling();
 
-    if (gKaleidoTouchEquipTarget >= 0) {
-        pauseCtx->equipTargetCBtn = gKaleidoTouchEquipTarget;
-    } else if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+    if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
         pauseCtx->equipTargetCBtn = 0;
     } else if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
         pauseCtx->equipTargetCBtn = 1;

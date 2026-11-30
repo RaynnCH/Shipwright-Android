@@ -21,7 +21,6 @@ extern "C" {
 extern PlayState* gPlayState;
 }
 
-extern "C" int KaleidoTouch_GetDrag(int* item, float* u, float* v);
 
 namespace {
 
@@ -349,28 +348,7 @@ extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
 }
 
 
-// Ghost icon that follows the finger while an item is dragged in the tabbed pause menu (touch).
-void DrawTouchDragGhost() {
-    int item;
-    float u, v;
-    if (!KaleidoTouch_GetDrag(&item, &u, &v)) {
-        return;
-    }
-    ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float H = vp->Size.y;
-    const float cx = vp->Pos.x + vp->Size.x * 0.5f + u * H * 0.5f;
-    const float cy = vp->Pos.y + H * 0.5f - v * H * 0.5f - H * 0.10f; // above the finger so it stays visible
-    const float r = H * 0.075f;
-    dl->AddCircleFilled(ImVec2(cx, cy), r * 1.15f, IM_COL32(0, 0, 0, 150), 32);
-    dl->AddCircle(ImVec2(cx, cy), r * 1.15f, IM_COL32(236, 200, 116, 230), 32, 2.0f);
-    if (ImTextureID tex = GetItemTexture(item)) {
-        dl->AddImage(tex, ImVec2(cx - r, cy - r), ImVec2(cx + r, cy + r));
-    }
-}
-
 void RemakeControlsOverlay_Draw() {
-    DrawTouchDragGhost();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     const ImGuiIO& io = ImGui::GetIO();

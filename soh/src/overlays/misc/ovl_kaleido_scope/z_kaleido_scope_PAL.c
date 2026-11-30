@@ -1451,7 +1451,6 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
 
 // Table of item menu slot positions (defined in z_kaleido_item.c).
 extern s16 gKaleidoItemSlotLayout[24][2];
-extern void KaleidoScope_TouchCacheItemSlots(PlayState* play);
 extern s16 KaleidoScope_GetItemSlotIconSize(s16 slot);
 extern s16 KaleidoScope_GetItemSlotFrameRight(s16 slot);
 extern s16 KaleidoScope_GetItemSlotFrameBottom(s16 slot);
@@ -1820,9 +1819,6 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                                  -(f32)WREG(3) / 100.0f, MTXMODE_NEW);
                 Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
                 Matrix_RotateX(-pauseCtx->unk_1F4 / 100.0f, MTXMODE_APPLY);
-                if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
-                    KaleidoScope_TouchCacheItemSlots(play);
-                }
 
                 gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
