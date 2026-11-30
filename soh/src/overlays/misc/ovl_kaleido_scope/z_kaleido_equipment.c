@@ -157,8 +157,8 @@ typedef enum {
 
 static EquipLinkFraming sEquipFramings[] = {
     { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, 0 },
-    { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, -0x3000 }, // espada: valores iniciais, ajustar por CVar
-    { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, 0x3000 },  // escudo: valores iniciais, ajustar por CVar
+    { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, -0x3000 }, // sword: initial values, tune via CVar
+    { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, 0x3000 },  // shield: initial values, tune via CVar
 };
 
 static EquipLinkFraming sEquipFramingCur = { 0.0f, 0.0f, 0.0f, EQUIP_LINK_BASE_SCALE, 0 };
@@ -182,7 +182,7 @@ static EquipLinkFramingId KaleidoScope_GetEquipLinkFramingId(PlayState* play) {
             return EQUIP_FRAMING_SWORD;
         case 1:
             return EQUIP_FRAMING_SHIELD;
-        default: // tunicas e botas: pose padrao
+        default: // tunics and boots: default pose
             return EQUIP_FRAMING_DEFAULT;
     }
 }
@@ -277,8 +277,8 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 // Position and size of each slot are in the table below (local page units, X to the right, Y up).
 // InitVertices (z_kaleido_scope_PAL.c), the frames and navigation all read from this same source.
 // Logical indices remain the game's: slot = cursorY * 4 + cursorX
-//   cursorY: 0 espadas, 1 escudos, 2 tunicas, 3 botas
-//   cursorX: 0 melhoria (bolsa/aljava, bombas, forca, escama), 1..3 equipamento
+//   cursorY: 0 swords, 1 shields, 2 tunics, 3 boots
+//   cursorX: 0 upgrade (bag/quiver, bombs, strength, scale), 1..3 equipment
 // This way equip logic, ownership (gBitFlags) and the C buttons do not change.
 //
 // Layout (cells of 34, frame of 32, icon of 28):
@@ -317,11 +317,11 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 
 // Center {x, y} of each slot, indexed by cursorY * 4 + cursorX
 static const s16 sEquipSlotCenter[16][2] = {
-    // linha 0: melhoria | espadas
+    // row 0: upgrade | swords
     { -164, 38 }, { 96, 22 }, { 138, 22 }, { 180, 22 },
-    // linha 1: melhoria | escudos
+    // row 1: upgrade | shields
     { -164, -4 }, { 96, -30 }, { 138, -30 }, { 180, -30 },
-    // linha 2: melhoria | tunicas
+    // row 2: upgrade | tunics
     { -164, -46 }, { 96, -79 }, { 138, -79 }, { 180, -79 },
     // row 3: upgrade | boots (column B, on the left, interleaved with the upgrades)
     { -164, -88 }, { -116, 17 }, { -116, -25 }, { -116, -67 },
@@ -332,7 +332,7 @@ static void KaleidoScope_EquipGetSlotSize(s16 slot, s16* hw, s16* hh, s16* icon)
     s16 row = slot >> 2;
     s16 col = slot & 3;
 
-    if (col == 0 || row == 3) { // melhorias e botas
+    if (col == 0 || row == 3) { // upgrades and boots
         *hw = EQUIP_LEFT_HW;
         *hh = EQUIP_LEFT_HH;
         *icon = EQUIP_LEFT_ICON;
