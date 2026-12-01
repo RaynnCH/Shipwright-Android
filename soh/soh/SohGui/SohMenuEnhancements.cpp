@@ -2281,6 +2281,60 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ThirdPersonAim"), 1); })
         .Options(FloatSliderOptions().Min(0.2f).Max(1.0f).DefaultValue(0.9f).Step(0.05f).Format("%.2f").Tooltip("Opacity of the reticle."));
 
+    AddWidget(path, "Microphone Ocarina", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Microphone Ocarina Playback", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.Microphone"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Play ocarina notes by humming, singing or playing a real instrument into the microphone. "
+            "Recognized notes: D, F, A, B and high D. Android asks for microphone permission the first time."));
+    AddWidget(path, "Mic Sensitivity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicSensitivity"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(45).Format("%d").ShowButtons(true).Tooltip(
+            "Higher values pick up quieter sounds."));
+    AddWidget(path, "Mic Octave Shift", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicOctave"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(-3).Max(3).DefaultValue(0).Format("%d").ShowButtons(true).Tooltip(
+            "Shifts the register up or down."));
+    AddWidget(path, "Mic Tuning (cents)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicTuning"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(-50).Max(50).DefaultValue(0).Format("%d").ShowButtons(true).Tooltip(
+            "Tunes the detection to your instrument, in hundredths of a semitone."));
+    AddWidget(path, "Tolerant Note Matching", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicTolerant"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(CheckboxOptions().Tooltip(
+            "Maps notes outside D/F/A/B to the nearest valid ocarina note. Helps with voice."));
+    AddWidget(path, "Mute In-Game Ocarina While Playing", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicMute"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(CheckboxOptions().Tooltip("Keeps the game's ocarina silent for notes you play with the microphone."));
+    AddWidget(path, "Show Microphone Indicator", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicVisual"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(CheckboxOptions().Tooltip("Shows light streaks while the microphone hears a sound."));
+    AddWidget(path, "Hide Microphone Status Icon", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicHideStatus"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Hides the small microphone icon shown while the ocarina is out."));
+
+    AddWidget(path, "Ocarina Song Menu", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Ocarina Song Menu", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("OcarinaSongMenu"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "While the ocarina is out, press D-Pad Down (on-screen D-Pad works too) to open a menu with every "
+            "ocarina song, its notes on a music staff, and a button to listen to the melody."));
+
     // Time Splits
     path.sidebarName = "Time Splits";
     AddSidebarEntry("Enhancements", path.sidebarName, 1);
