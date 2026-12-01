@@ -29,8 +29,16 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_STEPS CVAR_ENHANCEMENT("SprintStepSound")               // footstep intensity, percent
 #define CVAR_SPRINT_SURFACE CVAR_ENHANCEMENT("SprintSurfaceDust")           // dust colour follows the floor
 #define CVAR_SPRINT_SLOPE CVAR_ENHANCEMENT("SprintSlope")                   // uphill slows, downhill speeds up
+#define CVAR_SPRINT_WINDUP CVAR_ENHANCEMENT("SprintWindUp")                 // frames to reach top speed (default 10)
+#define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 5)
+#define CVAR_SPRINT_POSE CVAR_ENHANCEMENT("SprintPose")                     // lean + wider arm/leg swing
+#define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
+#define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
+#define CVAR_SPRINT_DUST_AMOUNT CVAR_ENHANCEMENT("SprintDustAmount")        // 0 light, 1 normal, 2 heavy
+#define CVAR_SPRINT_BLOCK_TARGET CVAR_ENHANCEMENT("SprintBlockTarget")      // no sprint while Z-targeting
+#define CVAR_SPRINT_BLOCK_SHIELD CVAR_ENHANCEMENT("SprintBlockShield")      // no sprint with the shield raised
+#define CVAR_SPRINT_BLOCK_CARRY CVAR_ENHANCEMENT("SprintBlockCarry")        // no sprint while carrying an object
 
-constexpr float kSprintRampFrames = 10.0f; // wind-up: frames to reach full sprint speed
 constexpr float kRunSpeedRef = 9.0f;       // reference top run speed used for the start threshold
 constexpr float kGameFps = 20.0f;          // the player update runs at the game's 20 Hz tick
 
@@ -62,7 +70,17 @@ static bool CanSprintNow(Player* player) {
     constexpr u32 blocked = PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_CLIMBING_LEDGE |
                             PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_TALKING |
                             PLAYER_STATE1_IN_CUTSCENE;
-    return (player->stateFlags1 & blocked) == 0 && player->currentBoots != PLAYER_BOOTS_IRON &&
+    u32 extra = 0;
+    if (CVarGetInteger(CVAR_SPRINT_BLOCK_TARGET, 0)) {
+        extra |= PLAYER_STATE1_HOSTILE_LOCK_ON | PLAYER_STATE1_FRIENDLY_ACTOR_FOCUS | PLAYER_STATE1_PARALLEL;
+    }
+    if (CVarGetInteger(CVAR_SPRINT_BLOCK_SHIELD, 0)) {
+        extra |= PLAYER_STATE1_SHIELDING;
+    }
+    if (CVarGetInteger(CVAR_SPRINT_BLOCK_CARRY, 0)) {
+        extra |= PLAYER_STATE1_CARRYING_ACTOR;
+    }
+    return (player->stateFlags1 & (blocked | extra)) == 0 && player->currentBoots != PLAYER_BOOTS_IRON &&
            (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) != 0;
 }
 
@@ -177,13 +195,23 @@ static void UpdateSprint() {
     }
 
     // Ease into the sprint instead of snapping to speed; ease back out when it ends.
-    sRamp = sActive ? std::min(1.0f, sRamp + 1.0f / kSprintRampFrames) : std::max(0.0f, sRamp - 2.0f / kSprintRampFrames);
+    {
+        // 0 frames means "no easing": jump straight to the end value.
+        const int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 10), 0, 30);
+        const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 5), 0, 30);
+        if (sActive) {
+            sRamp = upFrames == 0 ? 1.0f : std::min(1.0f, sRamp + 1.0f / upFrames);
+        } else {
+            sRamp = downFrames == 0 ? 0.0f : std::max(0.0f, sRamp - 1.0f / downFrames);
+        }
+    }
     sSlope += (SlopeTarget(player) - sSlope) * 0.2f;
 
-    if (sActive) {
+    if (sActive && CVarGetInteger(CVAR_SPRINT_DUST, 1)) {
         // Kicked-up dust at the feet, a few frames apart, like the run-dust used when stopping.
         if (--sDustTimer <= 0) {
-            sDustTimer = 4;
+            static const int kDustInterval[] = { 7, 4, 2 }; // light, normal, heavy
+            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 1), 0, 2)];
             Vec3f vel = { 0.0f, 0.5f, 0.0f };
             Vec3f accel = { 0.0f, 0.1f, 0.0f };
             Vec3f* foot = &player->actor.shape.feetPos[(gPlayState->gameplayFrames & 4) ? FOOT_LEFT : FOOT_RIGHT];
@@ -240,10 +268,11 @@ extern "C" void Sprint_DrawStaminaBar(void) {
 }
 
 extern "C" float Sprint_GetPose(Player* player) {
-    if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
+    if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState) ||
+        !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
         return 0.0f;
     }
-    return sRamp * sRamp * (3.0f - 2.0f * sRamp);
+    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
 }
 
 extern "C" float Sprint_GetAnimFactor(Player* player) {
