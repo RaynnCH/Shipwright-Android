@@ -1,5 +1,5 @@
-// Retículo da mira em terceira pessoa: anel com um ponto no centro da tela.
-// Com a câmera por cima do ombro, o centro da tela é exatamente a direção para onde o Link mira.
+// Third-person aiming reticle: ring with a dot in the center of the screen.
+// With the over-the-shoulder camera, the screen center is exactly the direction Link aims.
 #include "ThirdPersonAimReticle.h"
 
 #include <imgui.h>
@@ -8,14 +8,14 @@
 #include <cstdio>
 
 namespace {
-// 0 = invisível, 1 = totalmente visível. Segue a mira com um fade curto, parecido com o zoom da câmera.
+// 0 = invisible, 1 = fully visible. Follows aiming with a short fade, similar to the camera zoom.
 float gFade = 0.0f;
-// Últimos valores mostrados: o texto continua visível (e some junto com o anel) quando a mira acaba.
+// Last shown values: the text stays visible (and disappears along with the ring) when aiming ends.
 int gAmmo = -1;
 int gScore = -1;
 int gScoreKind = 0;
 
-// Texto com contorno escuro, para continuar legível em qualquer fundo.
+// Text with a dark outline, to stay readable on any background.
 void DrawOutlinedText(ImDrawList* dl, float size, ImVec2 pos, ImU32 color, ImU32 shadow, const char* text) {
     ImFont* font = ImGui::GetFont();
     const float o = std::max(1.0f, size * 0.07f);
@@ -55,14 +55,14 @@ void ThirdPersonAimReticle_Draw(bool aiming, float sizePercent, float opacity, i
     const ImU32 shadow = IM_COL32(0, 0, 0, static_cast<int>(alpha * 190.0f));
     const ImU32 white = IM_COL32(255, 255, 255, static_cast<int>(alpha * 255.0f));
 
-    // Contorno escuro por baixo, para o retículo continuar visível em fundos claros.
+    // Dark outline underneath, so the reticle stays visible on light backgrounds.
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     dl->AddCircle(c, r, shadow, 48, t * 2.4f);
     dl->AddCircle(c, r, white, 48, t);
     dl->AddCircleFilled(c, t * 1.9f, shadow, 16);
     dl->AddCircleFilled(c, t * 1.2f, white, 16);
 
-    // Munição ao lado do anel (e o contador do minigame logo abaixo).
+    // Ammo next to the ring (and the minigame counter just below it).
     if (gAmmo >= 0) {
         char buf[32];
         const float size = std::max(12.0f, H * 0.034f);
@@ -74,7 +74,7 @@ void ThirdPersonAimReticle_Draw(bool aiming, float sizePercent, float opacity, i
 
         if (gScore >= 0 && gScoreKind != 0) {
             const float small = size * 0.6f;
-            std::snprintf(buf, sizeof(buf), "%s %d", (gScoreKind == 1) ? "Acertos" : "Pontos", gScore);
+            std::snprintf(buf, sizeof(buf), "%s %d", (gScoreKind == 1) ? "Hits" : "Points", gScore);
             DrawOutlinedText(dl, small, ImVec2(x, c.y + size * 0.55f), white, shadow, buf);
         }
     }

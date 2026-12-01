@@ -4183,8 +4183,8 @@ static s32 (*sActionHandlerFuncs[])(Player* this, PlayState* play) = {
     Player_ActionHandler_13,   // PLAYER_ACTION_HANDLER_13
 };
 
-// Pulo do modo moderno (X / Shift): só é tentado nas listas de ações em terra (andando, parado, mirando).
-// Ficam de fora a lista 10, a lista 11 (na água) e a de girar no lugar.
+// Modern mode jump (X / Shift): only attempted in the ground action lists (walking, standing, aiming).
+// Excludes list 10, list 11 (in water) and the spin-in-place list.
 static s32 Player_IsRemakeJumpHandlerList(s8* actionHandlerList) {
     return (actionHandlerList == sActionHandlerListIdle) || (actionHandlerList == sActionHandlerList1) ||
            (actionHandlerList == sActionHandlerList2) || (actionHandlerList == sActionHandlerList3) ||
@@ -5725,11 +5725,11 @@ s32 func_8083A4A8(Player* this, PlayState* play) {
     return 1;
 }
 
-// Pulo do modo moderno (X / Shift). Reaproveita o salto de corrida do jogo (func_8083A4A8), que escolhe a
-// animação pela velocidade do Link e a altura cresce com ela. Como a altura do jogo vale quase zero com o Link
-// parado ou devagar, há uma velocidade vertical mínima para o pulo sempre sair do chão.
-// REMAKE_JUMP_VELOCITY_SCALE multiplica a altura do jogo (1.0 = original); REMAKE_JUMP_MIN_VELOCITY é o piso.
-// Altura aproximada do pulo = velocidade ao quadrado / 2 (a gravidade do Link é 1.0 por frame).
+// Modern mode jump (X / Shift). Reuses the game's run jump (func_8083A4A8), which picks the
+// animation by Link's speed, and the height grows with it. Since the game's height is nearly zero with Link
+// standing still or slow, there is a minimum vertical velocity so the jump always leaves the ground.
+// REMAKE_JUMP_VELOCITY_SCALE multiplies the game's height (1.0 = original); REMAKE_JUMP_MIN_VELOCITY is the floor.
+// Approximate jump height = velocity squared / 2 (Link's gravity is 1.0 per frame).
 #define REMAKE_JUMP_VELOCITY_SCALE 1.0f
 #define REMAKE_JUMP_MIN_VELOCITY 7.0f
 
@@ -5741,7 +5741,7 @@ static s32 Player_TryRemakeJump(Player* this, PlayState* play) {
         return 0;
     }
 
-    // Mesmas restrições de chão do rolamento e do salto lateral (Player_ActionHandler_10)
+    // Same ground restrictions as the roll and the sidestep (Player_ActionHandler_10)
     if ((play->roomCtx.curRoom.behaviorType1 == ROOM_BEHAVIOR_TYPE1_2) || (sFloorType == 7) ||
         (SurfaceType_GetFloorEffect(&play->colCtx, this->actor.floorPoly, this->actor.floorBgId) ==
          FLOOR_EFFECT_1)) {

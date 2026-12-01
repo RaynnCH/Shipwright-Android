@@ -10,7 +10,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
-// Definidas em RemakeControls.cpp (ligação C)
+// Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 
@@ -40,8 +40,10 @@ extern u8 BombArrows_HandleEquipCommit(PlayState* play, u16 targetButtonIndex, u
 
 s8 ItemInSlotUsesAmmo(s16 slot) {
     s16 item = gSaveContext.inventory.items[slot];
-    return item == ITEM_STICK || item == ITEM_NUT || item == ITEM_BOMB || item == ITEM_BOW || item == ITEM_SLINGSHOT ||
-           item == ITEM_BOMBCHU || item == ITEM_BEAN;
+    return GameInteractor_Should(VB_DRAW_AMMO_COUNT,
+                                 item == ITEM_STICK || item == ITEM_NUT || item == ITEM_BOMB || item == ITEM_BOW ||
+                                     item == ITEM_SLINGSHOT || item == ITEM_BOMBCHU || item == ITEM_BEAN,
+                                 &item);
 }
 
 void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx, s16 item, int slot) {
@@ -440,6 +442,295 @@ void KaleidoScope_ResetItemCycling() {
 
 #pragma endregion
 
+// ---------------------------------------------------------------------------------------------
+// Item menu layout (remake style). Position of the CENTER of each slot, in screen units
+// (320x240, X to the right, Y up). Each slot has its own rectangle, without overlapping its
+// neighbors; the size of each is in sSlotStyle (further below). Cursor navigation follows
+// estas posicoes automaticamente.
+//
+// Base grid: cells of 32x32 (frame of 30 + 2 spare).
+//   Columns (center): -88, -56, -24, 8, 40, 72, 104      Rows (center): 47, 15, -17, -49, -81
+// Large items span several cells: bow = columns 3-4 x rows 0-1, hammer = columns 5-6 x
+// rows 0-1, hookshot = columns 5-6 x rows 2-3, stick = column 0 x rows 0-1.
+// ---------------------------------------------------------------------------------------------
+// CAUTION: the order below is the SLOT order (0 to 23). Do not reorder the lines; only change the numbers.
+s16 gKaleidoItemSlotLayout[24][2] = {
+    { -88, 31 },  //  0 SLOT_DEKU_STICK (tall, 2 rows)
+    { -56, -49 }, //  1 SLOT_DEKU_NUT
+    { -88, -49 }, //  2 SLOT_BOMB
+    { 24, 31 },   //  3 SLOT_BOW (grande, 2x2)
+    { -24, 47 },  //  4 SLOT_ARROW_FIRE
+    { -24, -49 }, //  5 SLOT_DINS_FIRE
+    { -56, 47 },  //  6 SLOT_SLINGSHOT
+    { 40, -17 },  //  7 SLOT_OCARINA
+    { -56, -17 }, //  8 SLOT_BOMBCHU
+    { 88, -33 },  //  9 SLOT_HOOKSHOT (grande, 2 colunas)
+    { -24, 15 },  // 10 SLOT_ARROW_ICE
+    { 8, -49 },   // 11 SLOT_FARORES_WIND
+    { -56, 15 },  // 12 SLOT_BOOMERANG
+    { 8, -17 },   // 13 SLOT_LENS_OF_TRUTH
+    { -88, -17 }, // 14 SLOT_MAGIC_BEAN
+    { 88, 31 },   // 15 SLOT_HAMMER (gigante, 2x2)
+    { -24, -17 }, // 16 SLOT_ARROW_LIGHT
+    { 40, -49 },  // 17 SLOT_NAYRUS_LOVE
+    { -88, -81 }, // 18 SLOT_BOTTLE_1
+    { -56, -81 }, // 19 SLOT_BOTTLE_2
+    { -24, -81 }, // 20 SLOT_BOTTLE_3
+    { 8, -81 },   // 21 SLOT_BOTTLE_4
+    { 40, -81 },  // 22 SLOT_TRADE_ADULT
+    { 72, -81 },  // 23 SLOT_TRADE_CHILD
+};
+
+// Finds the slot closest to "from" in direction (dx, dy). dx/dy are -1, 0 or 1 (dy > 0 = up).
+// Returns -1 if there is none. Empty slots only count if anySlot is true ("PauseAnyCursor" option).
+static s16 KaleidoScope_FindItemSlotInDir(s16 from, s32 dx, s32 dy, bool anySlot) {
+    s16 best = -1;
+    s32 bestScore = 0x7FFFFFFF;
+    s16 i;
+
+    for (i = 0; i < 24; i++) {
+        s32 offX;
+        s32 offY;
+        s32 along;
+        s32 across;
+        s32 score;
+
+        if (i == from || (!anySlot && gSaveContext.inventory.items[i] == ITEM_NONE)) {
+            continue;
+        }
+
+        offX = gKaleidoItemSlotLayout[i][0] - gKaleidoItemSlotLayout[from][0];
+        offY = gKaleidoItemSlotLayout[i][1] - gKaleidoItemSlotLayout[from][1];
+        along = dx * offX + dy * offY;
+        across = ABS(dx != 0 ? offY : offX);
+
+        // Must really be "in front" and within a cone of ~63 degrees.
+        if (along <= 0 || across > along * 2) {
+            continue;
+        }
+
+        score = along + across * 2;
+        if (score < bestScore) {
+            bestScore = score;
+            best = i;
+        }
+    }
+
+    return best;
+}
+
+// Occupied slot furthest left (fromLeft) or furthest right, preferring the top one. Used when entering the
+// grid coming from the page arrows.
+static s16 KaleidoScope_FindItemSlotAtEdge(bool fromLeft, bool anySlot) {
+    s16 best = -1;
+    s16 i;
+
+    for (i = 0; i < 24; i++) {
+        s16 x = gKaleidoItemSlotLayout[i][0];
+        s16 y = gKaleidoItemSlotLayout[i][1];
+
+        if (!anySlot && gSaveContext.inventory.items[i] == ITEM_NONE) {
+            continue;
+        }
+
+        if (best < 0) {
+            best = i;
+            continue;
+        }
+
+        s16 bx = gKaleidoItemSlotLayout[best][0];
+        s16 by = gKaleidoItemSlotLayout[best][1];
+        bool better = fromLeft ? (x < bx) : (x > bx);
+
+        if (x == bx && y > by) {
+            better = true;
+        }
+        if (better) {
+            best = i;
+        }
+    }
+
+    return best;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Style of each slot (same order as the SLOTs, 0 to 23). Do not reorder; only change the numbers.
+//   icon = icon size, fw/fh = frame width/height,
+//   cx/cy = how much the corners are cut (cx = fw/2 or cy = fh/2 makes a hexagon).
+// Use EVEN numbers. Each slot's position is in gKaleidoItemSlotLayout; the frame must
+// fit within the slot area (32 cells, 30 for the frame) so it does not overlap its neighbors.
+// The icon must be at most 2 units smaller than the shorter side of the frame.
+// ---------------------------------------------------------------------------------------------
+typedef struct {
+    s16 icon;
+    s16 fw;
+    s16 fh;
+    s16 cx;
+    s16 cy;
+} KaleidoSlotStyle;
+
+#define STYLE_NORMAL { 26, 30, 30, 6, 6 }
+// Hexagon with points at top and bottom. For points on the sides, swap in { 26, 30, 30, 8, 15 }
+#define STYLE_HEX { 26, 30, 30, 15, 8 }
+// Magic arrows: smaller icon and frame
+#define STYLE_ARROW { 22, 30, 26, 6, 6 }
+// Large items (bow, hammer): take up 2x2 cells
+#define STYLE_HUGE { 54, 62, 62, 10, 10 }
+
+static const KaleidoSlotStyle sSlotStyle[24] = {
+    { 28, 30, 62, 8, 8 },     //  0 SLOT_DEKU_STICK (alto)
+    STYLE_HEX,                //  1 SLOT_DEKU_NUT
+    STYLE_NORMAL,             //  2 SLOT_BOMB
+    STYLE_HUGE,               //  3 SLOT_BOW
+    STYLE_ARROW,              //  4 SLOT_ARROW_FIRE
+    STYLE_HEX,                //  5 SLOT_DINS_FIRE
+    STYLE_NORMAL,             //  6 SLOT_SLINGSHOT
+    STYLE_NORMAL,             //  7 SLOT_OCARINA
+    STYLE_NORMAL,             //  8 SLOT_BOMBCHU
+    { 44, 62, 50, 9, 9 },     //  9 SLOT_HOOKSHOT (largo)
+    STYLE_ARROW,              // 10 SLOT_ARROW_ICE
+    STYLE_HEX,                // 11 SLOT_FARORES_WIND
+    STYLE_NORMAL,             // 12 SLOT_BOOMERANG
+    STYLE_NORMAL,             // 13 SLOT_LENS_OF_TRUTH
+    STYLE_HEX,                // 14 SLOT_MAGIC_BEAN
+    STYLE_HUGE,               // 15 SLOT_HAMMER
+    STYLE_ARROW,              // 16 SLOT_ARROW_LIGHT
+    STYLE_HEX,                // 17 SLOT_NAYRUS_LOVE
+    STYLE_NORMAL,             // 18 SLOT_BOTTLE_1
+    STYLE_NORMAL,             // 19 SLOT_BOTTLE_2
+    STYLE_NORMAL,             // 20 SLOT_BOTTLE_3
+    STYLE_NORMAL,             // 21 SLOT_BOTTLE_4
+    STYLE_NORMAL,             // 22 SLOT_TRADE_ADULT
+    STYLE_NORMAL,             // 23 SLOT_TRADE_CHILD
+};
+
+// 1 = also draws a frame on empty slots (as the remake does with bottles), 0 = only where there is an item
+#define KALEIDO_DRAW_EMPTY_FRAMES 0
+// 1 = the gold frame replaces the yellow-corner cursor in the tabbed menu
+#define KALEIDO_FRAME_AS_CURSOR 1
+
+// Used by z_kaleido_scope_PAL.c when building the vertices
+s16 KaleidoScope_GetItemSlotIconSize(s16 slot) {
+    return sSlotStyle[slot].icon;
+}
+
+// Bottom-right corner of the slot frame (without the page offset). Used to position the
+// ammo amount in z_kaleido_scope_PAL.c.
+s16 KaleidoScope_GetItemSlotFrameRight(s16 slot) {
+    return gKaleidoItemSlotLayout[slot][0] + sSlotStyle[slot].fw / 2;
+}
+
+s16 KaleidoScope_GetItemSlotFrameBottom(s16 slot) {
+    return gKaleidoItemSlotLayout[slot][1] - sSlotStyle[slot].fh / 2;
+}
+
+// Grows the slot square by 2 units per side (selected-slot effect)
+static void KaleidoScope_GrowSlotVtx(Vtx* v) {
+    s16 w = v[1].v.ob[0] - v[0].v.ob[0];
+    s16 h = v[0].v.ob[1] - v[2].v.ob[1];
+
+    v[0].v.ob[0] = v[2].v.ob[0] = v[0].v.ob[0] - 2;
+    v[1].v.ob[0] = v[3].v.ob[0] = v[0].v.ob[0] + w + 4;
+    v[0].v.ob[1] = v[1].v.ob[1] = v[0].v.ob[1] + 2;
+    v[2].v.ob[1] = v[3].v.ob[1] = v[0].v.ob[1] - h - 4;
+}
+
+// 8-point polygon (rectangle with cut corners). With cx = W or cy = H it becomes a hexagon.
+static void KaleidoScope_SetPolyVtx(Vtx* v, s32 cx, s32 cy, s32 W, s32 H, s32 X, s32 Y) {
+    s32 px[8] = { cx - W + X, cx + W - X, cx + W, cx + W, cx + W - X, cx - W + X, cx - W, cx - W };
+    s32 py[8] = { cy + H, cy + H, cy + H - Y, cy - H + Y, cy - H, cy - H, cy - H + Y, cy + H - Y };
+    s32 k;
+
+    for (k = 0; k < 8; k++) {
+        v[k].v.ob[0] = px[k];
+        v[k].v.ob[1] = py[k];
+        v[k].v.ob[2] = 0;
+        v[k].v.flag = 0;
+        v[k].v.tc[0] = v[k].v.tc[1] = 0;
+        v[k].v.cn[0] = v[k].v.cn[1] = v[k].v.cn[2] = v[k].v.cn[3] = 255;
+    }
+}
+
+static void KaleidoScope_DrawPoly(Gfx** dl, Vtx* v) {
+    s32 k;
+
+    gSPVertex((*dl)++, v, 8, 0);
+    for (k = 1; k < 7; k++) {
+        gSP1Triangle((*dl)++, 0, k, k + 1, 0);
+    }
+}
+
+// Draws each slot's frame (border + fill) before the icons
+static void KaleidoScope_DrawItemFrames(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    GraphicsContext* gfxCtx = play->state.gfxCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    bool cursorOn = (pauseCtx->state == 6) && (pauseCtx->cursorSpecialPos == 0) &&
+                    (pauseCtx->unk_1E4 == 0 || pauseCtx->unk_1E4 == 8);
+    s16 selected = pauseCtx->cursorSlot[PAUSE_ITEM];
+    Vtx* vtx = (Vtx*)Graph_Alloc(gfxCtx, 24 * 16 * sizeof(Vtx));
+    s16 i;
+
+    OPEN_DISPS(gfxCtx);
+
+    Gfx_SetupDL_39Opa(gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCycleType(POLY_OPA_DISP++, G_CYC_1CYCLE);
+    gDPSetRenderMode(POLY_OPA_DISP++, G_RM_CLD_SURF, G_RM_CLD_SURF2);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+
+    for (i = 0; i < 24; i++) {
+        const KaleidoSlotStyle* st = &sSlotStyle[i];
+        bool hasItem = gSaveContext.inventory.items[i] != ITEM_NONE;
+        bool isSel = cursorOn && (i == selected);
+        s32 grow = (isSel && CHECK_AGE_REQ_SLOT(i)) ? 2 : 0;
+        s32 b = isSel ? 2 : 1;
+        s32 W = st->fw / 2 + grow;
+        s32 H = st->fh / 2 + grow;
+        s32 X = st->cx;
+        s32 Y = st->cy;
+        s32 iW = W - b;
+        s32 iH = H - b;
+        s32 iX = (X > iW) ? iW : X;
+        s32 iY = (Y > iH) ? iH : Y;
+        s32 cx = gKaleidoItemSlotLayout[i][0];
+        s32 cy = gKaleidoItemSlotLayout[i][1] + pauseCtx->offsetY;
+        Vtx* v = vtx + i * 16;
+
+        if (!hasItem && !isSel && !KALEIDO_DRAW_EMPTY_FRAMES) {
+            continue;
+        }
+
+        KaleidoScope_SetPolyVtx(v, cx, cy, W, H, X, Y);
+        KaleidoScope_SetPolyVtx(v + 8, cx, cy, iW, iH, iX, iY);
+
+        // Border
+        gDPPipeSync(POLY_OPA_DISP++);
+        if (isSel) {
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 250, 230, alpha);
+        } else {
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 96, 76, 50, alpha);
+        }
+        KaleidoScope_DrawPoly(&POLY_OPA_DISP, v);
+
+        // Inner fill
+        gDPPipeSync(POLY_OPA_DISP++);
+        if (isSel) {
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 176, 128, 24, alpha);
+        } else {
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 22, 17, 13, alpha);
+        }
+        KaleidoScope_DrawPoly(&POLY_OPA_DISP, v + 8);
+    }
+
+    // Returns to the state the rest of the page expects
+    gDPPipeSync(POLY_OPA_DISP++);
+    Gfx_SetupDL_42Opa(gfxCtx);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+
+    CLOSE_DISPS(gfxCtx);
+}
+
 void KaleidoScope_DrawItemSelect(PlayState* play) {
     static s16 magicArrowEffectsR[] = { 255, 100, 255 };
     static s16 magicArrowEffectsG[] = { 0, 100, 255 };
@@ -499,70 +790,24 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                 if (gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]]) {}
 
                 while (moveCursorResult == 0) {
-                    if ((pauseCtx->stickRelX < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DLEFT))) {
-                        if (pauseCtx->cursorX[PAUSE_ITEM] != 0) {
-                            pauseCtx->cursorX[PAUSE_ITEM] -= 1;
-                            pauseCtx->cursorPoint[PAUSE_ITEM] -= 1;
-                            if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
-                                pauseAnyCursor) {
-                                moveCursorResult = 1;
-                            }
-                        } else {
-                            pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                            pauseCtx->cursorY[PAUSE_ITEM] += 1;
+                    bool goLeft =
+                        (pauseCtx->stickRelX < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DLEFT));
+                    s16 nextSlot = KaleidoScope_FindItemSlotInDir(pauseCtx->cursorPoint[PAUSE_ITEM],
+                                                                  goLeft ? -1 : 1, 0, pauseAnyCursor);
 
-                            if (pauseCtx->cursorY[PAUSE_ITEM] >= 4) {
-                                pauseCtx->cursorY[PAUSE_ITEM] = 0;
-                            }
-
-                            pauseCtx->cursorPoint[PAUSE_ITEM] =
-                                pauseCtx->cursorX[PAUSE_ITEM] + (pauseCtx->cursorY[PAUSE_ITEM] * 6);
-
-                            if (pauseCtx->cursorPoint[PAUSE_ITEM] >= 24) {
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = pauseCtx->cursorX[PAUSE_ITEM];
-                            }
-
-                            if (cursorY == pauseCtx->cursorY[PAUSE_ITEM]) {
-                                pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
-
-                                KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_LEFT);
-
-                                moveCursorResult = 2;
-                            }
-                        }
-                    } else if ((pauseCtx->stickRelX > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DRIGHT))) {
-                        if (pauseCtx->cursorX[PAUSE_ITEM] < 5) {
-                            pauseCtx->cursorX[PAUSE_ITEM] += 1;
-                            pauseCtx->cursorPoint[PAUSE_ITEM] += 1;
-                            if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
-                                pauseAnyCursor) {
-                                moveCursorResult = 1;
-                            }
-                        } else {
-                            pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                            pauseCtx->cursorY[PAUSE_ITEM] += 1;
-
-                            if (pauseCtx->cursorY[PAUSE_ITEM] >= 4) {
-                                pauseCtx->cursorY[PAUSE_ITEM] = 0;
-                            }
-
-                            pauseCtx->cursorPoint[PAUSE_ITEM] =
-                                pauseCtx->cursorX[PAUSE_ITEM] + (pauseCtx->cursorY[PAUSE_ITEM] * 6);
-
-                            if (pauseCtx->cursorPoint[PAUSE_ITEM] >= 24) {
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = pauseCtx->cursorX[PAUSE_ITEM];
-                            }
-
-                            if (cursorY == pauseCtx->cursorY[PAUSE_ITEM]) {
-                                pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
-
-                                KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_RIGHT);
-
-                                moveCursorResult = 2;
-                            }
-                        }
+                    if (nextSlot >= 0) {
+                        pauseCtx->cursorPoint[PAUSE_ITEM] = nextSlot;
+                        pauseCtx->cursorX[PAUSE_ITEM] = nextSlot % 6;
+                        pauseCtx->cursorY[PAUSE_ITEM] = nextSlot / 6;
+                        moveCursorResult = 1;
+                    } else {
+                        // Nothing further in that direction: moves to the neighboring tab/page.
+                        pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
+                        pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
+                        pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
+                        KaleidoScope_MoveCursorToSpecialPos(play, goLeft ? PAUSE_CURSOR_PAGE_LEFT
+                                                                         : PAUSE_CURSOR_PAGE_RIGHT);
+                        moveCursorResult = 2;
                     }
                 }
 
@@ -582,31 +827,14 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                 Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                      &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
 
-                cursorPoint = cursorX = cursorY = 0;
-                while (true) {
-                    if (gSaveContext.inventory.items[cursorPoint] != ITEM_NONE) {
-                        pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
-                        pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                        pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
-                        moveCursorResult = 1;
-                        break;
-                    }
-
-                    cursorY = cursorY + 1;
-                    cursorPoint = cursorPoint + 6;
-                    if (cursorY < 4) {
-                        continue;
-                    }
-
-                    cursorY = 0;
-                    cursorPoint = cursorX + 1;
-                    cursorX = cursorPoint;
-                    if (cursorX < 6) {
-                        continue;
-                    }
-
+                cursorPoint = KaleidoScope_FindItemSlotAtEdge(true, false);
+                if (cursorPoint >= 0) {
+                    pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
+                    pauseCtx->cursorX[PAUSE_ITEM] = cursorPoint % 6;
+                    pauseCtx->cursorY[PAUSE_ITEM] = cursorPoint / 6;
+                    moveCursorResult = 1;
+                } else {
                     KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_RIGHT);
-                    break;
                 }
             }
         } else {
@@ -617,32 +845,14 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                 Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                      &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
 
-                cursorPoint = cursorX = 5;
-                cursorY = 0;
-                while (true) {
-                    if (gSaveContext.inventory.items[cursorPoint] != ITEM_NONE) {
-                        pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
-                        pauseCtx->cursorX[PAUSE_ITEM] = cursorX;
-                        pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
-                        moveCursorResult = 1;
-                        break;
-                    }
-
-                    cursorY = cursorY + 1;
-                    cursorPoint = cursorPoint + 6;
-                    if (cursorY < 4) {
-                        continue;
-                    }
-
-                    cursorY = 0;
-                    cursorPoint = cursorX - 1;
-                    cursorX = cursorPoint;
-                    if (cursorX >= 0) {
-                        continue;
-                    }
-
+                cursorPoint = KaleidoScope_FindItemSlotAtEdge(false, false);
+                if (cursorPoint >= 0) {
+                    pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
+                    pauseCtx->cursorX[PAUSE_ITEM] = cursorPoint % 6;
+                    pauseCtx->cursorY[PAUSE_ITEM] = cursorPoint / 6;
+                    moveCursorResult = 1;
+                } else {
                     KaleidoScope_MoveCursorToSpecialPos(play, PAUSE_CURSOR_PAGE_LEFT);
-                    break;
                 }
             }
         }
@@ -656,35 +866,19 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                     cursorPoint = pauseCtx->cursorPoint[PAUSE_ITEM];
                     cursorY = pauseCtx->cursorY[PAUSE_ITEM];
                     while (moveCursorResult == 0) {
-                        if ((pauseCtx->stickRelY > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DUP))) {
-                            if (pauseCtx->cursorY[PAUSE_ITEM] != 0) {
-                                pauseCtx->cursorY[PAUSE_ITEM] -= 1;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] -= 6;
-                                if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
-                                    pauseAnyCursor) {
-                                    moveCursorResult = 1;
-                                }
-                            } else {
-                                pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
+                        bool goUp = (pauseCtx->stickRelY > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DUP));
+                        s16 nextSlot = KaleidoScope_FindItemSlotInDir(pauseCtx->cursorPoint[PAUSE_ITEM], 0,
+                                                                      goUp ? 1 : -1, pauseAnyCursor);
 
-                                moveCursorResult = 2;
-                            }
-                        } else if ((pauseCtx->stickRelY < -30) ||
-                                   (dpad && CHECK_BTN_ALL(input->press.button, BTN_DDOWN))) {
-                            if (pauseCtx->cursorY[PAUSE_ITEM] < 3) {
-                                pauseCtx->cursorY[PAUSE_ITEM] += 1;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] += 6;
-                                if ((gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] != ITEM_NONE) ||
-                                    pauseAnyCursor) {
-                                    moveCursorResult = 1;
-                                }
-                            } else {
-                                pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
-                                pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
-
-                                moveCursorResult = 2;
-                            }
+                        if (nextSlot >= 0) {
+                            pauseCtx->cursorPoint[PAUSE_ITEM] = nextSlot;
+                            pauseCtx->cursorX[PAUSE_ITEM] = nextSlot % 6;
+                            pauseCtx->cursorY[PAUSE_ITEM] = nextSlot / 6;
+                            moveCursorResult = 1;
+                        } else {
+                            pauseCtx->cursorY[PAUSE_ITEM] = cursorY;
+                            pauseCtx->cursorPoint[PAUSE_ITEM] = cursorPoint;
+                            moveCursorResult = 2;
                         }
                     }
 
@@ -723,7 +917,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                          CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
                         buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-                        // D-Pad cima fica reservado para a Navi no modo moderno
+                        // D-Pad up is reserved for Navi in modern mode
                         if (!RemakeControls_IsEnabled()) {
                             buttonsToCheck |= BTN_DUP;
                         }
@@ -762,6 +956,10 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
         pauseCtx->cursorColorSet = 4;
     }
 
+    if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
+        KaleidoScope_DrawItemFrames(play);
+    }
+
     gDPSetCombineLERP(OVERLAY_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
@@ -790,29 +988,9 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                                         magicArrowEffectsG[pauseCtx->equipTargetItem - 0xBF],
                                         magicArrowEffectsB[pauseCtx->equipTargetItem - 0xBF], pauseCtx->alpha);
 
-                        pauseCtx->itemVtx[j + 0].v.ob[0] = pauseCtx->itemVtx[j + 2].v.ob[0] =
-                            pauseCtx->itemVtx[j + 0].v.ob[0] - 2;
-
-                        pauseCtx->itemVtx[j + 1].v.ob[0] = pauseCtx->itemVtx[j + 3].v.ob[0] =
-                            pauseCtx->itemVtx[j + 0].v.ob[0] + 32;
-
-                        pauseCtx->itemVtx[j + 0].v.ob[1] = pauseCtx->itemVtx[j + 1].v.ob[1] =
-                            pauseCtx->itemVtx[j + 0].v.ob[1] + 2;
-
-                        pauseCtx->itemVtx[j + 2].v.ob[1] = pauseCtx->itemVtx[j + 3].v.ob[1] =
-                            pauseCtx->itemVtx[j + 0].v.ob[1] - 32;
+                        KaleidoScope_GrowSlotVtx(&pauseCtx->itemVtx[j]);
                     } else if (i == cursorSlot) {
-                        pauseCtx->itemVtx[j + 0].v.ob[0] = pauseCtx->itemVtx[j + 2].v.ob[0] =
-                            pauseCtx->itemVtx[j + 0].v.ob[0] - 2;
-
-                        pauseCtx->itemVtx[j + 1].v.ob[0] = pauseCtx->itemVtx[j + 3].v.ob[0] =
-                            pauseCtx->itemVtx[j + 0].v.ob[0] + 32;
-
-                        pauseCtx->itemVtx[j + 0].v.ob[1] = pauseCtx->itemVtx[j + 1].v.ob[1] =
-                            pauseCtx->itemVtx[j + 0].v.ob[1] + 2;
-
-                        pauseCtx->itemVtx[j + 2].v.ob[1] = pauseCtx->itemVtx[j + 3].v.ob[1] =
-                            pauseCtx->itemVtx[j + 0].v.ob[1] - 32;
+                        KaleidoScope_GrowSlotVtx(&pauseCtx->itemVtx[j]);
                     }
                 }
             }
@@ -835,7 +1013,8 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
         }
     }
 
-    if (pauseCtx->cursorSpecialPos == 0) {
+    if (pauseCtx->cursorSpecialPos == 0 &&
+        !(KALEIDO_FRAME_AS_CURSOR && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0)) {
         KaleidoScope_DrawCursor(play, PAUSE_ITEM);
     }
 
