@@ -1781,7 +1781,7 @@ void Player_PlaySteppingSfx(Player* this, f32 pitchAdjustment) {
         sfxId = Player_ApplyFloorAndAgeSfxOffsets(this, NA_SE_PL_WALK_GROUND);
     }
 
-    func_800F4010(&this->actor.projectedPos, sfxId, pitchAdjustment);
+    func_800F4010(&this->actor.projectedPos, sfxId, pitchAdjustment * Sprint_GetStepFactor(this));
     // Gameplay stats: Count footsteps
     // Only count while game isn't complete and don't count Link's idle animations or crawling in crawlspaces
     if (!gSaveContext.ship.stats.gameComplete && !(this->stateFlags2 & PLAYER_STATE2_IDLE_FIDGET) &&

@@ -22,6 +22,7 @@
 #include "soh/Enhancements/TimeDisplay/TimeDisplay.h"
 #include "soh/Enhancements/ThirdPersonAim/ThirdPersonAimReticle.h"
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
+#include "soh/Enhancements/Sprint/Sprint.h"
 #include "soh/Enhancements/mod_menu.h"
 #include "soh/Network/Anchor/Anchor.h"
 #include "soh/Enhancements/audio/AudioEditor.h"
@@ -195,6 +196,7 @@ class RemakeControlsWindow final : public Ship::GuiWindow {
     }
     void DrawElement() override {
         RemakeControlsOverlay_Draw();
+        Sprint_DrawStaminaBar();
     }
 };
 

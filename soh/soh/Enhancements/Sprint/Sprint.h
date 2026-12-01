@@ -10,6 +10,13 @@ float Sprint_GetRunFactor(Player* player);
 // Extra leg-cadence multiplier applied on top of the speed-driven run animation (1.0 when not sprinting).
 float Sprint_GetAnimFactor(Player* player);
 
+// Extra field of view (degrees) for the main camera while sprinting, 0 when not sprinting.
+float Sprint_GetFovBoost(void);
+// Footstep sound speed multiplier while sprinting (1.0 when not sprinting).
+float Sprint_GetStepFactor(Player* player);
+// Draws the stamina bar (ImGui foreground), call once per frame from a GUI window.
+void Sprint_DrawStaminaBar(void);
+
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);
 
