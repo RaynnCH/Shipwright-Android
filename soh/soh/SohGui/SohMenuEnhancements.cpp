@@ -14,6 +14,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <soh/ResourceManagerHelpers.h>
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/controls/SohInputEditorWindow.h"
 
 extern "C" {
 #include "functions.h"
@@ -2187,99 +2188,6 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
 
-    AddWidget(path, "Sprint", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("Sprint"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions().Tooltip(
-            "Lets Link sprint: faster run with a wind-up, a leaning pose and kicked-up dust. Ground only."));
-    static const std::map<int32_t, const char*> sprintModes = { { 0, "Toggle" }, { 1, "Hold" }, { 2, "Hold A After Roll" } };
-    AddWidget(path, "Sprint Mode", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintMode"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0); })
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintModes).Tooltip(
-            "Hold A After Roll: roll with A as usual and keep A held to sprint. Toggle and Hold use the Sprint "
-            "button (bind it in Controls > Manual Jump / Sprint)."));
-    auto sprintHidden = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0); };
-    AddWidget(path, "Sprint Top Speed", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(130).Format("%d%%").ShowButtons(true).Tooltip(
-            "Top running speed while sprinting, relative to a normal run. Higher values make wall and ledge "
-            "collisions less reliable."));
-    AddWidget(path, "Sprint Stick Sensitivity", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintSensitivity"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(IntSliderOptions().Min(10).Max(90).DefaultValue(35).Format("%d%%").ShowButtons(true).Tooltip(
-            "How fast Link must already be running before sprint starts, as a share of a full run. Lower starts "
-            "the sprint with a lighter push of the stick."));
-    AddWidget(path, "Sprint Stamina", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintStamina"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(CheckboxOptions().Tooltip(
-            "Sprinting drains stamina and it refills while you are not sprinting. When it runs out, sprint "
-            "stops until a third has recovered."));
-    AddWidget(path, "Stamina Duration (seconds)", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaSeconds"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
-                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintStamina"), 0);
-        })
-        .Options(IntSliderOptions().Min(2).Max(30).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
-            "How long a full stamina bar lasts while sprinting."));
-    AddWidget(path, "Stamina Recovery (seconds)", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaRecovery"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
-                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintStamina"), 0);
-        })
-        .Options(IntSliderOptions().Min(1).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
-            "How long an empty stamina bar takes to refill while not sprinting."));
-    AddWidget(path, "Show Stamina Bar", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaBar"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
-                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintStamina"), 0);
-        })
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows a small bar at the top of the screen while stamina is not full."));
-    AddWidget(path, "Sprint Camera", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintCamera"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Widens the field of view a little while sprinting."));
-    AddWidget(path, "Sprint Camera Field Of View", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintFovBoost"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
-                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintCamera"), 1);
-        })
-        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(6).Format("+%d deg").ShowButtons(true).Tooltip(
-            "Degrees added to the field of view at full sprint."));
-    AddWidget(path, "Sprint Footstep Intensity", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintStepSound"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(IntSliderOptions().Min(0).Max(60).DefaultValue(25).Format("%d%%").ShowButtons(true).Tooltip(
-            "Makes footsteps sound faster and heavier while sprinting. 0 keeps the normal footstep sound."));
-    AddWidget(path, "Sprint Dust Follows Surface", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintSurfaceDust"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "The dust kicked up while sprinting changes colour on sand, stone, grass and ice."));
-    AddWidget(path, "Sprint Slope Detection", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintSlope"))
-        .RaceDisable(false)
-        .PreFunc(sprintHidden)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Sprinting uphill is slower and sprinting downhill is a little faster."));
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
@@ -2415,7 +2323,221 @@ void SohMenu::AddMenuEnhancements() {
             "While the ocarina is out, press D-Pad Down (on-screen D-Pad works too) to open a menu with every "
             "ocarina song, its notes on a music staff, and a button to listen to the melody."));
 
+
+    // Sprint
+    path.sidebarName = "Sprint";
+    AddSidebarEntry("Enhancements", path.sidebarName, 2);
+    auto sprintOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0); };
+    auto staminaOff = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
+                        !CVarGetInteger(CVAR_ENHANCEMENT("SprintStamina"), 0);
+    };
+    auto cameraOff = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
+                        !CVarGetInteger(CVAR_ENHANCEMENT("SprintCamera"), 1);
+    };
+    auto poseOff = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
+                        !CVarGetInteger(CVAR_ENHANCEMENT("SprintPose"), 1);
+    };
+    auto dustOff = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
+                        !CVarGetInteger(CVAR_ENHANCEMENT("SprintDust"), 1);
+    };
+
+    // Column 1: how sprinting plays
+    path.column = SECTION_COLUMN_1;
+    AddWidget(path, "General", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Enable Sprint", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("Sprint"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Lets Link sprint on the ground. Everything below only appears while this is on."));
+    static const std::map<int32_t, const char*> sprintModes = { { 0, "Tap The Sprint Button To Toggle" },
+                                                                { 1, "Hold The Sprint Button" },
+                                                                { 2, "Hold A After Rolling" } };
+    AddWidget(path, "How To Sprint", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintMode"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintModes).Tooltip(
+            "Tap The Sprint Button To Toggle: tap once to start; it ends when you stop moving or tap again.\n"
+            "Hold The Sprint Button: sprint only while the Sprint button is held.\n"
+            "Hold A After Rolling: roll with A as usual and keep A held to keep running fast.\n"
+            "The Sprint button is set under Controls (right column)."));
+
+    AddWidget(path, "Speed", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Top Speed", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(130).Format("%d%%").ShowButtons(true).Tooltip(
+            "Running speed at full sprint compared with a normal run (100% = no change). Above about 150% wall and "
+            "ledge collisions become less reliable."));
+    AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintWindUp"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(10).Format("%d").ShowButtons(true).Tooltip(
+            "How long Link takes to reach top speed when a sprint starts (the game runs at 20 frames per second). "
+            "0 jumps straight to top speed."));
+    AddWidget(path, "Slow-Down Time (frames)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintWindDown"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
+            "How long Link takes to slow back to a normal run when the sprint ends. 0 stops the sprint at once."));
+    AddWidget(path, "Start Sensitivity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintSensitivity"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(10).Max(90).DefaultValue(35).Format("%d%%").ShowButtons(true).Tooltip(
+            "How fast Link must already be running before a sprint can start, as a share of a full run. Lower "
+            "values start the sprint with a lighter push of the stick."));
+    AddWidget(path, "Slopes Change Speed", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintSlope"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Sprinting uphill is slower and sprinting downhill is a little faster."));
+
+    AddWidget(path, "Stamina", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Use Stamina", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintStamina"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().Tooltip(
+            "Sprinting drains stamina and it refills while you are not sprinting. When it runs out, sprint stops "
+            "until a third of the bar has recovered."));
+    AddWidget(path, "Stamina Lasts (seconds)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintStaminaSeconds"))
+        .RaceDisable(false)
+        .PreFunc(staminaOff)
+        .Options(IntSliderOptions().Min(2).Max(30).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
+            "How long a full bar lasts while sprinting."));
+    AddWidget(path, "Stamina Refills In (seconds)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintStaminaRecovery"))
+        .RaceDisable(false)
+        .PreFunc(staminaOff)
+        .Options(IntSliderOptions().Min(1).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
+            "How long an empty bar takes to refill while not sprinting."));
+    AddWidget(path, "Show Stamina Bar", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintStaminaBar"))
+        .RaceDisable(false)
+        .PreFunc(staminaOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Shows a small bar at the top of the screen while the stamina is not full."));
+
+    // Column 2: how it looks, when it is blocked, how it fits with other features
+    path.column = SECTION_COLUMN_2;
+    AddWidget(path, "Animation", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Sprint Pose", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintPose"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Link leans forward and swings his arms and legs wider while sprinting."));
+    AddWidget(path, "Pose Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintPoseIntensity"))
+        .RaceDisable(false)
+        .PreFunc(poseOff)
+        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How strong the lean and the arm and leg swing are. 100% is the designed pose."));
+
+    AddWidget(path, "Effects", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Kicked-Up Dust", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintDust"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Dust puffs at Link's feet while sprinting."));
+    static const std::map<int32_t, const char*> sprintDustAmounts = { { 0, "Light" }, { 1, "Normal" }, { 2, "Heavy" } };
+    AddWidget(path, "Dust Amount", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintDustAmount"))
+        .RaceDisable(false)
+        .PreFunc(dustOff)
+        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(sprintDustAmounts).Tooltip(
+            "How often dust puffs appear."));
+    AddWidget(path, "Dust Color Follows The Ground", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintSurfaceDust"))
+        .RaceDisable(false)
+        .PreFunc(dustOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "The dust changes colour on sand, stone, grass and ice instead of always being brown."));
+    AddWidget(path, "Wider View While Sprinting", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintCamera"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "The camera widens its field of view a little at full sprint, for a stronger sense of speed."));
+    AddWidget(path, "Extra Field Of View", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintFovBoost"))
+        .RaceDisable(false)
+        .PreFunc(cameraOff)
+        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(6).Format("+%d degrees").ShowButtons(true).Tooltip(
+            "Degrees added to the field of view at full sprint."));
+    AddWidget(path, "Footstep Intensity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintStepSound"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(0).Max(60).DefaultValue(25).Format("%d%%").ShowButtons(true).Tooltip(
+            "Footsteps sound faster and heavier while sprinting. 0 keeps the normal footstep sound."));
+
+    AddWidget(path, "When Sprint Is Blocked", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Always blocked: in water, on a horse, on ladders and ledges, in first person, while talking, "
+                    "in cutscenes, with the Iron Boots and in the air.",
+              WIDGET_TEXT)
+        .PreFunc(sprintOff);
+    AddWidget(path, "Also Block While Targeting", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintBlockTarget"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().Tooltip("No sprinting while locked on to something with Z-targeting."));
+    AddWidget(path, "Also Block With The Shield Raised", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintBlockShield"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().Tooltip("No sprinting while holding the shield up."));
+    AddWidget(path, "Also Block While Carrying", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintBlockCarry"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().Tooltip("No sprinting while carrying a pot, bomb or other object."));
+
+    AddWidget(path, "Works Together With", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Add To Bunny Hood Speed", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintStackBunnyHood"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "On: sprint speed multiplies with the Bunny Hood speed. Off: while sprinting, the Bunny Hood bonus is "
+            "ignored and only the sprint speed applies."));
+    AddWidget(path, "Add To Speed Modifier", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintStackSpeedModifier"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "On: sprint speed multiplies with the Speed Modifier cheat. Off: while sprinting, the Speed Modifier is "
+            "ignored and only the sprint speed applies."));
+
+    AddWidget(path, "Controls", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Gamepad / keyboard: set the Sprint button here.", WIDGET_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Set Sprint Button", WIDGET_BUTTON)
+        .PreFunc(sprintOff)
+        .Callback([](WidgetInfo& info) {
+            auto window = std::dynamic_pointer_cast<SohInputEditorWindow>(
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->GetGuiWindow("Configure Controller"));
+            if (window != nullptr) {
+                window->OpenManualJumpMenu();
+            }
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Opens the controller editor on the Manual Jump / Sprint page. Only needed for the two modes that use "
+            "the Sprint button."));
+    AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
+        .PreFunc(sprintOff);
+
     // Time Splits
+    path.column = SECTION_COLUMN_1;
     path.sidebarName = "Time Splits";
     AddSidebarEntry("Enhancements", path.sidebarName, 1);
     AddWidget(path, "Popout Timesplits Settings", WIDGET_WINDOW_BUTTON)

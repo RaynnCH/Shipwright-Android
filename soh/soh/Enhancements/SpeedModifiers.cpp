@@ -91,7 +91,16 @@ static void RegisterSpeedModifiers() {
         f32* speedTarget = va_arg(args, f32*);
         s16* yawTarget = va_arg(args, s16*);
 
-        *speedTarget *= Ship_GetBunnyHoodRunFactor(player) * GetSpeedModifierFactor(true) * Sprint_GetRunFactor(player);
+        const f32 sprintFactor = Sprint_GetRunFactor(player);
+        const bool sprinting = sprintFactor != 1.0f;
+        // Sprint > "Works Together With": when stacking is off, the other bonus is ignored while sprinting.
+        const f32 bunny = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackBunnyHood"), 1))
+                              ? 1.0f
+                              : Ship_GetBunnyHoodRunFactor(player);
+        const f32 modifier = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackSpeedModifier"), 1))
+                                 ? 1.0f
+                                 : GetSpeedModifierFactor(true);
+        *speedTarget *= bunny * modifier * sprintFactor;
 
         func_8083DF68(player, *speedTarget, *yawTarget);
         func_8083DDC8(player, gPlayState);
