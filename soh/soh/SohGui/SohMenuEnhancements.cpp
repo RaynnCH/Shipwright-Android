@@ -2441,7 +2441,7 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(staminaOff)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "When stamina runs out Link gets tired: he slows down, slumps forward with his head hanging and heaves "
-            "with each breath until enough stamina has recovered."));
+            "with quick, deep breaths until enough stamina has recovered."));
     AddWidget(path, "Tired Slowdown", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintTiredSlowdown"))
         .RaceDisable(false)
@@ -2460,40 +2460,29 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(staminaOff)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Shows how much stamina is left on the screen. Turn it off to sprint with no on-screen indicator."));
-    static const std::map<int32_t, const char*> staminaLayouts = {
-        { 0, "Bar At The Top Of The Screen" },
-        { 1, "Bar Under The Magic Meter" },
-        { 2, "Wheel Beside Link" },
-        { 3, "Wheel Above Link's Head" },
-        { 4, "Hidden" } };
-    AddWidget(path, "Layout", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaLayout"))
+    static const std::map<int32_t, const char*> staminaDisplays = {
+        { 0, "Original (Bar Under The Magic Meter)" },
+        { 1, "Breath Of The Wild (Ring Beside Link's Head)" },
+        { 2, "Skyward Sword (Wheel At Link's Feet)" } };
+    AddWidget(path, "Display", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintStaminaDisplay"))
         .RaceDisable(false)
         .PreFunc(staminaOff)
-        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(staminaLayouts).Tooltip(
-            "Where the stamina display is drawn.\n"
-            "Bar At The Top Of The Screen: a thin bar at the top centre.\n"
-            "Bar Under The Magic Meter: a bar just under the magic meter, with the hearts and meters.\n"
-            "Wheel Beside Link: a ring to the right of Link that follows him, like Breath of the Wild.\n"
-            "Wheel Above Link's Head: a ring that floats over his head.\n"
-            "Hidden: no display at all."));
-    static const std::map<int32_t, const char*> staminaStyles = { { 0, "Breath Of The Wild" },
-                                                                  { 1, "Skyward Sword" } };
-    AddWidget(path, "Look", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaStyle"))
-        .RaceDisable(false)
-        .PreFunc(staminaOff)
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(staminaStyles).Tooltip(
-            "Breath Of The Wild: a thin, smooth ring or bar that is green and turns yellow when stamina runs low.\n"
-            "Skyward Sword: a thicker gauge split in three, with a dark centre, that shifts from green through "
-            "yellow to red.\n"
-            "Both blink red while stamina is empty and sprint is off. These are inspired by those games, not copies."));
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(staminaDisplays).Tooltip(
+            "How and where stamina is shown.\n"
+            "Original: a thin bar just under the magic meter, with the hearts and meters.\n"
+            "Breath Of The Wild: a green ring with a dark centre, to the right of Link's head. It follows him and "
+            "turns yellow when stamina runs low.\n"
+            "Skyward Sword: a round lime-green gauge with wedges at Link's feet that shrinks like a pie and shifts "
+            "from green through yellow to red.\n"
+            "All of them blink red while stamina is empty and sprint is off. They are inspired by those games, not "
+            "copies."));
     AddWidget(path, "Size", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintStaminaSize"))
         .RaceDisable(false)
         .PreFunc(staminaOff)
         .Options(IntSliderOptions().Min(50).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "Size of the bar or wheel."));
+            "Size of the bar or wheel (100% is already fairly compact)."));
     AddWidget(path, "Opacity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintStaminaOpacity"))
         .RaceDisable(false)
@@ -2506,26 +2495,13 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(staminaOff)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Fades the display out while stamina is full and brings it back as soon as you start using it."));
-    AddWidget(path, "Move Left / Right", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaOffsetX"))
-        .RaceDisable(false)
-        .PreFunc(staminaOff)
-        .Options(IntSliderOptions().Min(-30).Max(30).DefaultValue(0).Format("%d").ShowButtons(true).Tooltip(
-            "Fine-tunes the position horizontally (in percent of the screen height). Useful if you moved the magic "
-            "meter or use a custom HUD."));
-    AddWidget(path, "Move Up / Down", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintStaminaOffsetY"))
-        .RaceDisable(false)
-        .PreFunc(staminaOff)
-        .Options(IntSliderOptions().Min(-30).Max(30).DefaultValue(0).Format("%d").ShowButtons(true).Tooltip(
-            "Fine-tunes the position vertically (in percent of the screen height)."));
     AddWidget(path, "Show A Test Display", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintStaminaPreview"))
         .RaceDisable(false)
         .PreFunc(staminaOff)
         .Options(CheckboxOptions().Tooltip(
-            "Keeps the display on screen at 65% while you are in the game, so you can place and size it. Turn it "
-            "off when you are done."));
+            "Keeps the display on screen at 65% while you are in the game, so you can check its size and look. Turn "
+            "it off when you are done."));
     AddWidget(path, "Layout Preview", WIDGET_CUSTOM)
         .PreFunc(staminaOff)
         .CustomFunction([](WidgetInfo& info) { Sprint_DrawLayoutPreview(); });
@@ -2545,6 +2521,15 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(poseOff)
         .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
             "How strong the lean and the arm and leg swing are. 100% is the designed pose."));
+
+    AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintWinded"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "After a long sprint Link breathes heavily: his torso heaves and his head hangs a little, fading as he "
+            "rests. The longer the sprint, the heavier the breathing. Works with or without the stamina limit. "
+            "While sprinting he also leans in harder as he speeds up and when running uphill."));
 
     AddWidget(path, "Effects", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
     AddWidget(path, "Kicked-Up Dust", WIDGET_CVAR_CHECKBOX)

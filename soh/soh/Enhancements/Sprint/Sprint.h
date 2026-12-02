@@ -25,6 +25,9 @@ float Sprint_GetTiredFactor(Player* player);
 
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);
+// Combined forward torso lean in radians (sprint + winded + tired) and extra head pitch in binang (positive = down).
+float Sprint_GetTorsoLean(Player* player);
+float Sprint_GetHeadPitch(Player* player);
 
 // Pose amounts, measured against Link's real skeleton (run data FK analysis): angles in binang (65536 = 360 deg).
 #define SPRINT_LEAN_RAD (22.0f * 3.14159265f / 180.0f) // extra forward torso lean
