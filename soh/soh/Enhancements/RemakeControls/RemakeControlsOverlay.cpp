@@ -6,6 +6,7 @@
 #include <ship/Context.h>
 #include <fast/Fast3dGui.h>
 #include <imgui.h>
+#include <SDL2/SDL.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/cvar_prefixes.h"
 #include <cmath>
@@ -160,14 +161,50 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
     dl->AddText(ImGui::GetFont(), fs, p, col, text);
 }
 
-// Focused item in the top-right corner (remake style): dark square with the icon, quantity in the corner
-// bottom right, small "R" label above and "ZR" label below.
+// Button names for the HUD: family 0 = Xbox, 1 = PlayStation, 2 = Nintendo. "Automatic" follows the first
+// connected gamepad (Xbox names when there is none, e.g. touch controls).
+int ButtonFamily() {
+    const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
+    if (mode > 0) {
+        return mode - 1;
+    }
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (!SDL_IsGameController(i)) {
+            continue;
+        }
+        switch (SDL_GameControllerTypeForIndex(i)) {
+            case SDL_CONTROLLER_TYPE_PS3:
+            case SDL_CONTROLLER_TYPE_PS4:
+            case SDL_CONTROLLER_TYPE_PS5:
+                return 1;
+            case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+            case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+            case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+            case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+                return 2;
+            default:
+                return 0;
+        }
+    }
+    return 0;
+}
+
+// Octagon with cut corners (the item frame of the remake HUD).
+void AddOctagon(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float cut, ImU32 fill, ImU32 border, float thick) {
+    const ImVec2 pts[8] = { { mn.x + cut, mn.y }, { mx.x - cut, mn.y }, { mx.x, mn.y + cut }, { mx.x, mx.y - cut },
+                            { mx.x - cut, mx.y }, { mn.x + cut, mx.y }, { mn.x, mx.y - cut }, { mn.x, mn.y + cut } };
+    dl->AddConvexPolyFilled(pts, 8, fill);
+    dl->AddPolyline(pts, 8, border, ImDrawFlags_Closed, thick);
+}
+
+// Focused item in the top-right corner (remake style): dark octagonal frame with the icon, the quantity at the
+// bottom right, the shoulder button name and position dots above, and the use-button name below.
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 void DrawCornerItem() {
-    // Fine adjustment (fractions of screen height), measured from the remake screenshot (1148x645)
-    const float kSize = 0.112f;        // side of the square
+    // Fine adjustment (fractions of screen height)
+    const float kSize = 0.112f;        // side of the frame
     const float kMarginRight = 0.080f; // distance from the right edge
-    const float kTop = 0.062f;         // distance from the top to the square
+    const float kTop = 0.062f;         // distance from the top to the frame
 
     if (!RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden()) {
         return;
@@ -180,13 +217,17 @@ void DrawCornerItem() {
     if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
         return;
     }
-    // With no focused item the square still shows, empty (just frame and labels), as in the remake
+    // With no focused item the frame still shows, empty (just frame and labels), as in the remake
     const int item = gSaveContext.equips.buttonItems[1];
     const bool hasItem = item < 0xF0;
     const float alpha = (float)gPlayState->interfaceCtx.cLeftAlpha / 255.0f;
     if (alpha <= 0.01f) {
         return;
     }
+
+    static const char* kShoulder[3] = { "RB", "R1", "R" };
+    static const char* kTrigger[3] = { "RT", "R2", "ZR" };
+    const int family = ButtonFamily();
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
     // ImGui BACKGROUND layer: above the game, but behind the SoH menu (like the real HUD)
@@ -197,18 +238,18 @@ void DrawCornerItem() {
     const ImVec2 mn(vp->Pos.x + W - H * kMarginRight - size, vp->Pos.y + H * kTop);
     const ImVec2 mx(mn.x + size, mn.y + size);
     const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
-    const float round = size * 0.04f; // nearly square, as in the remake
+    const int a255 = (int)(255.0f * alpha);
 
-    // Nearly black square with a thin light border
-    dl->AddRectFilled(mn, mx, IM_COL32(8, 8, 8, (int)(225.0f * alpha)), round);
-    dl->AddRect(mn, mx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), round, 0, fmaxf(1.0f, size * 0.02f));
+    // Nearly black octagon with a thin light border
+    AddOctagon(dl, mn, mx, size * 0.16f, IM_COL32(8, 8, 8, (int)(225.0f * alpha)),
+               IM_COL32(200, 200, 200, (int)(190.0f * alpha)), fmaxf(1.0f, size * 0.022f));
 
-    // Item icon (large, almost the size of the square)
+    // Item icon (large, almost the size of the frame)
     ImTextureID tex = hasItem ? GetItemTexture(item) : nullptr;
     if (tex) {
-        const float is = size * 0.92f;
+        const float is = size * 0.86f;
         dl->AddImage(tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f),
-                     ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+                     ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, a255));
     }
 
     // Quantity in the bottom right corner (large number)
@@ -218,38 +259,53 @@ void DrawCornerItem() {
         char buf[8];
         snprintf(buf, sizeof(buf), "%d", ammo);
         const float fs = size * 0.40f;
-        const int a = (int)(255.0f * alpha);
-        ImU32 col = IM_COL32(255, 255, 255, a);
+        ImU32 col = IM_COL32(255, 255, 255, a255);
         if (ammo == 0) {
-            col = IM_COL32(255, 90, 90, a);
+            col = IM_COL32(255, 90, 90, a255);
         } else if (full) {
-            col = IM_COL32(120, 255, 120, a);
+            col = IM_COL32(120, 255, 120, a255);
         }
         const float tw = TextWidth(buf, fs);
-        DrawTextCentered(dl, buf, ImVec2(mx.x - size * 0.10f - tw * 0.5f, mx.y - size * 0.08f - fs * 0.5f), fs, col);
+        DrawTextCentered(dl, buf, ImVec2(mx.x - size * 0.12f - tw * 0.5f, mx.y - size * 0.10f - fs * 0.5f), fs, col);
     }
 
-    // Small "R" label, ABOVE the square (does not touch the edge)
+    // Above the frame: shoulder button name, then three position dots (where the focused item sits in the list)
     {
-        const float bw = size * 0.24f;
-        const float bh = size * 0.18f;
-        const float cy = mn.y - size * 0.08f - bh * 0.5f;
-        const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
-        const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
+        const float bh = size * 0.19f;
+        const float bw = bh * (strlen(kShoulder[family]) > 1 ? 1.5f : 1.1f);
+        const float cy = mn.y - size * 0.09f - bh * 0.5f;
+        const ImVec2 bmn(mn.x + size * 0.12f, cy - bh * 0.5f);
+        const ImVec2 bmx(bmn.x + bw, cy + bh * 0.5f);
         dl->AddRectFilled(bmn, bmx, IM_COL32(225, 225, 225, (int)(235.0f * alpha)), bh * 0.3f);
-        DrawTextCentered(dl, "R", ImVec2(c.x, cy), bh * 0.85f, IM_COL32(30, 30, 30, (int)(255.0f * alpha)));
+        DrawTextCentered(dl, kShoulder[family], ImVec2((bmn.x + bmx.x) * 0.5f, cy), bh * 0.72f,
+                         IM_COL32(30, 30, 30, a255));
+        int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
+        const int count = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
+        int pos = 0;
+        for (int i = 0; i < count; i++) {
+            if (slots[i] == gSaveContext.equips.cButtonSlots[0]) {
+                pos = i;
+            }
+        }
+        const int lit = count > 1 ? (pos * 3) / count : 0;
+        const float ds = bh * 0.36f;
+        for (int i = 0; i < 3; i++) {
+            const float dx = bmx.x + bh * 0.45f + i * ds * 1.9f;
+            dl->AddRectFilled(ImVec2(dx, cy - ds * 0.5f), ImVec2(dx + ds, cy + ds * 0.5f),
+                              i == lit ? IM_COL32(235, 235, 235, a255) : IM_COL32(150, 150, 150, (int)(130.0f * alpha)),
+                              ds * 0.2f);
+        }
     }
 
-    // "ZR" label in a dark bordered box, BELOW the square
+    // Use-button name in a light box at the bottom right, overlapping the frame edge
     {
-        const float bw = size * 0.28f;
-        const float bh = size * 0.24f;
-        const float cy = mx.y + size * 0.10f + bh * 0.5f;
-        const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
-        const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(12, 12, 12, (int)(220.0f * alpha)), bh * 0.2f);
-        dl->AddRect(bmn, bmx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), bh * 0.2f, 0, 1.0f);
-        DrawTextCentered(dl, "RT", ImVec2(c.x, cy), bh * 0.62f, IM_COL32(235, 235, 235, (int)(255.0f * alpha)));
+        const float bh = size * 0.22f;
+        const float bw = bh * 1.5f;
+        const ImVec2 bmx(mx.x + size * 0.02f, mx.y + bh * 0.62f);
+        const ImVec2 bmn(bmx.x - bw, bmx.y - bh);
+        dl->AddRectFilled(bmn, bmx, IM_COL32(235, 235, 235, (int)(240.0f * alpha)), bh * 0.3f);
+        DrawTextCentered(dl, kTrigger[family], ImVec2((bmn.x + bmx.x) * 0.5f, (bmn.y + bmx.y) * 0.5f), bh * 0.7f,
+                         IM_COL32(30, 30, 30, a255));
     }
 }
 

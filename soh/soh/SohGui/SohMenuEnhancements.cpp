@@ -2172,10 +2172,23 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("RemakeControls"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Remake-style item controls: the D-Pad equips items, ZR uses the focused item shown in the top-right "
-            "corner, and holding L (C-Left) pauses the game and opens the item carousel; pick with D-Pad left/right or the left stick, release L to close. The C buttons are no longer "
-            "drawn on the HUD. The buttons read the game's C buttons: ZR is C-Up, L is C-Left, R is C-Right and "
-            "X is C-Down, so bind them in the controller settings. Turn this off to get the original behavior back."));
+            "Remake-style item controls (like ReDemake): the focused item is shown in the top-right corner and used "
+            "with ZR (RT / R2). Holding L (C-Left) or R (C-Right) pauses the game and opens the item carousel: L picks "
+            "the previous item, R the next one, and D-Pad left / right also pick while it is open. Release to close. "
+            "The C buttons are no longer drawn on the HUD. The buttons read the game's C buttons: ZR is C-Up, L is "
+            "C-Left, R is C-Right and X is C-Down, so bind them in the controller settings. Turn this off to get the "
+            "original behavior back."));
+    static const std::map<int32_t, const char*> remakeLabels = { { 0, "Automatic" },
+                                                                 { 1, "Xbox (LB / RB / RT)" },
+                                                                 { 2, "PlayStation (L1 / R1 / R2)" },
+                                                                 { 3, "Nintendo (L / R / ZR)" } };
+    AddWidget(path, "Button Names On The HUD", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeControlsLabels"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(remakeLabels).Tooltip(
+            "Names shown next to the focused item in the corner: the shoulder button above it and the trigger below "
+            "it. Automatic follows the connected gamepad (Xbox names when none is connected)."));
     AddWidget(path, "Jump (C-Down)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControlsJump"))
         .RaceDisable(false)
@@ -2422,6 +2435,24 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc(staminaOff)
         .Options(IntSliderOptions().Min(1).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
             "How long an empty bar takes to refill while not sprinting."));
+    AddWidget(path, "Tired Animation", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintTired"))
+        .RaceDisable(false)
+        .PreFunc(staminaOff)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "When stamina runs out Link gets tired: he slows down, slumps forward with his head hanging and heaves "
+            "with each breath until enough stamina has recovered."));
+    AddWidget(path, "Tired Slowdown", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintTiredSlowdown"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintStamina"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("SprintTired"), 1);
+        })
+        .Options(IntSliderOptions().Min(0).Max(60).DefaultValue(30).Format("%d%%").ShowButtons(true).Tooltip(
+            "How much slower Link runs while he is tired, compared with a normal run."));
+
     AddWidget(path, "Stamina Display", WIDGET_SEPARATOR_TEXT).PreFunc(staminaOff);
     AddWidget(path, "Show Stamina Display", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintStaminaBar"))

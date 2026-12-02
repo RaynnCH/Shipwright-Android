@@ -19,6 +19,10 @@ void Sprint_DrawStaminaBar(void);
 // Draws a small diagram of the chosen stamina layout (menu preview).
 void Sprint_DrawLayoutPreview(void);
 
+// Tiredness 0..1 while out of stamina (slumped, panting pose) and the matching speed multiplier (1.0 when not tired).
+float Sprint_GetTired(Player* player);
+float Sprint_GetTiredFactor(Player* player);
+
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);
 

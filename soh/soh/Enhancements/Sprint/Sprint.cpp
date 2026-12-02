@@ -35,6 +35,8 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
 #define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
 #define CVAR_SPRINT_DUST_AMOUNT CVAR_ENHANCEMENT("SprintDustAmount")        // 0 light, 1 normal, 2 heavy
+#define CVAR_SPRINT_TIRED CVAR_ENHANCEMENT("SprintTired")                   // tired animation + slowdown when out of stamina
+#define CVAR_SPRINT_TIRED_SLOW CVAR_ENHANCEMENT("SprintTiredSlowdown")      // percent slower while tired (default 30)
 #define CVAR_SPRINT_BLOCK_TARGET CVAR_ENHANCEMENT("SprintBlockTarget")      // no sprint while Z-targeting
 #define CVAR_SPRINT_BLOCK_SHIELD CVAR_ENHANCEMENT("SprintBlockShield")      // no sprint with the shield raised
 #define CVAR_SPRINT_BLOCK_CARRY CVAR_ENHANCEMENT("SprintBlockCarry")        // no sprint while carrying an object
@@ -48,6 +50,7 @@ static bool sActive = false;
 static int sStillFrames = 0;
 static int sDustTimer = 0;
 static float sRamp = 0.0f; // 0..1 wind-up toward full sprint speed
+static float sTired = 0.0f; // 0..1, rises while out of stamina, falls once it has recovered
 static float sStamina = 1.0f; // 0..1
 static bool sExhausted = false; // ran out of stamina: sprint stays off until it has recovered a bit
 static float sSlope = 1.0f; // smoothed slope speed factor
@@ -63,6 +66,7 @@ static void ClearSprint() {
     sStillFrames = 0;
     sDustTimer = 0;
     sRamp = 0.0f;
+    sTired = 0.0f;
     sSlope = 1.0f;
 }
 
@@ -192,6 +196,12 @@ static void UpdateSprint() {
     } else {
         sStamina = 1.0f;
         sExhausted = false;
+    }
+
+    // Tiredness follows the exhausted state (eased, so Link slumps and recovers gradually).
+    sTired += ((sExhausted && CVarGetInteger(CVAR_SPRINT_TIRED, 1) ? 1.0f : 0.0f) - sTired) * 0.2f;
+    if (sTired < 0.01f) {
+        sTired = 0.0f;
     }
 
     // Ease into the sprint instead of snapping to speed; ease back out when it ends.
@@ -438,6 +448,23 @@ extern "C" float Sprint_GetPose(Player* player) {
         return 0.0f;
     }
     return sRamp * sRamp * (3.0f - 2.0f * sRamp) * (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
+}
+
+// Tiredness 0..1 (out of stamina): used for the slumped, panting pose.
+extern "C" float Sprint_GetTired(Player* player) {
+    if (sTired <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
+        return 0.0f;
+    }
+    return sTired * sTired * (3.0f - 2.0f * sTired);
+}
+
+// Speed multiplier while tired (1.0 normally); applied on top of the normal run speed.
+extern "C" float Sprint_GetTiredFactor(Player* player) {
+    const float t = Sprint_GetTired(player);
+    if (t <= 0.0f) {
+        return 1.0f;
+    }
+    return 1.0f - t * std::clamp(CVarGetInteger(CVAR_SPRINT_TIRED_SLOW, 30), 0, 60) / 100.0f;
 }
 
 extern "C" float Sprint_GetAnimFactor(Player* player) {

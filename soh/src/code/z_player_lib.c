@@ -1339,6 +1339,8 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
             rot->z += this->headLimbRot.x;
             // Sprint: keep the head looking ahead while the torso leans (pitch is rot->z, positive = down).
             rot->z -= (s16)(Sprint_GetPose(this) * SPRINT_HEAD_PITCH);
+            // Out of stamina: the head hangs down a little.
+            rot->z += (s16)(Sprint_GetTired(this) * 2400.0f);
         } else if (limbIndex == PLAYER_LIMB_L_HAND) {
             if (CVarGetInteger(CVAR_COSMETIC("Link.SwordScale.Changed"), 0)) {
                 f32 scale = CVarGetFloat(CVAR_COSMETIC("Link.SwordScale.Value"), 1.0f);
@@ -1364,6 +1366,11 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
             // Sprint: lean the torso forward (the upper limb's parent frame is the model frame, +Z is forward).
             if (Sprint_GetPose(this) > 0.0f) {
                 Matrix_RotateX(Sprint_GetPose(this) * SPRINT_LEAN_RAD, MTXMODE_APPLY);
+            }
+            // Out of stamina: slump forward and heave with each breath (about one breath per second).
+            if (Sprint_GetTired(this) > 0.0f) {
+                const f32 breath = sinf((play->gameplayFrames % 24) * (2.0f * 3.14159265f / 24.0f));
+                Matrix_RotateX(Sprint_GetTired(this) * ((14.0f + 3.0f * breath) * 3.14159265f / 180.0f), MTXMODE_APPLY);
             }
         } else if (limbIndex == PLAYER_LIMB_L_FOREARM || limbIndex == PLAYER_LIMB_R_FOREARM) {
             // Sprint: bend the elbows (rot->z, negative = more bent; same sign on both arms).

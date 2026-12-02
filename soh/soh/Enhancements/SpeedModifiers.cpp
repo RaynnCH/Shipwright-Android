@@ -100,7 +100,7 @@ static void RegisterSpeedModifiers() {
         const f32 modifier = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackSpeedModifier"), 1))
                                  ? 1.0f
                                  : GetSpeedModifierFactor(true);
-        *speedTarget *= bunny * modifier * sprintFactor;
+        *speedTarget *= bunny * modifier * sprintFactor * Sprint_GetTiredFactor(player);
 
         func_8083DF68(player, *speedTarget, *yawTarget);
         func_8083DDC8(player, gPlayState);
