@@ -227,31 +227,21 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     }
 
     // Reads raw physical input directly: L/R arrive here as C-left/C-right.
+    // Like the original: L (C-Left) or R (C-Right) opens the carousel and, once it is open, L picks the previous
+    // item and R the next one. Added: D-Pad left / right also pick the previous / next item while it is open.
     const Input* input = &play->state.input[0];
-    // LB (C-Left) opens and holds the carousel. While it is open, D-Pad left/right or the left stick pick the
-    // previous / next item. C-Right (touch button) also picks the next item.
-    static int sLastStickDir = 0;
-    const int stickX = input->cur.stick_x;
-    const int stickDir = stickX >= 50 ? 1 : (stickX <= -50 ? -1 : 0);
-    const bool stickPrev = stickDir == -1 && sLastStickDir == 0;
-    const bool stickNext = stickDir == 1 && sLastStickDir == 0;
-    if (stickX > -30 && stickX < 30) {
-        sLastStickDir = 0;
-    } else if (stickDir != 0) {
-        sLastStickDir = stickDir;
-    }
-    const bool openPress = CHECK_BTN_ANY(input->press.button, BTN_CLEFT);
-    const bool prevPress = sCarouselOpen && (CHECK_BTN_ANY(input->press.button, BTN_DLEFT) || stickPrev);
-    const bool nextPress = sCarouselOpen && (CHECK_BTN_ANY(input->press.button, BTN_DRIGHT | BTN_CRIGHT) || stickNext);
+    const bool prevPress = CHECK_BTN_ANY(input->press.button, BTN_CLEFT) ||
+                           (sCarouselOpen && CHECK_BTN_ANY(input->press.button, BTN_DLEFT));
+    const bool nextPress = CHECK_BTN_ANY(input->press.button, BTN_CRIGHT) ||
+                           (sCarouselOpen && CHECK_BTN_ANY(input->press.button, BTN_DRIGHT));
     const bool held = CHECK_BTN_ANY(input->cur.button, BTN_CLEFT | BTN_CRIGHT);
 
     // The press that opens the carousel only opens it: the focused item stays the same. Later presses change it.
     bool justOpened = false;
     if (!sCarouselOpen) {
-        if (!(openPress || CHECK_BTN_ANY(input->press.button, BTN_CRIGHT))) {
+        if (!(CHECK_BTN_ANY(input->press.button, BTN_CLEFT) || CHECK_BTN_ANY(input->press.button, BTN_CRIGHT))) {
             return 0;
         }
-        sLastStickDir = stickDir; // a stick already held over does not pick an item right away
         sCarouselOpen = true;
         justOpened = true;
         ValidateFocusedItem(play); // ensures a focused item already on first open
