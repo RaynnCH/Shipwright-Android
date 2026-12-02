@@ -415,28 +415,27 @@ extern "C" void Sprint_DrawStaminaBar(void) {
         return;
     }
 
+    // Anchor on Link's feet position on the ground plus a fixed height, never on animated limbs: the head and feet
+    // swing with turns, strides and leaning, which would make the display wander around him.
     Player* player = GET_PLAYER(gPlayState);
-    Vec3f head = player->actor.focus.pos;
-    if (head.x == 0.0f && head.y == 0.0f && head.z == 0.0f) {
-        head = player->actor.world.pos;
-        head.y += 55.0f;
-    }
-    Vec3f foot = player->actor.shape.feetPos[FOOT_LEFT];
-    ImVec2 sh, sf;
-    if (!ProjectToScreen(gPlayState, head, &sh) || !ProjectToScreen(gPlayState, foot, &sf)) {
+    Vec3f base = player->actor.world.pos;
+    Vec3f top = base;
+    top.y += LINK_IS_ADULT ? 64.0f : 44.0f;
+    ImVec2 sf, sh;
+    if (!ProjectToScreen(gPlayState, base, &sf) || !ProjectToScreen(gPlayState, top, &sh)) {
         return;
     }
     // Link's height on screen: the wheel keeps a fixed size, but its distance from him follows the camera zoom.
     const float u = std::max(H * 0.08f, std::fabs(sf.y - sh.y));
     ImVec2 c;
     float R;
-    if (display == 1) { // Breath of the Wild: beside the head, on the right
+    if (display == 1) { // Breath of the Wild: beside the head, always on the right of the screen
         R = H * 0.030f * scale;
-        c = ImVec2(sh.x + u * 0.22f + R * 1.3f, sh.y - R * 0.3f);
+        c = ImVec2(sh.x + u * 0.30f + R, sh.y - R * 0.2f);
         DrawWheelBotW(dl, c, R, v, exhausted, alpha);
-    } else { // Skyward Sword: at the feet, a little to the left and in front
+    } else { // Skyward Sword: at the feet, to the left of the screen and a little in front
         R = H * 0.032f * scale;
-        c = ImVec2(sf.x - u * 0.12f - R * 1.1f, sf.y + R * 0.9f);
+        c = ImVec2(sf.x - u * 0.22f - R * 0.6f, sf.y + R * 0.7f);
         DrawWheelSkyward(dl, c, R, v, exhausted, alpha);
     }
 }
