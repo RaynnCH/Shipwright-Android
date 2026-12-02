@@ -818,6 +818,7 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Touch Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", path.sidebarName, 2);
+    AddWidget(path, "Look", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Touch Controller Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.Style"))
         .RaceDisable(false)
@@ -837,6 +838,7 @@ void SohMenu::AddMenuSettings() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(FloatSliderOptions().Min(.15f).Max(1).DefaultValue(.55f).IsPercentage());
+    AddWidget(path, "Buttons", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Touch Face Buttons", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.FaceButtonLayout"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 0; })
@@ -849,6 +851,7 @@ void SohMenu::AddMenuSettings() {
                      .ComboMap(touchFaceButtonLayoutMap)
                      .DefaultIndex(0)
                      .Tooltip("Choose ABXY (Nintendo), BAYX (Xbox), or GC Layout touch-button placement."));
+    AddWidget(path, "Sticks", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Floating Left Stick", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.FloatingLeftStick"))
         .RaceDisable(false)
@@ -872,6 +875,7 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Sets the right camera stick's origin where you touch inside its area. "
             "When disabled, its origin is fixed. Independent of Floating Left Stick."));
+    AddWidget(path, "Presets", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern-Xbox Preset", WIDGET_BUTTON)
         .Callback([](WidgetInfo&) {
             // Xbox layout of Modern Item Switching on the Modern touch style. Order of keys:
@@ -906,6 +910,29 @@ void SohMenu::AddMenuSettings() {
             "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
             "(D-pad left/right or the left stick picks), RT uses the item, X attacks, Y jumps, B puts away, A "
             "acts and rolls (hold after a roll to sprint). Also turns on Modern Item Switching, Sprint and Free Look."));
+    AddWidget(path, "Reset Touch Controls To Defaults", WIDGET_BUTTON)
+        .Callback([](WidgetInfo&) {
+            // Back to the shipped layout: every style's button assignments, jump / sprint buttons and look settings.
+            for (int style = 1; style <= 3; ++style) {
+                for (int i = 0; i < TouchHud::BindingCount; ++i) CVarClear(TouchHud::BindingCvar(style, i));
+                CVarClear(TouchHud::JumpCvar(style));
+                CVarClear(TouchHud::SprintCvar(style));
+            }
+            const char* keys[] = { "TouchControls.Style", "TouchControls.Scale", "TouchControls.Opacity",
+                                   "TouchControls.FaceButtonLayout", "TouchControls.FloatingLeftStick",
+                                   "TouchControls.FloatingRightStick", "TouchControls.TransparentSticks",
+                                   "TouchControls.SwipeLook", "TouchControls.SwipeLookSensitivity",
+                                   "TouchControls.SwipeLookInvertY", "TouchControls.GameCubeStickCamera",
+                                   "TouchControls.GameCubeNaviLocation" };
+            for (const char* k : keys) CVarClear((std::string(CVAR_PREFIX_SETTING ".") + k).c_str());
+            SetMobileIntegratedTouch();
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Puts every touch setting back to the shipped defaults (style, size, sticks, swipe look and all button "
+            "assignments). Other settings like Sprint and Modern Item Switching are not changed."));
+
+    AddWidget(path, "Camera Gestures", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.SwipeLook"))
         .RaceDisable(false)
@@ -923,6 +950,7 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(CheckboxOptions().Tooltip("Inverts the vertical direction of Swipe To Look."));
+    AddWidget(path, "Other", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Disable Touch Controls", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.Disabled"))
         .RaceDisable(false)
