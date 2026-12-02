@@ -16,6 +16,8 @@ float Sprint_GetFovBoost(void);
 float Sprint_GetStepFactor(Player* player);
 // Draws the stamina bar (ImGui foreground), call once per frame from a GUI window.
 void Sprint_DrawStaminaBar(void);
+// Draws a small diagram of the chosen stamina layout (menu preview).
+void Sprint_DrawLayoutPreview(void);
 
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);

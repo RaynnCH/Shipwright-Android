@@ -251,20 +251,185 @@ extern "C" float Sprint_GetStepFactor(Player* player) {
     return 1.0f + (CVarGetInteger(CVAR_SPRINT_STEPS, 25) / 100.0f) * sRamp;
 }
 
-// Small stamina bar at the top centre, only while stamina is in use and not full.
+// ---- Stamina display -------------------------------------------------------------------------------------------
+// Layouts: 0 bar at the top, 1 bar under the magic meter, 2 wheel beside Link, 3 wheel above Link's head, 4 hidden.
+// Styles: 0 Breath of the Wild (thin ring/bar, smooth), 1 Skyward Sword (thick ring/bar split in three, dark centre).
+#define CVAR_SPRINT_LAYOUT CVAR_ENHANCEMENT("SprintStaminaLayout")
+#define CVAR_SPRINT_STYLE CVAR_ENHANCEMENT("SprintStaminaStyle")
+#define CVAR_SPRINT_HUD_SIZE CVAR_ENHANCEMENT("SprintStaminaSize")
+#define CVAR_SPRINT_HUD_ALPHA CVAR_ENHANCEMENT("SprintStaminaOpacity")
+#define CVAR_SPRINT_HUD_HIDE CVAR_ENHANCEMENT("SprintStaminaHideFull")
+#define CVAR_SPRINT_HUD_X CVAR_ENHANCEMENT("SprintStaminaOffsetX")
+#define CVAR_SPRINT_HUD_Y CVAR_ENHANCEMENT("SprintStaminaOffsetY")
+#define CVAR_SPRINT_HUD_PREVIEW CVAR_ENHANCEMENT("SprintStaminaPreview")
+
+static ImU32 StaminaColor(float v, bool exhausted, int style, float alpha) {
+    auto mix = [](int a, int b, float t) { return (int)(a + (b - a) * t); };
+    int r, g, b;
+    if (exhausted) {
+        // Blinks while empty so it is obvious sprint is off until it has recovered.
+        const float blink = 0.6f + 0.4f * std::sin((float)ImGui::GetTime() * 14.0f);
+        return IM_COL32(230, 60, 50, (int)(255 * alpha * blink));
+    }
+    if (style == 0) { // Breath of the Wild: green, then yellow when it runs low
+        if (v > 0.35f) {
+            r = 120; g = 225; b = 80;
+        } else {
+            const float t = v / 0.35f;
+            r = mix(235, 120, t); g = mix(190, 225, t); b = mix(50, 80, t);
+        }
+    } else { // Skyward Sword: continuous green -> yellow -> red
+        if (v > 0.5f) {
+            const float t = (v - 0.5f) / 0.5f;
+            r = mix(240, 110, t); g = mix(210, 220, t); b = mix(60, 80, t);
+        } else {
+            const float t = v / 0.5f;
+            r = mix(230, 240, t); g = mix(70, 210, t); b = mix(60, 60, t);
+        }
+    }
+    return IM_COL32(r, g, b, (int)(255 * alpha));
+}
+
+static void DrawStaminaWheel(ImDrawList* dl, ImVec2 c, float radius, float v, bool exhausted, int style, float alpha) {
+    const float pi = 3.14159265f;
+    const float thick = style == 0 ? radius * 0.22f : radius * 0.40f;
+    const float r = radius - thick * 0.5f;
+    const float a0 = -pi * 0.5f;
+    if (style == 1) {
+        dl->AddCircleFilled(c, radius - thick, IM_COL32(15, 15, 20, (int)(140 * alpha)), 40);
+    } else {
+        dl->AddCircleFilled(c, radius, IM_COL32(0, 0, 0, (int)(70 * alpha)), 40);
+    }
+    dl->PathClear();
+    dl->PathArcTo(c, r, 0.0f, 2.0f * pi, 48);
+    dl->PathStroke(IM_COL32(20, 20, 25, (int)(190 * alpha)), ImDrawFlags_Closed, thick);
+    if (v > 0.001f) {
+        dl->PathClear();
+        dl->PathArcTo(c, r, a0, a0 + 2.0f * pi * std::min(1.0f, v), 48);
+        dl->PathStroke(StaminaColor(v, exhausted, style, alpha), 0, thick * (style == 0 ? 0.8f : 0.85f));
+    }
+    if (style == 1) { // three segments, like the Skyward Sword gauge
+        for (int i = 0; i < 3; i++) {
+            const float a = a0 + 2.0f * pi * i / 3.0f;
+            dl->AddLine(ImVec2(c.x + std::cos(a) * (radius - thick), c.y + std::sin(a) * (radius - thick)),
+                        ImVec2(c.x + std::cos(a) * radius, c.y + std::sin(a) * radius),
+                        IM_COL32(10, 10, 12, (int)(230 * alpha)), 2.0f);
+        }
+    }
+}
+
+static void DrawStaminaBarShape(ImDrawList* dl, ImVec2 p, float w, float h, float v, bool exhausted, int style,
+                                float alpha) {
+    dl->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(p.x + w + 2, p.y + h + 2), IM_COL32(0, 0, 0, (int)(150 * alpha)),
+                      style == 0 ? h * 0.5f + 2 : 3.0f);
+    if (v > 0.001f) {
+        dl->AddRectFilled(p, ImVec2(p.x + w * std::min(1.0f, v), p.y + h), StaminaColor(v, exhausted, style, alpha),
+                          style == 0 ? h * 0.5f : 2.0f);
+    }
+    if (style == 1) {
+        for (int i = 1; i < 3; i++) {
+            const float x = p.x + w * i / 3.0f;
+            dl->AddLine(ImVec2(x, p.y - 2), ImVec2(x, p.y + h + 2), IM_COL32(10, 10, 12, (int)(230 * alpha)), 2.0f);
+        }
+    }
+}
+
+static bool ProjectToScreen(PlayState* play, Vec3f pos, ImVec2* out) {
+    Vec3f dst;
+    f32 w = 0.0f;
+    SkinMatrix_Vec3fMtxFMultXYZW(&play->viewProjectionMtxF, &pos, &dst, &w);
+    if (w <= 0.01f) {
+        return false;
+    }
+    const ImVec2 sz = ImGui::GetIO().DisplaySize;
+    out->x = (dst.x / w * 0.5f + 0.5f) * sz.x;
+    out->y = (0.5f - dst.y / w * 0.5f) * sz.y;
+    return true;
+}
+
+// Draws the stamina display in the layout chosen in Enhancements > Sprint.
 extern "C" void Sprint_DrawStaminaBar(void) {
-    if (!SprintEnabled() || !CVarGetInteger(CVAR_SPRINT_STAMINA, 0) || !CVarGetInteger(CVAR_SPRINT_BAR, 1) ||
-        gPlayState == nullptr || sStamina >= 0.999f) {
+    static float sFade = 0.0f;
+    const bool preview = CVarGetInteger(CVAR_SPRINT_HUD_PREVIEW, 0) != 0;
+    const int layout = std::clamp(CVarGetInteger(CVAR_SPRINT_LAYOUT, 1), 0, 4);
+    const bool use = SprintEnabled() && CVarGetInteger(CVAR_SPRINT_STAMINA, 0) &&
+                     CVarGetInteger(CVAR_SPRINT_BAR, 1) && layout != 4;
+    if (!use || gPlayState == nullptr) {
+        sFade = 0.0f;
         return;
     }
+    const bool full = sStamina >= 0.999f && !sExhausted;
+    const bool wanted = preview || !full || !CVarGetInteger(CVAR_SPRINT_HUD_HIDE, 1);
+    sFade += ((wanted ? 1.0f : 0.0f) - sFade) * 0.15f;
+    if (sFade < 0.02f) {
+        return;
+    }
+    const float v = preview ? 0.65f : sStamina;
+    const bool exhausted = !preview && sExhausted;
+    const float alpha = sFade * std::clamp(CVarGetInteger(CVAR_SPRINT_HUD_ALPHA, 90), 20, 100) / 100.0f;
+    const int style = std::clamp(CVarGetInteger(CVAR_SPRINT_STYLE, 0), 0, 1);
+    const float scale = std::clamp(CVarGetInteger(CVAR_SPRINT_HUD_SIZE, 100), 50, 200) / 100.0f;
+    const ImVec2 sz = ImGui::GetIO().DisplaySize;
+    const float H = sz.y;
+    const float ox = CVarGetInteger(CVAR_SPRINT_HUD_X, 0) / 100.0f * H;
+    const float oy = CVarGetInteger(CVAR_SPRINT_HUD_Y, 0) / 100.0f * H;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const float w = size.x * 0.18f, h = std::max(6.0f, size.y * 0.012f);
-    const float x = (size.x - w) * 0.5f, y = size.y * 0.075f;
-    const ImU32 fill = sExhausted ? IM_COL32(220, 70, 60, 230)
-                                  : (sStamina < 0.3f ? IM_COL32(230, 170, 50, 230) : IM_COL32(90, 210, 90, 230));
-    dl->AddRectFilled(ImVec2(x - 2, y - 2), ImVec2(x + w + 2, y + h + 2), IM_COL32(0, 0, 0, 150), 4.0f);
-    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w * sStamina, y + h), fill, 3.0f);
+
+    if (layout == 0) { // bar, top centre
+        const float w = sz.x * 0.18f * scale, h = std::max(6.0f, H * 0.012f) * scale;
+        DrawStaminaBarShape(dl, ImVec2((sz.x - w) * 0.5f + ox, H * 0.075f + oy), w, h, v, exhausted, style, alpha);
+    } else if (layout == 1) { // bar, under the magic meter (same left edge as the meter, just below it)
+        const float w = H * 0.21f * scale, h = H * 0.014f * scale;
+        DrawStaminaBarShape(dl, ImVec2(H * 0.09f + ox, H * 0.225f + oy), w, h, v, exhausted, style, alpha);
+    } else { // wheel next to Link
+        Player* player = GET_PLAYER(gPlayState);
+        Vec3f p = player->actor.world.pos;
+        p.y += layout == 2 ? 35.0f : 85.0f;
+        ImVec2 s;
+        if (!ProjectToScreen(gPlayState, p, &s)) {
+            return;
+        }
+        const float radius = H * 0.045f * scale;
+        if (layout == 2) {
+            s.x += H * 0.12f * scale + radius; // to the right of Link
+        } else {
+            s.y -= radius * 1.4f; // floats above his head
+        }
+        DrawStaminaWheel(dl, ImVec2(s.x + ox, s.y + oy), radius, v, exhausted, style, alpha);
+    }
+}
+
+// Small diagram in the menu showing where the chosen layout puts the stamina display.
+extern "C" void Sprint_DrawLayoutPreview(void) {
+    const int layout = std::clamp(CVarGetInteger(CVAR_SPRINT_LAYOUT, 1), 0, 4);
+    const int style = std::clamp(CVarGetInteger(CVAR_SPRINT_STYLE, 0), 0, 1);
+    const float w = std::min(ImGui::GetContentRegionAvail().x, 320.0f), h = w * 0.5625f;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(w, h));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(30, 45, 35, 255), 4.0f);
+    dl->AddRectFilled(ImVec2(p.x, p.y + h * 0.78f), ImVec2(p.x + w, p.y + h), IM_COL32(60, 85, 50, 255), 0.0f);
+    for (int i = 0; i < 6; i++) { // hearts
+        dl->AddCircleFilled(ImVec2(p.x + w * (0.06f + i * 0.03f), p.y + h * 0.07f), w * 0.011f, IM_COL32(220, 60, 60, 255));
+    }
+    dl->AddRectFilled(ImVec2(p.x + w * 0.05f, p.y + h * 0.13f), ImVec2(p.x + w * 0.30f, p.y + h * 0.17f),
+                      IM_COL32(60, 190, 80, 255), 2.0f); // magic meter
+    const ImVec2 link(p.x + w * 0.5f, p.y + h * 0.62f);
+    dl->AddRectFilled(ImVec2(link.x - w * 0.03f, link.y - h * 0.12f), ImVec2(link.x + w * 0.03f, link.y + h * 0.16f),
+                      IM_COL32(70, 160, 70, 255), 3.0f);
+    dl->AddCircleFilled(ImVec2(link.x, link.y - h * 0.17f), w * 0.028f, IM_COL32(235, 200, 160, 255));
+    const float v = 0.65f;
+    if (layout == 0) {
+        DrawStaminaBarShape(dl, ImVec2(p.x + w * 0.41f, p.y + h * 0.075f), w * 0.18f, h * 0.025f, v, false, style, 1.0f);
+    } else if (layout == 1) {
+        DrawStaminaBarShape(dl, ImVec2(p.x + w * 0.05f, p.y + h * 0.215f), w * 0.25f, h * 0.025f, v, false, style, 1.0f);
+    } else if (layout == 2) {
+        DrawStaminaWheel(dl, ImVec2(link.x + w * 0.14f, link.y - h * 0.02f), w * 0.05f, v, false, style, 1.0f);
+    } else if (layout == 3) {
+        DrawStaminaWheel(dl, ImVec2(link.x, link.y - h * 0.34f), w * 0.05f, v, false, style, 1.0f);
+    } else {
+        dl->AddText(ImVec2(p.x + w * 0.3f, p.y + h * 0.4f), IM_COL32(220, 220, 220, 255), "Stamina display hidden");
+    }
 }
 
 extern "C" float Sprint_GetPose(Player* player) {
