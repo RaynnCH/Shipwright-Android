@@ -235,7 +235,7 @@ static void DrawItemSwitchGuide() {
         for (const auto& row : rows) {
             ImGui::TableNextRow();
             for (int i = 0; i < 4; i++) {
-                ImGui::TableSetColumn(i);
+                ImGui::TableSetColumnIndex(i);
                 ImGui::TextUnformatted(row[i]);
             }
         }
