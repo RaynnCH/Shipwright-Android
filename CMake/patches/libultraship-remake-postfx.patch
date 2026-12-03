@@ -1,8 +1,8 @@
 diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
-index af24c702..dacd2ac2 100644
+index af24c702..8c89468d 100644
 --- a/include/fast/backends/gfx_opengl.h
 +++ b/include/fast/backends/gfx_opengl.h
-@@ -104,10 +104,12 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -104,10 +104,14 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
      ImTextureID GetTextureById(int id) override;
@@ -12,10 +12,12 @@ index af24c702..dacd2ac2 100644
      void SetUniforms(ShaderProgram* prg) const;
      std::string BuildFsShader(const CCFeatures& cc_features);
 +    bool InitPostProcess();
++    bool InitBloom();
++    void DrawBloom(uint32_t width, uint32_t height, float threshold, float intensity);
      void SetPerDrawUniforms();
  
      std::vector<TextureInfo> textures;
-@@ -138,6 +140,19 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -138,6 +142,30 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
      GLuint mPixelDepthRb = 0;
      GLuint mPixelDepthFb = 0;
      size_t mPixelDepthRbSize = 0;
@@ -32,6 +34,17 @@ index af24c702..dacd2ac2 100644
 +    GLint mPostLocContrast = -1;
 +    GLint mPostLocSaturation = -1;
 +    GLint mPostLocWarmth = -1;
++
++    // Bloom
++    bool mBloomInitTried = false;
++    bool mBloomReady = false;
++    GLuint mBloomProgBright = 0;
++    GLuint mBloomProgBlur = 0;
++    GLuint mBloomProgComp = 0;
++    GLuint mBloomFbo[2] = { 0, 0 };
++    GLuint mBloomTex[2] = { 0, 0 };
++    uint32_t mBloomWidth = 0;
++    uint32_t mBloomHeight = 0;
  };
  
  } // namespace Fast
@@ -52,7 +65,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..27d9c6df 100644
+index dd38a830..130f6549 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -63,7 +76,7 @@ index dd38a830..27d9c6df 100644
  #include <map>
  #include <unordered_map>
  
-@@ -1116,6 +1117,188 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -1116,6 +1117,346 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -164,11 +177,157 @@ index dd38a830..27d9c6df 100644
 +    return true;
 +}
 +
++// Bloom: keep the bright parts of the image (shrunk to a quarter), blur them, and add the glow back on top.
++static const char* kBloomBrightSource = POST_GLSL_HEADER
++    "uniform sampler2D uTex;\n"
++    "uniform vec2 uInvTarget;\n"
++    "uniform vec2 uStep;\n"
++    "uniform float uThreshold;\n"
++    "out vec4 oColor;\n"
++    "void main() {\n"
++    "    vec2 uv = gl_FragCoord.xy * uInvTarget;\n"
++    "    vec3 c = texture(uTex, uv + uStep * vec2(-1.0, -1.0)).rgb;\n"
++    "    c += texture(uTex, uv + uStep * vec2(1.0, -1.0)).rgb;\n"
++    "    c += texture(uTex, uv + uStep * vec2(-1.0, 1.0)).rgb;\n"
++    "    c += texture(uTex, uv + uStep * vec2(1.0, 1.0)).rgb;\n"
++    "    c *= 0.25;\n"
++    "    float peak = max(c.r, max(c.g, c.b));\n"
++    "    float k = clamp((peak - uThreshold) / max(1.0 - uThreshold, 0.01), 0.0, 1.0);\n"
++    "    oColor = vec4(c * k, 1.0);\n"
++    "}\n";
++
++static const char* kBloomBlurSource = POST_GLSL_HEADER
++    "uniform sampler2D uTex;\n"
++    "uniform vec2 uInvTarget;\n"
++    "uniform vec2 uStep;\n"
++    "out vec4 oColor;\n"
++    "void main() {\n"
++    "    vec2 uv = gl_FragCoord.xy * uInvTarget;\n"
++    "    vec3 c = texture(uTex, uv).rgb * 0.2270270270;\n"
++    "    c += (texture(uTex, uv + uStep * 1.3846153846).rgb + texture(uTex, uv - uStep * 1.3846153846).rgb) * 0.3162162162;\n"
++    "    c += (texture(uTex, uv + uStep * 3.2307692308).rgb + texture(uTex, uv - uStep * 3.2307692308).rgb) * 0.0702702703;\n"
++    "    oColor = vec4(c, 1.0);\n"
++    "}\n";
++
++static const char* kBloomCompositeSource = POST_GLSL_HEADER
++    "uniform sampler2D uTex;\n"
++    "uniform vec2 uInvTarget;\n"
++    "uniform float uIntensity;\n"
++    "out vec4 oColor;\n"
++    "void main() {\n"
++    "    vec2 uv = gl_FragCoord.xy * uInvTarget;\n"
++    "    oColor = vec4(texture(uTex, uv).rgb * uIntensity, 0.0);\n"
++    "}\n";
++
++static GLuint LinkPostProgram(const char* fragmentSource) {
++    GLuint vs = CompilePostShader(GL_VERTEX_SHADER, kPostVertexSource);
++    GLuint fs = CompilePostShader(GL_FRAGMENT_SHADER, fragmentSource);
++    if (vs == 0 || fs == 0) {
++        if (vs != 0) {
++            glDeleteShader(vs);
++        }
++        if (fs != 0) {
++            glDeleteShader(fs);
++        }
++        return 0;
++    }
++    GLuint program = glCreateProgram();
++    glAttachShader(program, vs);
++    glAttachShader(program, fs);
++    glLinkProgram(program);
++    glDeleteShader(vs);
++    glDeleteShader(fs);
++    GLint ok = 0;
++    glGetProgramiv(program, GL_LINK_STATUS, &ok);
++    if (!ok) {
++        char log[1024] = {};
++        glGetProgramInfoLog(program, sizeof(log) - 1, nullptr, log);
++        fprintf(stderr, "Bloom program failed to link:\n%s\n", log);
++        glDeleteProgram(program);
++        return 0;
++    }
++    return program;
++}
++
++bool GfxRenderingAPIOGL::InitBloom() {
++    mBloomProgBright = LinkPostProgram(kBloomBrightSource);
++    mBloomProgBlur = LinkPostProgram(kBloomBlurSource);
++    mBloomProgComp = LinkPostProgram(kBloomCompositeSource);
++    if (mBloomProgBright == 0 || mBloomProgBlur == 0 || mBloomProgComp == 0) {
++        return false;
++    }
++    glGenFramebuffers(2, mBloomFbo);
++    glGenTextures(2, mBloomTex);
++    return true;
++}
++
++// Draws the bloom on top of the graded image in mPostFbo. The caller saves and restores the rest of the GL state.
++void GfxRenderingAPIOGL::DrawBloom(uint32_t width, uint32_t height, float threshold, float intensity) {
++    if (!mBloomInitTried) {
++        mBloomInitTried = true;
++        mBloomReady = InitBloom();
++    }
++    if (!mBloomReady) {
++        return;
++    }
++    const uint32_t qw = (width / 4) > 1 ? (width / 4) : 1;
++    const uint32_t qh = (height / 4) > 1 ? (height / 4) : 1;
++    if (mBloomWidth != qw || mBloomHeight != qh) {
++        for (int i = 0; i < 2; i++) {
++            SelectTexture(0, mBloomTex[i]);
++            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, qw, qh, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++            glBindFramebuffer(GL_FRAMEBUFFER, mBloomFbo[i]);
++            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mBloomTex[i], 0);
++        }
++        mBloomWidth = qw;
++        mBloomHeight = qh;
++    }
++
++    auto pass = [&](GLuint program, GLuint srcTex, GLuint dstFbo, uint32_t w, uint32_t h, float stepX, float stepY,
++                    float param, const char* paramName) {
++        glBindFramebuffer(GL_FRAMEBUFFER, dstFbo);
++        glViewport(0, 0, w, h);
++        glUseProgram(program);
++        SelectTexture(0, srcTex);
++        glUniform1i(glGetUniformLocation(program, "uTex"), 0);
++        glUniform2f(glGetUniformLocation(program, "uInvTarget"), 1.0f / (float)w, 1.0f / (float)h);
++        const GLint stepLoc = glGetUniformLocation(program, "uStep");
++        if (stepLoc >= 0) {
++            glUniform2f(stepLoc, stepX, stepY);
++        }
++        if (paramName != nullptr) {
++            glUniform1f(glGetUniformLocation(program, paramName), param);
++        }
++        glDrawArrays(GL_TRIANGLES, 0, 3);
++    };
++
++    // 1) Bright parts only, shrunk to a quarter of the size.
++    pass(mBloomProgBright, mPostTex, mBloomFbo[0], qw, qh, 1.0f / (float)width, 1.0f / (float)height, threshold,
++         "uThreshold");
++    // 2) Blur: horizontal then vertical, twice.
++    for (int i = 0; i < 2; i++) {
++        pass(mBloomProgBlur, mBloomTex[0], mBloomFbo[1], qw, qh, 1.0f / (float)qw, 0.0f, 0.0f, nullptr);
++        pass(mBloomProgBlur, mBloomTex[1], mBloomFbo[0], qw, qh, 0.0f, 1.0f / (float)qh, 0.0f, nullptr);
++    }
++    // 3) Add the glow on top of the graded image.
++    glEnable(GL_BLEND);
++    glBlendFunc(GL_ONE, GL_ONE);
++    pass(mBloomProgComp, mBloomTex[0], mPostFbo, width, height, 0.0f, 0.0f, intensity, "uIntensity");
++    glDisable(GL_BLEND);
++    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // what the game draw code expects
++}
++
 +void* GfxRenderingAPIOGL::ApplyPostProcess(int fb_id) {
 +    void* original = GetFramebufferTextureId(fb_id);
 +
 +    auto cvars = Ship::Context::GetRawInstance()->GetConsoleVariables();
-+    if (cvars->GetInteger("gEnhancements.RemakePostFx", 0) == 0) {
++    const bool grading = cvars->GetInteger("gEnhancements.RemakePostFx", 0) != 0;
++    const bool bloom = cvars->GetInteger("gEnhancements.RemakeBloom", 0) != 0;
++    if (!grading && !bloom) {
 +        return original;
 +    }
 +    if (fb_id <= 0 || fb_id >= (int)mFrameBuffers.size()) {
@@ -188,10 +347,13 @@ index dd38a830..27d9c6df 100644
 +        return original;
 +    }
 +
-+    const float contrast = std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxContrast", 110), 50, 150) / 100.0f;
++    // With only bloom on, the grading pass is neutral (a plain copy).
++    const float contrast =
++        grading ? std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxContrast", 110), 50, 150) / 100.0f : 1.0f;
 +    const float saturation =
-+        std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxSaturation", 120), 0, 200) / 100.0f;
-+    const float warmth = std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxWarmth", 15), -50, 50) / 100.0f;
++        grading ? std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxSaturation", 120), 0, 200) / 100.0f : 1.0f;
++    const float warmth =
++        grading ? std::clamp(cvars->GetInteger("gEnhancements.RemakePostFxWarmth", 15), -50, 50) / 100.0f : 0.0f;
 +
 +    // (Re)create the output texture when the game image size changes.
 +    if (mPostWidth != width || mPostHeight != height) {
@@ -237,6 +399,15 @@ index dd38a830..27d9c6df 100644
 +    glBindVertexArray(mPostVao);
 +    glDrawArrays(GL_TRIANGLES, 0, 3);
 +
++    if (bloom) {
++        const float bloomIntensity =
++            std::clamp(cvars->GetInteger("gEnhancements.RemakeBloomIntensity", 35), 0, 100) / 100.0f * 1.5f;
++        const float bloomThreshold =
++            std::clamp(cvars->GetInteger("gEnhancements.RemakeBloomThreshold", 70), 30, 95) / 100.0f;
++        glBindVertexArray(mPostVao);
++        DrawBloom(width, height, bloomThreshold, bloomIntensity);
++    }
++
 +    // Put everything back the way DrawTriangles expects it.
 +    glBindVertexArray(prevVao);
 +    glUseProgram(prevProgram);
@@ -253,10 +424,27 @@ index dd38a830..27d9c6df 100644
  #endif
  
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 14f45887..d7b969be 100644
+index 14f45887..d8ca1c32 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
-@@ -5146,12 +5146,12 @@ void Interpreter::RunGuiOnly() {
+@@ -5098,9 +5098,14 @@ void Interpreter::StartFrame() {
+ 
+     mPrvDimensions = mCurDimensions;
+     mPrevNativeDimensions = mNativeDimensions;
+-    if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1) {
++    // The post-process effects need the game drawn to its own framebuffer, even when the window size matches the
++    // game resolution (MSAA > 1 is not supported by the effects).
++    const auto postCvars = Ship::Context::GetRawInstance()->GetConsoleVariables();
++    const bool postFxActive = mMsaaLevel <= 1 && (postCvars->GetInteger("gEnhancements.RemakePostFx", 0) != 0 ||
++                                                  postCvars->GetInteger("gEnhancements.RemakeBloom", 0) != 0);
++    if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1 || postFxActive) {
+         mRendersToFb = true;
+-        if (!ViewportMatchesRendererResolution()) {
++        if (!ViewportMatchesRendererResolution() || postFxActive) {
+             mRapi->UpdateFramebufferParameters(mGameFb, mCurDimensions.width, mCurDimensions.height, mMsaaLevel, true,
+                                                true, true, true);
+         } else {
+@@ -5146,12 +5151,12 @@ void Interpreter::RunGuiOnly() {
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
@@ -271,7 +459,7 @@ index 14f45887..d7b969be 100644
          }
      } else if (mFbActive) {
          // Failsafe reset to main framebuffer to prevent softlocking the renderer
-@@ -5211,12 +5211,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -5211,12 +5216,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);

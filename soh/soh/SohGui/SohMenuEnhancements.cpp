@@ -2760,6 +2760,27 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(gradingOff)
         .Options(IntSliderOptions().Min(-50).Max(50).DefaultValue(15).Format("%d").ShowButtons(true).Tooltip(
             "Positive: warm highlights and cool shadows. Negative: the opposite. 0 is neutral."));
+
+    auto bloomOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeBloom"), 0); };
+    AddWidget(path, "Bloom", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Remake Bloom", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeBloom"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Bright parts of the picture (the sun, torches, glowing objects) glow softly into their surroundings. "
+            "Experimental on OpenGL ES. It costs some performance on weaker phones. Keep MSAA off."));
+    AddWidget(path, "Bloom Intensity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeBloomIntensity"))
+        .RaceDisable(false)
+        .PreFunc(bloomOff)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(35).Format("%d%%").ShowButtons(true).Tooltip(
+            "How strong the glow is."));
+    AddWidget(path, "Bloom Threshold", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeBloomThreshold"))
+        .RaceDisable(false)
+        .PreFunc(bloomOff)
+        .Options(IntSliderOptions().Min(30).Max(95).DefaultValue(70).Format("%d%%").ShowButtons(true).Tooltip(
+            "How bright a part must be before it glows. Lower values make more of the picture glow."));
 }
 
 } // namespace SohGui
