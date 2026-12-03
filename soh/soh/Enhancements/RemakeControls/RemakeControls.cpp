@@ -18,7 +18,7 @@ s32 Player_InCsMode(PlayState* play);
 }
 
 #define CVAR_REMAKE_CONTROLS_NAME CVAR_ENHANCEMENT("RemakeControls")
-#define CVAR_REMAKE_CONTROLS_DEFAULT 0
+#define CVAR_REMAKE_CONTROLS_DEFAULT 1
 #define CVAR_REMAKE_CONTROLS_VALUE CVarGetInteger(CVAR_REMAKE_CONTROLS_NAME, CVAR_REMAKE_CONTROLS_DEFAULT)
 
 // Carousel sorting: 0 = inventory slot order, 1 = grouped by type

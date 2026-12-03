@@ -17,7 +17,7 @@ void Player_Action_Roll(Player* player, PlayState* play);
 
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
 #define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll
-// Settings (Addon Gameplay > Sprint). Defaults reproduce the previous fixed behaviour.
+// Settings (ReDemake > Sprint). Defaults reproduce the previous fixed behaviour.
 #define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 130)
 #define CVAR_SPRINT_SENSITIVITY CVAR_ENHANCEMENT("SprintSensitivity")       // stick push needed to start, percent
 #define CVAR_SPRINT_STAMINA CVAR_ENHANCEMENT("SprintStamina")               // sprint uses stamina
@@ -385,7 +385,7 @@ static bool ProjectToScreen(PlayState* play, Vec3f pos, ImVec2* out) {
     return true;
 }
 
-// Draws the stamina display chosen in Enhancements > Sprint.
+// Draws the stamina display chosen in ReDemake > Sprint.
 extern "C" void Sprint_DrawStaminaBar(void) {
     static float sFade = 0.0f;
     const bool preview = CVarGetInteger(CVAR_SPRINT_HUD_PREVIEW, 0) != 0;

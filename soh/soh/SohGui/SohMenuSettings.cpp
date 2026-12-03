@@ -878,9 +878,9 @@ void SohMenu::AddMenuSettings() {
             // a, b, cl, cd, cr, cu, z, l, r, du, dd, dl, dr, start, fairy, map
             static const int xbox[TouchHud::BindingCount] = {
                 TouchHud::ActionA,    // a      A: actions, hold after a roll to sprint
-                TouchHud::SwordB,     // b      X: attack
+                TouchHud::ItemDown,   // b      X: jump (like the original ReDemake gamepad layout)
                 TouchHud::ItemLeft,   // cl     LB: hold for quick select items
-                TouchHud::ItemDown,   // cd     Y: jump
+                TouchHud::SwordB,     // cd     Y: attack
                 TouchHud::ItemRight,  // cr     picks the next item while quick select is open
                 TouchHud::FirstPerson,// cu     RT: use the selected item
                 TouchHud::Target,     // z      LT: target
@@ -904,7 +904,7 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
             "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
-            "(D-pad left/right or the left stick picks), RT uses the item, X attacks, Y jumps, B puts away, A "
+            "(D-pad left/right or the left stick picks), RT uses the item, Y attacks, X jumps, B puts away, A "
             "acts and rolls (hold after a roll to sprint). Also turns on Modern Item Switching, Sprint and Free Look."));
     AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.SwipeLook"))
@@ -999,7 +999,7 @@ void SohMenu::AddMenuSettings() {
                 Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
             })
             .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchSprintButtons[style-1]).Tooltip(
-                "Touch button used for Sprint (turn Sprint on and pick how it works under Enhancements > Sprint). It replaces that button's item assignment (Off restores it) and is "
+                "Touch button used for Sprint (turn Sprint on and pick how it works under ReDemake > Sprint). It replaces that button's item assignment (Off restores it) and is "
                 "not used if Manual Jump already uses the same button. Physical controller bindings are unchanged."));
     }
     static const std::map<int32_t,const char*> touchVaultModes = {{0,"Automatic"},{1,"Manual"}};

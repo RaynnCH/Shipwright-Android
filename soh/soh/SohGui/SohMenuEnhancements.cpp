@@ -2163,15 +2163,50 @@ void SohMenu::AddMenuEnhancements() {
         .HideInSearch(true)
         .Options(WindowButtonOptions().Tooltip("Enables the separate Gameplay Stats Window."));
 
-    // Addon Gameplay
-    path.sidebarName = "Addon Gameplay";
-    AddSidebarEntry("Enhancements", path.sidebarName, 2);
+    // Time Splits
+    path.column = SECTION_COLUMN_1;
+    path.sidebarName = "Time Splits";
+    AddSidebarEntry("Enhancements", path.sidebarName, 1);
+    AddWidget(path, "Popout Timesplits Settings", WIDGET_WINDOW_BUTTON)
+        .CVar("gWindows.Timesplits.Settings")
+        .WindowName("Time Splits Settings Window");
+
+    // Timers
+    path.sidebarName = "Timers";
+    AddSidebarEntry("Enhancements", path.sidebarName, 3);
+    AddWidget(path, "Toggle Timers Window", WIDGET_WINDOW_BUTTON)
+        .CVar(CVAR_WINDOW("TimeDisplayEnabled"))
+        .RaceDisable(false)
+        .WindowName("Additional Timers")
+        .Options(WindowButtonOptions().Tooltip("Enables the separate Additional Timers Window."));
+    AddWidget(path, "Font Scale: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
+        .CVar(CVAR_TIME_DISPLAY("FontScale"))
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) { TimeDisplayInitSettings(); })
+        .Options(FloatSliderOptions().Min(1.0f).Max(5.0f).DefaultValue(1.0f).Format("%.2fx"));
+    AddWidget(path, "Hide Background", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_TIME_DISPLAY("ShowWindowBG"))
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) { TimeDisplayInitSettings(); });
+    for (auto& timer : timeDisplayList) {
+        AddWidget(path, timer.timeLabel, WIDGET_CVAR_CHECKBOX)
+            .RaceDisable(false)
+            .CVar(timer.timeEnable)
+            .Callback([](WidgetInfo& info) { TimeDisplayUpdateDisplayOptions(); });
+    }
+}
+
+void SohMenu::AddMenuReDemake() {
+    // ReDemake tab: the remake-style features and the addon gameplay features, one sidebar entry per topic
+    AddMenuEntry("ReDemake", CVAR_SETTING("Menu.ReDemakeSidebarSection"));
+    WidgetPath path = { "ReDemake", "Controls", SECTION_COLUMN_1 };
+    AddSidebarEntry("ReDemake", path.sidebarName, 1);
     path.column = SECTION_COLUMN_1;
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControls"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Remake-style item controls (like ReDemake): the focused item is shown in the top-right corner and used "
             "with ZR (RT / R2). Holding L (C-Left) or R (C-Right) pauses the game and opens the item carousel: L picks "
             "the previous item, R the next one, and D-Pad left / right also pick while it is open. Release to close. "
@@ -2185,25 +2220,25 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Button Names On The HUD", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControlsLabels"))
         .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(remakeLabels).Tooltip(
             "Names shown next to the focused item in the corner: the shoulder button above it and the trigger below "
             "it. Automatic follows the connected gamepad (Xbox names when none is connected)."));
     AddWidget(path, "Jump (C-Down)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControlsJump"))
         .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Pressing the button bound to C-Down makes Link jump, like the remake. Not available while the shield "
             "is raised, in water, or while carrying something."));
     AddWidget(path, "Sort Carousel By Type", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControlsSortByType"))
         .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
 
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
         .HideInSearch(true);
 
@@ -2217,6 +2252,9 @@ void SohMenu::AddMenuEnhancements() {
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
 
+    path.sidebarName = "Third Person Aim";
+    AddSidebarEntry("ReDemake", path.sidebarName, 1);
+    path.column = SECTION_COLUMN_1;
     AddWidget(path, "Third Person Aim", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Third Person Aim", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ThirdPersonAim"))
@@ -2283,6 +2321,9 @@ void SohMenu::AddMenuEnhancements() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ThirdPersonAim"), 1); })
         .Options(FloatSliderOptions().Min(0.2f).Max(1.0f).DefaultValue(0.9f).Step(0.05f).Format("%.2f").Tooltip("Opacity of the reticle."));
 
+    path.sidebarName = "Ocarina";
+    AddSidebarEntry("ReDemake", path.sidebarName, 1);
+    path.column = SECTION_COLUMN_1;
     AddWidget(path, "Microphone Ocarina", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Microphone Ocarina Playback", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("CustomOcarina.Microphone"))
@@ -2338,9 +2379,9 @@ void SohMenu::AddMenuEnhancements() {
             "ocarina song, its notes on a music staff, and a button to listen to the melody."));
 
 
-    // Sprint
     path.sidebarName = "Sprint";
-    AddSidebarEntry("Enhancements", path.sidebarName, 2);
+    AddSidebarEntry("ReDemake", path.sidebarName, 2);
+    // Sprint
     auto sprintOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0); };
     auto staminaOff = [](WidgetInfo& info) {
         info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) ||
@@ -2623,37 +2664,6 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
 
-    // Time Splits
-    path.column = SECTION_COLUMN_1;
-    path.sidebarName = "Time Splits";
-    AddSidebarEntry("Enhancements", path.sidebarName, 1);
-    AddWidget(path, "Popout Timesplits Settings", WIDGET_WINDOW_BUTTON)
-        .CVar("gWindows.Timesplits.Settings")
-        .WindowName("Time Splits Settings Window");
-
-    // Timers
-    path.sidebarName = "Timers";
-    AddSidebarEntry("Enhancements", path.sidebarName, 3);
-    AddWidget(path, "Toggle Timers Window", WIDGET_WINDOW_BUTTON)
-        .CVar(CVAR_WINDOW("TimeDisplayEnabled"))
-        .RaceDisable(false)
-        .WindowName("Additional Timers")
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Additional Timers Window."));
-    AddWidget(path, "Font Scale: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_TIME_DISPLAY("FontScale"))
-        .RaceDisable(false)
-        .Callback([](WidgetInfo& info) { TimeDisplayInitSettings(); })
-        .Options(FloatSliderOptions().Min(1.0f).Max(5.0f).DefaultValue(1.0f).Format("%.2fx"));
-    AddWidget(path, "Hide Background", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_TIME_DISPLAY("ShowWindowBG"))
-        .RaceDisable(false)
-        .Callback([](WidgetInfo& info) { TimeDisplayInitSettings(); });
-    for (auto& timer : timeDisplayList) {
-        AddWidget(path, timer.timeLabel, WIDGET_CVAR_CHECKBOX)
-            .RaceDisable(false)
-            .CVar(timer.timeEnable)
-            .Callback([](WidgetInfo& info) { TimeDisplayUpdateDisplayOptions(); });
-    }
 }
 
 } // namespace SohGui
