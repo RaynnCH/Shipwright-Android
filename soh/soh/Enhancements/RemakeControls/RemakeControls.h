@@ -32,3 +32,4 @@ bool RemakeControls_IsSortByType();
 // Draws directly on a screen layer: there is no window, title or X for the player to close it.
 // Also draws the focused item in the top-right corner (replaces the C buttons on the HUD).
 void RemakeControlsOverlay_Draw();
+void RemakeControlsOverlay_SetMenuOpen(bool open);
