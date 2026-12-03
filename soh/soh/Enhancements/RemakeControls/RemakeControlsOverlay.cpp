@@ -189,16 +189,8 @@ int ButtonFamily() {
     return 0;
 }
 
-// Octagon with cut corners (the item frame of the remake HUD).
-void AddOctagon(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float cut, ImU32 fill, ImU32 border, float thick) {
-    const ImVec2 pts[8] = { { mn.x + cut, mn.y }, { mx.x - cut, mn.y }, { mx.x, mn.y + cut }, { mx.x, mx.y - cut },
-                            { mx.x - cut, mx.y }, { mn.x + cut, mx.y }, { mn.x, mx.y - cut }, { mn.x, mn.y + cut } };
-    dl->AddConvexPolyFilled(pts, 8, fill);
-    dl->AddPolyline(pts, 8, border, ImDrawFlags_Closed, thick);
-}
-
-// Focused item in the top-right corner (remake style): dark octagonal frame with the icon, the quantity at the
-// bottom right, the shoulder button name and position dots above, and the use-button name below.
+// Focused item in the top-right corner, same as the original ReDemake: almost square dark frame with the icon, the
+// quantity at the bottom right, a small shoulder button label above and the use-button label below.
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height)
@@ -240,14 +232,16 @@ void DrawCornerItem() {
     const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
     const int a255 = (int)(255.0f * alpha);
 
-    // Nearly black octagon with a thin light border
-    AddOctagon(dl, mn, mx, size * 0.16f, IM_COL32(8, 8, 8, (int)(225.0f * alpha)),
-               IM_COL32(200, 200, 200, (int)(190.0f * alpha)), fmaxf(1.0f, size * 0.022f));
+    const float round = size * 0.04f; // almost square, as in the original
+
+    // Nearly black square with a thin light border
+    dl->AddRectFilled(mn, mx, IM_COL32(8, 8, 8, (int)(225.0f * alpha)), round);
+    dl->AddRect(mn, mx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), round, 0, fmaxf(1.0f, size * 0.02f));
 
     // Item icon (large, almost the size of the frame)
     ImTextureID tex = hasItem ? GetItemTexture(item) : nullptr;
     if (tex) {
-        const float is = size * 0.86f;
+        const float is = size * 0.92f;
         dl->AddImage(tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f),
                      ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, a255));
     }
@@ -266,46 +260,32 @@ void DrawCornerItem() {
             col = IM_COL32(120, 255, 120, a255);
         }
         const float tw = TextWidth(buf, fs);
-        DrawTextCentered(dl, buf, ImVec2(mx.x - size * 0.12f - tw * 0.5f, mx.y - size * 0.10f - fs * 0.5f), fs, col);
+        DrawTextCentered(dl, buf, ImVec2(mx.x - size * 0.10f - tw * 0.5f, mx.y - size * 0.08f - fs * 0.5f), fs, col);
     }
 
-    // Above the frame: shoulder button name, then three position dots (where the focused item sits in the list)
+    // Small shoulder button label ABOVE the frame (does not touch the border)
     {
-        const float bh = size * 0.19f;
-        const float bw = bh * (strlen(kShoulder[family]) > 1 ? 1.5f : 1.1f);
-        const float cy = mn.y - size * 0.09f - bh * 0.5f;
-        const ImVec2 bmn(mn.x + size * 0.12f, cy - bh * 0.5f);
-        const ImVec2 bmx(bmn.x + bw, cy + bh * 0.5f);
+        const bool wide = strlen(kShoulder[family]) > 1;
+        const float bh = size * 0.18f;
+        const float bw = size * (wide ? 0.30f : 0.24f);
+        const float cy = mn.y - size * 0.08f - bh * 0.5f;
+        const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
+        const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
         dl->AddRectFilled(bmn, bmx, IM_COL32(225, 225, 225, (int)(235.0f * alpha)), bh * 0.3f);
-        DrawTextCentered(dl, kShoulder[family], ImVec2((bmn.x + bmx.x) * 0.5f, cy), bh * 0.72f,
-                         IM_COL32(30, 30, 30, a255));
-        int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
-        const int count = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
-        int pos = 0;
-        for (int i = 0; i < count; i++) {
-            if (slots[i] == gSaveContext.equips.cButtonSlots[0]) {
-                pos = i;
-            }
-        }
-        const int lit = count > 1 ? (pos * 3) / count : 0;
-        const float ds = bh * 0.36f;
-        for (int i = 0; i < 3; i++) {
-            const float dx = bmx.x + bh * 0.45f + i * ds * 1.9f;
-            dl->AddRectFilled(ImVec2(dx, cy - ds * 0.5f), ImVec2(dx + ds, cy + ds * 0.5f),
-                              i == lit ? IM_COL32(235, 235, 235, a255) : IM_COL32(150, 150, 150, (int)(130.0f * alpha)),
-                              ds * 0.2f);
-        }
+        DrawTextCentered(dl, kShoulder[family], ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f), IM_COL32(30, 30, 30, a255));
     }
 
-    // Use-button name in a light box at the bottom right, overlapping the frame edge
+    // Use-button label in a small dark box with a border, BELOW the frame
     {
-        const float bh = size * 0.22f;
-        const float bw = bh * 1.5f;
-        const ImVec2 bmx(mx.x + size * 0.02f, mx.y + bh * 0.62f);
-        const ImVec2 bmn(bmx.x - bw, bmx.y - bh);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(235, 235, 235, (int)(240.0f * alpha)), bh * 0.3f);
-        DrawTextCentered(dl, kTrigger[family], ImVec2((bmn.x + bmx.x) * 0.5f, (bmn.y + bmx.y) * 0.5f), bh * 0.7f,
-                         IM_COL32(30, 30, 30, a255));
+        const bool wide = strlen(kTrigger[family]) > 2;
+        const float bw = size * (wide ? 0.34f : 0.28f);
+        const float bh = size * 0.24f;
+        const float cy = mx.y + size * 0.10f + bh * 0.5f;
+        const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
+        const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
+        dl->AddRectFilled(bmn, bmx, IM_COL32(12, 12, 12, (int)(220.0f * alpha)), bh * 0.2f);
+        dl->AddRect(bmn, bmx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), bh * 0.2f, 0, 1.0f);
+        DrawTextCentered(dl, kTrigger[family], ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), IM_COL32(235, 235, 235, a255));
     }
 }
 
