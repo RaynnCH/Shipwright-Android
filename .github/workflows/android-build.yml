@@ -56,6 +56,7 @@ jobs:
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-powervr.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android-fullscreen.patch
+          git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-remake-postfx.patch
       - name: Install Android toolchain
         run: |
           SDKM=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")

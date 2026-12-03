@@ -2664,6 +2664,39 @@ void SohMenu::AddMenuReDemake() {
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
 
+
+    // Graphics: color grading (OpenGL only)
+    path.sidebarName = "Graphics";
+    AddSidebarEntry("ReDemake", path.sidebarName, 1);
+    path.column = SECTION_COLUMN_1;
+    auto gradingOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakePostFx"), 0); };
+    AddWidget(path, "Color Grading", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Remake Color Grading", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakePostFx"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Adjusts contrast, saturation and tone of the finished image to get closer to the remake look: richer "
+            "colors, warm highlights and cool shadows. Works with the OpenGL renderer (the only one on Android). "
+            "Experimental: if the picture turns black or glitchy, turn it off. Keep MSAA off; with MSAA on the "
+            "effect is skipped when the window matches the game resolution."));
+    AddWidget(path, "Contrast", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakePostFxContrast"))
+        .RaceDisable(false)
+        .PreFunc(gradingOff)
+        .Options(IntSliderOptions().Min(50).Max(150).DefaultValue(110).Format("%d%%").ShowButtons(true).Tooltip(
+            "100% is the original image."));
+    AddWidget(path, "Saturation", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakePostFxSaturation"))
+        .RaceDisable(false)
+        .PreFunc(gradingOff)
+        .Options(IntSliderOptions().Min(0).Max(200).DefaultValue(120).Format("%d%%").ShowButtons(true).Tooltip(
+            "100% is the original image, 0% is black and white."));
+    AddWidget(path, "Warmth", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakePostFxWarmth"))
+        .RaceDisable(false)
+        .PreFunc(gradingOff)
+        .Options(IntSliderOptions().Min(-50).Max(50).DefaultValue(15).Format("%d").ShowButtons(true).Tooltip(
+            "Positive: warm highlights and cool shadows. Negative: the opposite. 0 is neutral."));
 }
 
 } // namespace SohGui
