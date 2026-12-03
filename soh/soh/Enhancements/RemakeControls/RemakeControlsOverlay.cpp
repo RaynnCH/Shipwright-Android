@@ -192,13 +192,14 @@ int ButtonFamily() {
 // Focused item in the top-right corner, same as the original ReDemake: almost square dark frame with the icon, the
 // quantity at the bottom right, a small shoulder button label above and the use-button label below.
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
+bool sMenuOpen = false;
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height)
     const float kSize = 0.112f;        // side of the frame
     const float kMarginRight = 0.080f; // distance from the right edge
     const float kTop = 0.062f;         // distance from the top to the frame
 
-    if (!RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden()) {
+    if (!RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden() || sMenuOpen) {
         return;
     }
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
@@ -222,8 +223,8 @@ void DrawCornerItem() {
     const int family = ButtonFamily();
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    // ImGui BACKGROUND layer: above the game, but behind the SoH menu (like the real HUD)
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    // Foreground layer: the background list is covered by the game image (drawn on it); hidden while the menu is open
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
     const float size = H * kSize;
@@ -336,7 +337,7 @@ void DrawNaviIcon() {
     const float pulse = 1.0f - 0.12f * lit * (0.5f + 0.5f * sinf((float)ImGui::GetTime() * 9.0f));
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* dl = ImGui::GetBackgroundDrawList(); // behind the SoH menu, like the rest of the HUD
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
     // 1 HUD unit = H/240 pixels; x = 160 is the screen center
@@ -383,6 +384,10 @@ extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
     sNaviCalling = lit != 0;
 }
 
+
+void RemakeControlsOverlay_SetMenuOpen(bool open) {
+    sMenuOpen = open;
+}
 
 void RemakeControlsOverlay_Draw() {
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it

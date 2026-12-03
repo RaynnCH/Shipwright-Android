@@ -195,6 +195,7 @@ class RemakeControlsWindow final : public Ship::GuiWindow {
     void UpdateElement() override {
     }
     void DrawElement() override {
+        RemakeControlsOverlay_SetMenuOpen(mSohMenu != nullptr && mSohMenu->IsVisible());
         RemakeControlsOverlay_Draw();
         Sprint_DrawStaminaBar();
     }
