@@ -2781,6 +2781,61 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(bloomOff)
         .Options(IntSliderOptions().Min(30).Max(95).DefaultValue(70).Format("%d%%").ShowButtons(true).Tooltip(
             "How bright a part must be before it glows. Lower values make more of the picture glow."));
+
+    auto lightsOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeLights"), 0); };
+    auto shadowsOff = [](WidgetInfo& info) {
+        info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeLights"), 0) ||
+                        !CVarGetInteger(CVAR_ENHANCEMENT("RemakeShadows"), 0);
+    };
+    auto sunOff = [](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeSunShadows"), 0); };
+    AddWidget(path, "Lights and Shadows", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Remake Point Lights", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeLights"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Torches, candles, fire and Navi light up the area around them. Experimental on OpenGL ES: it "
+            "rebuilds positions from the depth buffer on every frame, so it costs performance. Keep MSAA off."));
+    AddWidget(path, "Light Intensity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeLightsIntensity"))
+        .RaceDisable(false)
+        .PreFunc(lightsOff)
+        .Options(IntSliderOptions().Min(0).Max(300).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How bright the lights are."));
+    AddWidget(path, "Light Range", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeLightsRange"))
+        .RaceDisable(false)
+        .PreFunc(lightsOff)
+        .Options(IntSliderOptions().Min(50).Max(500).DefaultValue(200).Format("%d%%").ShowButtons(true).Tooltip(
+            "How far the light reaches."));
+    AddWidget(path, "Point Light Shadows", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeShadows"))
+        .RaceDisable(false)
+        .PreFunc(lightsOff)
+        .Options(CheckboxOptions().Tooltip(
+            "Walls and objects block the light of point lights. The most expensive option here."));
+    AddWidget(path, "Shadow Quality", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeShadowSteps"))
+        .RaceDisable(false)
+        .PreFunc(shadowsOff)
+        .Options(IntSliderOptions().Min(4).Max(32).DefaultValue(12).Format("%d").ShowButtons(true).Tooltip(
+            "Samples per pixel. Higher is cleaner and slower. 8 to 12 is a good start on a phone."));
+    AddWidget(path, "Shadow Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeShadowStrength"))
+        .RaceDisable(false)
+        .PreFunc(shadowsOff)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How dark the blocked light is."));
+    AddWidget(path, "Sun and Moon Shadows", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeSunShadows"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Objects cast soft shadows away from the sun or the moon. Experimental; separate from the point lights."));
+    AddWidget(path, "Sun Shadow Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeSunStrength"))
+        .RaceDisable(false)
+        .PreFunc(sunOff)
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(70).Format("%d%%").ShowButtons(true).Tooltip(
+            "How dark the sun and moon shadows are."));
 }
 
 } // namespace SohGui

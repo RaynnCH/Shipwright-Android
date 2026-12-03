@@ -3044,12 +3044,97 @@ s32 Ship_CalcShouldDrawAndUpdate(PlayState* play, Actor* actor, Vec3f* projected
 }
 // #endregion
 
+// Remake lights: point lights (torches, Navi) and the sun/moon direction for the post-process light pass
+// (libultraship interpreter.cpp). Each light = 8 floats: x, y, z (camera space), radius, r, g, b (0..1), type
+// (0 = point, 1 = directional: x, y, z is the normalized direction toward the light, radius unused).
+extern float gReDemakeLightData[8][8];
+extern int gReDemakeLightCount;
+
+static void Remake_SubmitLights(PlayState* play) {
+    LightNode* node;
+    MtxF viewF;
+    Vec3f worldPos;
+    Vec3f viewPos;
+    Vec3f viewOrigin;
+    f32 viewW;
+    s32 count = 0;
+    s32 sunOn = CVarGetInteger("gEnhancements.RemakeSunShadows", 0);
+
+    if (!CVarGetInteger("gEnhancements.RemakeLights", 0)) {
+        gReDemakeLightCount = 0;
+        return;
+    }
+
+    Matrix_MtxToMtxF(&play->view.viewing, &viewF);
+
+    // camera origin, to remove the translation from directions (only the rotation matters for a direction)
+    worldPos.x = 0.0f;
+    worldPos.y = 0.0f;
+    worldPos.z = 0.0f;
+    SkinMatrix_Vec3fMtxFMultXYZW(&viewF, &worldPos, &viewOrigin, &viewW);
+
+    node = play->lightCtx.listHead;
+    while ((node != NULL) && (count < 8)) {
+        LightInfo* info = node->info;
+
+        if ((info != NULL) && (info->type == LIGHT_DIRECTIONAL)) {
+            if (sunOn && ((info->params.dir.color[0] | info->params.dir.color[1] | info->params.dir.color[2]) != 0)) {
+                f32 len;
+
+                worldPos.x = info->params.dir.x / 127.0f;
+                worldPos.y = info->params.dir.y / 127.0f;
+                worldPos.z = info->params.dir.z / 127.0f;
+                SkinMatrix_Vec3fMtxFMultXYZW(&viewF, &worldPos, &viewPos, &viewW);
+                viewPos.x -= viewOrigin.x;
+                viewPos.y -= viewOrigin.y;
+                viewPos.z -= viewOrigin.z;
+                len = sqrtf((viewPos.x * viewPos.x) + (viewPos.y * viewPos.y) + (viewPos.z * viewPos.z));
+
+                if (len > 0.0001f) {
+                    gReDemakeLightData[count][0] = viewPos.x / len;
+                    gReDemakeLightData[count][1] = viewPos.y / len;
+                    gReDemakeLightData[count][2] = viewPos.z / len;
+                    gReDemakeLightData[count][3] = 0.0f;
+                    gReDemakeLightData[count][4] = info->params.dir.color[0] / 255.0f;
+                    gReDemakeLightData[count][5] = info->params.dir.color[1] / 255.0f;
+                    gReDemakeLightData[count][6] = info->params.dir.color[2] / 255.0f;
+                    gReDemakeLightData[count][7] = 1.0f;
+                    count++;
+                }
+            }
+        } else if ((info != NULL) && (info->params.point.radius > 0) &&
+                   ((info->params.point.color[0] | info->params.point.color[1] | info->params.point.color[2]) != 0)) {
+            // Only lit point lights (positive radius and a non-black colour)
+            worldPos.x = info->params.point.x;
+            worldPos.y = info->params.point.y;
+            worldPos.z = info->params.point.z;
+            SkinMatrix_Vec3fMtxFMultXYZW(&viewF, &worldPos, &viewPos, &viewW);
+
+            gReDemakeLightData[count][0] = viewPos.x;
+            gReDemakeLightData[count][1] = viewPos.y;
+            gReDemakeLightData[count][2] = viewPos.z;
+            gReDemakeLightData[count][3] = (f32)info->params.point.radius;
+            gReDemakeLightData[count][4] = info->params.point.color[0] / 255.0f;
+            gReDemakeLightData[count][5] = info->params.point.color[1] / 255.0f;
+            gReDemakeLightData[count][6] = info->params.point.color[2] / 255.0f;
+            gReDemakeLightData[count][7] = 0.0f;
+            count++;
+        }
+
+        node = node->next;
+    }
+
+    gReDemakeLightCount = count;
+}
+
 void Actor_DrawAll(PlayState* play, ActorContext* actorCtx) {
     s32 invisibleActorCounter;
     Actor* invisibleActors[INVISIBLE_ACTOR_MAX];
     ActorListEntry* actorListEntry;
     Actor* actor;
     s32 i;
+
+    Remake_SubmitLights(play);
 
     invisibleActorCounter = 0;
 

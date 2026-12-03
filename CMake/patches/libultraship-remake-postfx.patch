@@ -1,8 +1,8 @@
 diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
-index af24c702..8c89468d 100644
+index af24c702..774149e3 100644
 --- a/include/fast/backends/gfx_opengl.h
 +++ b/include/fast/backends/gfx_opengl.h
-@@ -104,10 +104,14 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -104,10 +104,15 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
      FilteringMode GetTextureFilter() override;
      void SetSrgbMode() override;
      ImTextureID GetTextureById(int id) override;
@@ -13,11 +13,12 @@ index af24c702..8c89468d 100644
      std::string BuildFsShader(const CCFeatures& cc_features);
 +    bool InitPostProcess();
 +    bool InitBloom();
++    bool ApplyLights(int fbId);
 +    void DrawBloom(uint32_t width, uint32_t height, float threshold, float intensity);
      void SetPerDrawUniforms();
  
      std::vector<TextureInfo> textures;
-@@ -138,6 +142,30 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -138,6 +143,40 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
      GLuint mPixelDepthRb = 0;
      GLuint mPixelDepthFb = 0;
      size_t mPixelDepthRbSize = 0;
@@ -34,6 +35,16 @@ index af24c702..8c89468d 100644
 +    GLint mPostLocContrast = -1;
 +    GLint mPostLocSaturation = -1;
 +    GLint mPostLocWarmth = -1;
++
++    // Point lights and shadows
++    bool mLightsInitTried = false;
++    bool mLightsReady = false;
++    GLuint mLightsProg = 0;
++    GLuint mSunProg = 0;
++    GLuint mDepthCopyTex = 0;
++    GLuint mDepthCopyFbo = 0;
++    uint32_t mDepthCopyWidth = 0;
++    uint32_t mDepthCopyHeight = 0;
 +
 +    // Bloom
 +    bool mBloomInitTried = false;
@@ -65,7 +76,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..130f6549 100644
+index dd38a830..57aac290 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -76,7 +87,32 @@ index dd38a830..130f6549 100644
  #include <map>
  #include <unordered_map>
  
-@@ -1116,6 +1117,346 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -27,6 +28,16 @@
+ #include "ship/resource/factory/ShaderFactory.h"
+ #include "fast/interpreter.h"
+ #include "ship/config/ConsoleVariable.h"
++#include <functional>
++#include <string>
++#include <cmath>
++
++// Filled by the interpreter and the game (see interpreter.cpp, z_actor.c); defined outside the Fast namespace.
++extern float gReDemakeProj[8][16];
++extern int gReDemakeProjCount;
++extern "C" float gReDemakeLightData[8][8];
++extern "C" int gReDemakeLightCount;
++extern std::function<bool(int)> gReDemakeLightsHook;
+ 
+ namespace Fast {
+ int GfxRenderingAPIOGL::GetMaxTextureSize() {
+@@ -719,6 +730,7 @@ void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size
+ }
+ 
+ void GfxRenderingAPIOGL::Init() {
++    gReDemakeLightsHook = [this](int fbId) { return ApplyLights(fbId); };
+ #if !defined(__linux__) && !defined(__OpenBSD__)
+     glewInit();
+ #endif
+@@ -1116,6 +1128,666 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -321,6 +357,326 @@ index dd38a830..130f6549 100644
 +    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); // what the game draw code expects
 +}
 +
++// ---- Point lights and shadows (screen space): rebuilt from a copy of the depth buffer, applied before the HUD ----
++// Port of the ReDemake DirectX 11 light pass. Camera-space positions are rebuilt from the depth value and the
++// projection matrix, lights are added on top of the image, and shadows come from a short ray walk through the depth.
++static const char* kLightsCommonSource = POST_GLSL_HEADER R"GLSL(
++uniform sampler2D uDepth;
++uniform vec4 uLA;      // x = M22, y = M32, z = M23 of the projection
++uniform vec4 uLB;      // x = 1 / horizontal scale, y = 1 / vertical scale, z = 1 / width, w = 1 / height
++uniform vec4 uLC;      // x = intensity, y = number of lights
++uniform vec4 uLPos[8]; // xyz = light position in camera space, w = radius
++uniform vec4 uLCol[8]; // rgb = light colour
++uniform vec4 uLD;      // x = shadow steps, y = shadow bias, z = shadow thickness, w = shadow strength (0 = off)
++uniform vec4 uLE;      // xyz = direction toward the sun or moon (camera space), w = 1 when there is one
++uniform vec4 uLF;      // x = sun shadow reach, y = sun shadow strength (0 = off), z = extra samples (0 to 3)
++uniform vec4 uLG;      // rgb = colour of the sun or moon, w = distance where the shadow has faded out
++uniform float uFlipY;  // 1 when the image rows run bottom to top in NDC, -1 when the game image is flipped
++out vec4 oColor;
++
++float DepthToDist(float d) {
++    float ndcZ = d * 2.0 - 1.0;
++    float den = ndcZ * uLA.z - uLA.x;
++    if (abs(den) < 0.0000001) {
++        den = 0.0000001;
++    }
++    return abs(uLA.y / den);
++}
++
++// Light walk: 1 when the light reaches the pixel, 0 when the depth buffer blocks the way. p and way are in camera space.
++float ShadowWalk(vec3 p, vec3 way, vec2 pix) {
++    int steps = int(uLD.x);
++    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));
++    float result = 1.0;
++    for (int k = 0; k < 32; k++) {
++        if (k >= steps) {
++            break;
++        }
++        float f = (float(k) + 0.2 + 0.6 * jitter) / float(steps);
++        vec3 s = p + way * f;
++        float sDist = -s.z;
++        if (sDist < 10.0) {
++            continue;
++        }
++        float sw = abs(uLA.z) * sDist;
++        float sx = s.x / (sw * uLB.x);
++        float sy = s.y / (sw * uLB.y);
++        vec2 suv = vec2((sx + 1.0) * 0.5, (uFlipY * sy + 1.0) * 0.5);
++        if (suv.x < 0.0 || suv.x >= 1.0 || suv.y < 0.0 || suv.y >= 1.0) {
++            continue;
++        }
++        ivec2 ip = ivec2(suv.x / uLB.z, suv.y / uLB.w);
++        float sd = texelFetch(uDepth, ip, 0).r;
++        if (sd >= 0.99999) {
++            continue;
++        }
++        float gap = sDist - DepthToDist(sd);
++        if (gap > uLD.y && gap < uLD.z) {
++            result = 0.0;
++            break;
++        }
++    }
++    return result;
++}
++
++// Camera-space position of the pixel at gl_FragCoord with depth d.
++vec3 PixelPos(float d) {
++    float dist = DepthToDist(d);
++    float w = abs(uLA.z) * dist;
++    float ndcX = gl_FragCoord.x * uLB.z * 2.0 - 1.0;
++    float ndcY = uFlipY * (gl_FragCoord.y * uLB.w * 2.0 - 1.0);
++    return vec3(ndcX * w * uLB.x, ndcY * w * uLB.y, -dist);
++}
++)GLSL";
++
++static const char* kLightsMainSource = R"GLSL(
++void main() {
++    float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
++    if (d >= 0.99999) {
++        oColor = vec4(0.0);
++        return;
++    }
++    vec3 p = PixelPos(d);
++    vec3 sum = vec3(0.0);
++    for (int i = 0; i < 8; i++) {
++        if (i < int(uLC.y)) {
++            vec3 dv = p - uLPos[i].xyz;
++            float r = uLPos[i].w;
++            float t = clamp(1.0 - dot(dv, dv) / (r * r), 0.0, 1.0);
++            float shade = 1.0;
++            if (uLD.w > 0.0 && t > 0.0) {
++                shade = mix(1.0, ShadowWalk(p, uLPos[i].xyz - p, gl_FragCoord.xy), uLD.w);
++            }
++            sum += uLCol[i].rgb * (t * t * shade);
++        }
++    }
++    oColor = vec4(sum * uLC.x, 0.0);
++}
++)GLSL";
++
++// Sun and moon shadow. Output = how much of each colour channel to take away (blend: image * (1 - output)).
++static const char* kSunMainSource = R"GLSL(
++void main() {
++    float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
++    if (d >= 0.99999) {
++        oColor = vec4(0.0);
++        return;
++    }
++    float dist = DepthToDist(d);
++    float fade = clamp((uLG.w - dist) / (uLG.w * 0.4), 0.0, 1.0);
++    if (fade <= 0.0) {
++        oColor = vec4(0.0);
++        return;
++    }
++    vec3 p = PixelPos(d);
++    float reach = ShadowWalk(p, uLE.xyz * uLF.x, gl_FragCoord.xy);
++    int extra = min(int(uLF.z), 3);
++    for (int e = 0; e < 3; e++) {
++        if (e >= extra) {
++            break;
++        }
++        reach += ShadowWalk(p, uLE.xyz * uLF.x, gl_FragCoord.xy + vec2(13.37, 7.77) * float(e + 1));
++    }
++    reach = reach / (1.0 + float(extra));
++    float blocked = (1.0 - reach) * uLF.y * fade;
++    float peak = max(uLG.r, max(uLG.g, uLG.b));
++    vec3 lightTone = uLG.rgb / max(peak, 0.001);
++    vec3 tint = vec3(0.50, 0.55, 0.75) * (0.6 + 0.4 * lightTone);
++    float amount = sqrt(clamp(peak, 0.0, 1.0));
++    oColor = vec4((1.0 - tint) * (blocked * amount), 0.0);
++}
++)GLSL";
++
++static GLuint LinkLightsProgram(const char* mainSource) {
++    std::string fragment = std::string(kLightsCommonSource) + mainSource;
++    return LinkPostProgram(fragment.c_str());
++}
++
++
++// Called by the interpreter when the 3D world is finished and the HUD is about to start. The game framebuffer is bound.
++bool GfxRenderingAPIOGL::ApplyLights(int fb_id) {
++    auto cvars = Ship::Context::GetRawInstance()->GetConsoleVariables();
++    const bool lightsOn = cvars->GetInteger("gEnhancements.RemakeLights", 0) != 0;
++    const bool sunWanted = cvars->GetInteger("gEnhancements.RemakeSunShadows", 0) != 0;
++    if ((!lightsOn && !sunWanted) || gReDemakeProjCount <= 0 || fb_id <= 0 || fb_id >= (int)mFrameBuffers.size()) {
++        return false;
++    }
++    const FramebufferOGL& fb = mFrameBuffers[fb_id];
++    if (fb.width == 0 || fb.height == 0 || fb.msaa_level > 1 || !fb.has_depth_buffer) {
++        return false;
++    }
++    const uint32_t width = fb.width;
++    const uint32_t height = fb.height;
++
++    const float* lpm = gReDemakeProj[0];
++    const float aspect = (float)width / (float)height;
++    // The interpreter widens the picture by (4/3) / aspect in x, so the real horizontal scale is:
++    const float scaleX = lpm[0] * (4.0f / 3.0f) / aspect;
++    const float scaleY = lpm[5];
++    if (fabsf(scaleX) <= 0.000001f || fabsf(scaleY) <= 0.000001f) {
++        return false;
++    }
++
++    if (!mLightsInitTried) {
++        mLightsInitTried = true;
++        mLightsProg = LinkLightsProgram(kLightsMainSource);
++        mSunProg = LinkLightsProgram(kSunMainSource);
++        mLightsReady = mLightsProg != 0 && mSunProg != 0;
++        if (mLightsReady) {
++            glGenTextures(1, &mDepthCopyTex);
++            glGenFramebuffers(1, &mDepthCopyFbo);
++            if (mPostVao == 0) {
++                glGenVertexArrays(1, &mPostVao);
++            }
++        }
++    }
++    if (!mLightsReady) {
++        return false;
++    }
++
++    auto clampInt = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
++    float cb[96] = {};
++    const float intensity = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsIntensity", 100), 0, 300) / 100.0f;
++    const float range = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsRange", 200), 50, 500) / 100.0f;
++    int lightCount = gReDemakeLightCount > 8 ? 8 : gReDemakeLightCount;
++    cb[0] = lpm[10];
++    cb[1] = lpm[14];
++    cb[2] = lpm[11];
++    cb[4] = 1.0f / scaleX;
++    cb[5] = 1.0f / scaleY;
++    cb[6] = 1.0f / (float)width;
++    cb[7] = 1.0f / (float)height;
++    cb[8] = intensity;
++    // Point lights (type 0) and directional lights (type 1) arrive in one list; the brightest directional one is the sun
++    // or the moon.
++    int pointCount = 0;
++    int sunIndex = -1;
++    float sunBrightness = 0.0f;
++    for (int i = 0; i < lightCount; i++) {
++        const float* ld = gReDemakeLightData[i];
++        if (ld[7] > 0.5f) {
++            const float brightness = ld[4] + ld[5] + ld[6];
++            if (brightness > sunBrightness) {
++                sunBrightness = brightness;
++                sunIndex = i;
++            }
++            continue;
++        }
++        float* posOut = &cb[12 + pointCount * 4];
++        float* colOut = &cb[12 + 32 + pointCount * 4];
++        posOut[0] = ld[0];
++        posOut[1] = ld[1];
++        posOut[2] = ld[2];
++        posOut[3] = ld[3] * range;
++        colOut[0] = ld[4];
++        colOut[1] = ld[5];
++        colOut[2] = ld[6];
++        pointCount++;
++    }
++    cb[9] = (float)pointCount;
++    cb[76] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowSteps", 12), 4, 32);
++    cb[77] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowBias", 6), 0, 50);
++    cb[78] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowThickness", 60), 10, 300);
++    const bool shadowsOn = cvars->GetInteger("gEnhancements.RemakeShadows", 0) != 0;
++    cb[79] = shadowsOn ? (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowStrength", 100), 0, 100) / 100.0f
++                       : 0.0f;
++    const bool sunOn = sunWanted && sunIndex >= 0;
++    if (sunOn) {
++        const float* sd = gReDemakeLightData[sunIndex];
++        cb[80] = sd[0];
++        cb[81] = sd[1];
++        cb[82] = sd[2];
++        cb[83] = 1.0f;
++        cb[84] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunReach", 400), 100, 2000);
++        cb[85] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunStrength", 70), 0, 100) / 100.0f;
++        cb[86] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunSoft", 1), 0, 3);
++        cb[88] = sd[4];
++        cb[89] = sd[5];
++        cb[90] = sd[6];
++        cb[91] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunFade", 2500), 500, 8000);
++    }
++    const bool doLights = lightsOn && pointCount > 0 && intensity > 0.0f;
++    if (!doLights && !sunOn) {
++        return false;
++    }
++
++    // Save the state we change.
++    GLint prevViewport[4];
++    glGetIntegerv(GL_VIEWPORT, prevViewport);
++    GLint prevProgram = 0;
++    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
++    GLint prevVao = 0;
++    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
++
++    if (mLastScissorEnabled != 0) {
++        mLastScissorEnabled = 0;
++        glDisable(GL_SCISSOR_TEST);
++    }
++
++    // Copy the depth so it can be read while the colour is drawn into the same framebuffer.
++    if (mDepthCopyWidth != width || mDepthCopyHeight != height) {
++        SelectTexture(0, mDepthCopyTex);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
++                     NULL);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        glBindFramebuffer(GL_FRAMEBUFFER, mDepthCopyFbo);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, mDepthCopyTex, 0);
++        mDepthCopyWidth = width;
++        mDepthCopyHeight = height;
++    }
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mDepthCopyFbo);
++    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
++    glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
++
++    glViewport(0, 0, width, height);
++    glDisable(GL_DEPTH_TEST);
++    glEnable(GL_BLEND);
++    glBindVertexArray(mPostVao);
++    SelectTexture(0, mDepthCopyTex);
++
++    auto draw = [&](GLuint program) {
++        glUseProgram(program);
++        glUniform1i(glGetUniformLocation(program, "uDepth"), 0);
++        glUniform4fv(glGetUniformLocation(program, "uLA"), 1, &cb[0]);
++        glUniform4fv(glGetUniformLocation(program, "uLB"), 1, &cb[4]);
++        glUniform4fv(glGetUniformLocation(program, "uLC"), 1, &cb[8]);
++        glUniform4fv(glGetUniformLocation(program, "uLPos"), 8, &cb[12]);
++        glUniform4fv(glGetUniformLocation(program, "uLCol"), 8, &cb[44]);
++        glUniform4fv(glGetUniformLocation(program, "uLD"), 1, &cb[76]);
++        glUniform4fv(glGetUniformLocation(program, "uLE"), 1, &cb[80]);
++        glUniform4fv(glGetUniformLocation(program, "uLF"), 1, &cb[84]);
++        glUniform4fv(glGetUniformLocation(program, "uLG"), 1, &cb[88]);
++        glUniform1f(glGetUniformLocation(program, "uFlipY"), fb.invertY ? -1.0f : 1.0f);
++        glDrawArrays(GL_TRIANGLES, 0, 3);
++    };
++
++    if (sunOn) {
++        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR); // image = image * (1 - shadow)
++        draw(mSunProg);
++    }
++    if (doLights) {
++        glBlendFunc(GL_ONE, GL_ONE); // image = image + light
++        draw(mLightsProg);
++    }
++
++    // Put everything back the way DrawTriangles expects it.
++    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++    mLastBlendEnabled = -1;
++    mLastDepthMask = -1; // forces the depth state to be set again on the next draw
++    glBindVertexArray(prevVao);
++    glUseProgram(prevProgram);
++    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);
++    if (mLastScissorEnabled != 1) {
++        mLastScissorEnabled = 1;
++        glEnable(GL_SCISSOR_TEST);
++    }
++    return true;
++}
++
 +void* GfxRenderingAPIOGL::ApplyPostProcess(int fb_id) {
 +    void* original = GetFramebufferTextureId(fb_id);
 +
@@ -424,10 +780,72 @@ index dd38a830..130f6549 100644
  #endif
  
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 14f45887..d8ca1c32 100644
+index 14f45887..7b8eb8b8 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
-@@ -5098,9 +5098,14 @@ void Interpreter::StartFrame() {
+@@ -89,6 +89,44 @@ std::stack<std::string> currentDir;
+ 
+ #define TEXTURE_CACHE_MAX_SIZE 1024
+ 
++#include <functional>
++
++// ReDemake lights: the perspective (3D world) projection matrices loaded during a frame, so the post-process can rebuild
++// camera-space positions from the depth buffer.
++float gReDemakeProj[8][16];
++int gReDemakeProjCount = 0;
++
++// Point lights (torches, Navi) and the sun/moon direction, filled by the game once per frame in camera space.
++// Each light is 8 floats: x, y, z (camera space), radius, r, g, b (0..1), type (0 = point, 1 = directional).
++extern "C" {
++float gReDemakeLightData[8][8];
++int gReDemakeLightCount = 0;
++}
++
++// Set by the rendering backend. Called once per frame when the 3D world is finished and the HUD (an orthographic
++// projection) is about to start, so the lights are applied before the HUD and do not brighten it.
++std::function<bool(int)> gReDemakeLightsHook;
++static bool sReDemakeLightsTried = false;
++
++// True only for a real orthographic matrix (the HUD): w does not depend on z (m[11] = 0) and w is constant (m[15] != 0).
++static bool ReDemakeIsHudOrtho(const float* m) {
++    return fabsf(m[11]) < 0.000001f && fabsf(m[15]) > 0.001f;
++}
++
++static void ReDemakeCaptureProjection(const float* m) {
++    if (fabsf(m[11]) < 0.000001f || fabsf(m[15]) > 0.001f) {
++        return; // orthographic, not the 3D world
++    }
++    for (int i = 0; i < gReDemakeProjCount; i++) {
++        if (memcmp(gReDemakeProj[i], m, sizeof(float) * 16) == 0) {
++            return;
++        }
++    }
++    if (gReDemakeProjCount < 8) {
++        memcpy(gReDemakeProj[gReDemakeProjCount++], m, sizeof(float) * 16);
++    }
++}
++
+ namespace Fast {
+ 
+ static UcodeHandlers ucode_handler_index = ucode_f3dex2;
+@@ -1554,6 +1592,16 @@ void Interpreter::GfxSpMatrix(uint8_t parameters, const int32_t* addr) {
+         }
+         mRsp->lights_changed = 1;
+     }
++    if (parameters & mtx_projection) {
++        ReDemakeCaptureProjection(&mRsp->P_matrix[0][0]);
++        // First real orthographic projection after the 3D world = the HUD starts: apply the point lights now.
++        if (!sReDemakeLightsTried && gReDemakeProjCount > 0 && gReDemakeLightsHook && mRendersToFb && !mFbActive &&
++            ReDemakeIsHudOrtho(&mRsp->P_matrix[0][0])) {
++            sReDemakeLightsTried = true;
++            Flush();
++            gReDemakeLightsHook((int)mGameFb);
++        }
++    }
+     MatrixMul(mRsp->MP_matrix, mRsp->modelview_matrix_stack[mRsp->modelview_matrix_stack_size - 1], mRsp->P_matrix);
+ }
+ 
+@@ -5098,9 +5146,16 @@ void Interpreter::StartFrame() {
  
      mPrvDimensions = mCurDimensions;
      mPrevNativeDimensions = mNativeDimensions;
@@ -436,7 +854,9 @@ index 14f45887..d8ca1c32 100644
 +    // game resolution (MSAA > 1 is not supported by the effects).
 +    const auto postCvars = Ship::Context::GetRawInstance()->GetConsoleVariables();
 +    const bool postFxActive = mMsaaLevel <= 1 && (postCvars->GetInteger("gEnhancements.RemakePostFx", 0) != 0 ||
-+                                                  postCvars->GetInteger("gEnhancements.RemakeBloom", 0) != 0);
++                                                  postCvars->GetInteger("gEnhancements.RemakeBloom", 0) != 0 ||
++                                                  postCvars->GetInteger("gEnhancements.RemakeLights", 0) != 0 ||
++                                                  postCvars->GetInteger("gEnhancements.RemakeSunShadows", 0) != 0);
 +    if (!ViewportMatchesRendererResolution() || mMsaaLevel > 1 || postFxActive) {
          mRendersToFb = true;
 -        if (!ViewportMatchesRendererResolution()) {
@@ -444,7 +864,16 @@ index 14f45887..d8ca1c32 100644
              mRapi->UpdateFramebufferParameters(mGameFb, mCurDimensions.width, mCurDimensions.height, mMsaaLevel, true,
                                                 true, true, true);
          } else {
-@@ -5146,12 +5151,12 @@ void Interpreter::RunGuiOnly() {
+@@ -5124,6 +5179,8 @@ GfxExecStack g_exec_stack = {};
+ 
+ void Interpreter::RunGuiOnly() {
+     SpReset();
++    sReDemakeLightsTried = false;
++    gReDemakeProjCount = 0;
+ 
+     mGetPixelDepthPending.clear();
+     mGetPixelDepthCached.clear();
+@@ -5146,12 +5203,12 @@ void Interpreter::RunGuiOnly() {
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
@@ -459,7 +888,16 @@ index 14f45887..d8ca1c32 100644
          }
      } else if (mFbActive) {
          // Failsafe reset to main framebuffer to prevent softlocking the renderer
-@@ -5211,12 +5216,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+@@ -5164,6 +5221,8 @@ void Interpreter::RunGuiOnly() {
+ 
+ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_replacements) {
+     SpReset();
++    sReDemakeLightsTried = false;
++    gReDemakeProjCount = 0;
+ 
+     mGetPixelDepthPending.clear();
+     mGetPixelDepthCached.clear();
+@@ -5211,12 +5270,12 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
          if (mMsaaLevel > 1) {
              if (!ViewportMatchesRendererResolution()) {
                  mRapi->ResolveMSAAColorBuffer(mGameFbMsaaResolved, mGameFb);
