@@ -197,6 +197,62 @@ static WidgetFunc HideQuestPreFunc(Quest quest) {
     };
 }
 
+// Guide for Modern Item Switching: what it is, how to use it and which buttons do what (gamepad and touch).
+static void DrawItemSwitchGuide() {
+    ImGui::TextWrapped(
+        "The item you have focused is shown in the top-right corner of the screen. The label above the frame is the "
+        "button that opens the item list, the label below it is the button that uses the item, and the number in "
+        "the corner is its ammo.");
+    ImGui::Spacing();
+    ImGui::TextWrapped("How to use it");
+    ImGui::BulletText("Use the focused item: press the use button (RT / R2).");
+    ImGui::BulletText("Change the focused item: press LB or RB and keep holding it. The game pauses and the item list opens. The first press only opens the list.");
+    ImGui::BulletText("While it is open and a shoulder button is still held: tap LB for the previous item, RB for the next one. D-Pad left / right do the same.");
+    ImGui::BulletText("Release the shoulder buttons to close the list. The item you stopped on is now focused.");
+    ImGui::BulletText("Sort the list by item type: press Y (the N64 B button in the preset) while the list is open.");
+    ImGui::BulletText("Jump: press X (Square). It is the old C-Down button. Not available with the shield raised, in water or while carrying something.");
+    ImGui::Spacing();
+    ImGui::TextWrapped("Button layout (Gamepad Layout Preset above applies it for you)");
+    if (ImGui::BeginTable("##ItemSwitchGuide", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Action");
+        ImGui::TableSetupColumn("Xbox");
+        ImGui::TableSetupColumn("PlayStation");
+        ImGui::TableSetupColumn("N64 button");
+        ImGui::TableHeadersRow();
+        static const char* rows[][4] = {
+            { "Use the focused item", "RT", "R2", "C-Up" },
+            { "Open list / previous item", "LB", "L1", "C-Left" },
+            { "Open list / next item", "RB", "R1", "C-Right" },
+            { "Pick while the list is open", "D-Pad left / right", "D-Pad left / right", "D-Pad" },
+            { "Attack with the sword", "Y", "Triangle", "B" },
+            { "Jump", "X", "Square", "C-Down" },
+            { "Action, talk, roll", "A", "Cross", "A" },
+            { "Put the weapon away", "B", "Circle", "L" },
+            { "Shield", "View", "Share / Touchpad", "R" },
+            { "Target (lock on)", "LT", "L2", "Z" },
+            { "Pause menu", "Menu", "Options", "Start" },
+        };
+        for (const auto& row : rows) {
+            ImGui::TableNextRow();
+            for (int i = 0; i < 4; i++) {
+                ImGui::TableSetColumn(i);
+                ImGui::TextUnformatted(row[i]);
+            }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::Spacing();
+    ImGui::TextWrapped("Touch screen");
+    ImGui::BulletText("Settings > Touch Controls > Modern-Xbox Preset puts the same layout on the touch buttons.");
+    ImGui::BulletText("Hold the LB or RB button to open the list, tap LB / RB to pick, tap RT to use the item.");
+    ImGui::BulletText("Buttons can be changed one by one under Touch Button Assignments.");
+    ImGui::Spacing();
+    ImGui::TextWrapped(
+        "Tip: the button names on the screen follow your controller (Xbox, PlayStation or Nintendo). You can pick "
+        "them by hand with Button Names On The HUD. A different controller layout than the preset still works, "
+        "because the game only cares about which N64 button each of your buttons is bound to.");
+}
+
 void SohMenu::AddMenuEnhancements() {
     // Add Enhancements Menu
     AddMenuEntry("Enhancements", CVAR_SETTING("Menu.EnhancementsSidebarSection"));
@@ -2240,6 +2296,13 @@ void SohMenu::AddMenuReDemake() {
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .CustomFunction([](WidgetInfo& info) { RemakeGamepadPreset_Draw(); })
+        .HideInSearch(true);
+
+    AddWidget(path, "Guide: How To Use Modern Item Switching", WIDGET_SEPARATOR_TEXT)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); });
+    AddWidget(path, "Item Switching Guide", WIDGET_CUSTOM)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
+        .CustomFunction([](WidgetInfo& info) { DrawItemSwitchGuide(); })
         .HideInSearch(true);
 
     AddWidget(path, "Pause Menu", WIDGET_SEPARATOR_TEXT);
