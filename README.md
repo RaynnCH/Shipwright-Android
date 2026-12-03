@@ -1,96 +1,91 @@
-![Ship of Harkinian](docs/shiptitle.darkmode.png#gh-dark-mode-only)
-![Ship of Harkinian](docs/shiptitle.lightmode.png#gh-light-mode-only)
+**English** | [Bahasa Indonesia](README.id.md)
 
-* [Website](https://www.shipofharkinian.com)
-* [Discord](https://discord.com/invite/harbourmasters)
+# Ship of Harkinian: Android + ReDemake features
 
-If you're having any trouble after reading through this `README`, feel free to ask for help in the Support text channels. Please keep in mind that we do not condone piracy.
+An Android port of [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright) (the PC port of *Ocarina of Time*) with remake-style controls, a Sprint system and a touch-friendly interface.
 
-# Quick Start
+* Package: `com.raynnch.soh` (arm64-v8a)
+* Data folder: `/storage/emulated/0/SOHR`
+* Based on [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) `9.3.1-android.4`
+* Remake-style features follow [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake)
+* English UI by default
 
-The Ship does not include any copyrighted assets.  You are required to provide a supported copy of the game.
+> **Status: experimental.** Every change is built by GitHub Actions, but none of it has been tested on a real device by the author yet. Expect bugs and please report them.
+>
+> The pictures below are **illustrations** drawn for this README, not in-game screenshots.
 
-### 1. Verify your ROM dump
-You can verify you have dumped a supported copy of the game by using the compatibility checker at https://ship.equipment/. If you'd prefer to manually validate your ROM dump, you can cross-reference its `sha1` hash with the hashes [here](docs/supportedHashes.json).
+## Features
 
-### 2. Download The Ship of Harkinian from [Releases](https://github.com/HarbourMasters/Shipwright/releases)
+All of them live in the new **ReDemake** tab of the menu (next to Enhancements).
 
-### 3. Launch the Game!
-#### Windows
-* Extract the zip
-* Launch `soh.exe`
+### Modern Item Switching (ReDemake > Controls)
+Remake-style item controls, on by default.
 
-#### Linux
-* Execute `soh.appimage`.  You may have to `chmod +x` the appimage via terminal.
-* When prompted, select your supported copy of the game.
-* Saves, settings and `oot.o2r` are stored in `~/.local/share/soh/`. If the folder you launch from already has `shipofharkinian.json`, `oot.o2r` or `oot-mq.o2r`, that folder is used instead. Set `SHIP_HOME` to choose another folder.
+![Corner item](docs/images/hud-corner-item.png)
 
-#### macOS
-* Run `soh.app`. When prompted, select your supported copy of the game.
-* You should see a notification saying `Processing OTR`, then, once the process is complete, you should get a notification saying `OTR Successfully Generated`, then the game should start.
+* The focused item is shown in the top-right corner with the button that opens the list (above) and the button that uses it (below).
+* Hold LB or RB to pause the game and open the item list, tap LB / RB (or D-Pad left / right) to pick, release to close.
+* Press RT to use the item, X to jump, Y to attack.
+* Button names follow your controller: RB/RT (Xbox), R1/R2 (PlayStation), R/ZR (Nintendo).
+* A full in-game guide with the button table is in **ReDemake > Controls**.
 
-### 4. Play!
+![Gamepad layout](docs/images/controls-xbox.png)
 
-Congratulations, you are now sailing with the Ship of Harkinian! Have fun!
+### Sprint (ReDemake > Sprint)
+A configurable sprint with its own menu.
 
-# Configuration
+* Three modes: toggle, hold, or hold A after a roll.
+* Top speed, speed-up and slow-down time, start sensitivity, slopes that change speed.
+* Optional stamina with three displays: original bar under the magic meter, a Breath of the Wild style ring beside Link's head, or a Skyward Sword style wheel at his feet.
+* Animation: forward lean (harder while speeding up and uphill), heavier breathing after a long sprint, and a tired animation with slowdown when stamina runs out.
+* Effects: kicked-up dust that follows the ground, wider field of view, footstep intensity.
+* Can be blocked while targeting, with the shield up or while carrying something. Works with Bunny Hood and Speed Modifier.
 
-### Default keyboard configuration
-| N64 | A | B | Z | Start | Analog stick | C buttons | D-Pad |
-| - | - | - | - | - | - | - | - |
-| Keyboard | X | C | Z | Space | WASD | Arrow keys | TFGH |
+![Stamina styles](docs/images/stamina-styles.png)
 
-### Other shortcuts
-| Keys | Action |
-| - | - |
-| ESC | Toggle menu |
-| F2 | Toggle capture mouse input |
-| F5 | Save state |
-| F6 | Change state |
-| F7 | Load state |
-| F9 | Toggle Text-to-Speech |
-| F11 | Fullscreen |
-| Tab | Toggle Alternate assets |
-| Ctrl+R | Reset |
+### More in the ReDemake tab
+* **Tabbed pause menu** in the style of the remake (off by default; the Link preview can start black on OpenGL).
+* **Third Person Aim** for the slingshot and bow, with reticle, aim assist and camera options.
+* **Microphone Ocarina**: play notes by humming or singing, plus an **Ocarina Song Menu** (D-Pad Down while the ocarina is out).
+* **Graphics > Color Grading** (experimental, OpenGL ES): contrast, saturation and warmth. Available in the `build/color-grading` branch builds.
 
-# Project Overview
-Ship of Harkinian (SOH) is built atop a custom library dubbed libultraship (LUS). Back in the N64 days, there was an SDK distributed to developers named libultra; LUS is designed to mimic the functionality of libultra on modern hardware. In addition, we are dependent on the source code provided by the OOT decompilation project.
+![Menu](docs/images/menu-redemake-tab.png)
 
-In order for the game to function, you will require a **legally acquired** ROM for Ocarina of Time. Click [here](https://ship.equipment/) to check the compatibility of your specific rom. Any copyrighted assets are extracted from the ROM and reformatted as a .o2r archive file which the code uses.
+### Touch controls (Settings > Touch Controls)
+* Sections: Look, Buttons, Sticks, Presets, Camera Gestures, Other.
+* Integrated touch styles with live item icons, a layout editor, floating sticks and swipe to look.
+* **Modern-Xbox Preset** puts the same layout as the gamepad on the touch buttons.
+* Manual Jump, extra D-Pad item slots, and a **Reset Touch Controls To Defaults** button.
 
-### Graphics Backends
-Currently, there are three rendering APIs supported: DirectX11 (Windows), OpenGL (all platforms), and Metal (MacOS). You can change which API to use in the `Settings` menu of the menubar, which requires a restart.  If you're having an issue with crashing, you can change the API in the `shipofharkinian.json` file by finding the line `gfxbackend:""` and changing the value to `sdl` for OpenGL. DirectX 11 is the default on Windows.
+## Install
 
-# Custom Assets
+1. Download the APK from the latest successful run of the **Android Build** workflow (Actions tab, artifact `soh-android-armv64-apk`) and install it.
+2. You must provide your own legally obtained copy of *Ocarina of Time*. The game does not include any copyrighted assets. Follow the prompts in the app, and keep your files in `/storage/emulated/0/SOHR`.
+3. Open the menu and look at the **ReDemake** tab. Press **Gamepad Layout Preset** (Controls) if you use a gamepad, or **Modern-Xbox Preset** (Settings > Touch Controls) for the touch screen.
 
-Custom assets are packed in `.otr` archive files. To use custom assets, place them in the `mods` folder.
+## Known issues
+* Not tested on a device yet.
+* With the tabbed pause menu on OpenGL, Link's preview in the Equipment tab can be black when the game starts.
+* Only the OpenGL ES renderer is available. There is no Vulkan backend.
+* Color grading is experimental and may show a black or glitched picture on some GPUs. Turn it off if that happens.
+* In the ReDemake gamepad layout the Back / View button is the shield, so Open Map has no button until you bind one.
 
-If you're interested in creating and/or packing your own custom asset `.otr` files, check out the following tools:
-* [**retro - OTR generator**](https://github.com/HarbourMasters64/retro)
-* [**fast64 - Blender plugin**](https://github.com/HarbourMasters/fast64)
+## Branches
+* `main`: base Android port.
+* `build/gameplay-overhaul`: the ReDemake tab, Sprint, Modern Item Switching, touch menu work.
+* `build/color-grading`: experimental color grading patch.
+* `build/**` branches are built automatically by CI.
 
-# Development
-### Building
+## Building
+See the [building instructions](docs/BUILDING.md). CI builds are defined in `.github/workflows/android-build.yml`.
 
-If you want to manually compile SoH, please consult the [building instructions](docs/BUILDING.md).
+## Credits
+* [Harbour Masters](https://github.com/HarbourMasters/Shipwright) and every contributor to Ship of Harkinian and [libultraship](https://github.com/Kenix3/libultraship)
+* [linkzenic](https://github.com/linkzenic/Shipwright-Ports) for the Android port this is based on
+* [BluetufieBugado](https://github.com/BluetufieBugado/Shipwright-ReDemake) for ReDemake, the idea and design of the remake-style features
+* Full list: [docs/CREDITS.md](docs/CREDITS.md)
 
-### Playtesting
-If you want to playtest a continuous integration build, you can find them at the links below. Keep in mind that these are for playtesting only, and you will likely encounter bugs and possibly crashes. 
-
-* [Windows](https://nightly.link/HarbourMasters/Shipwright/workflows/generate-builds/develop/soh-windows.zip)
-* [macOS](https://nightly.link/HarbourMasters/Shipwright/workflows/generate-builds/develop/soh-mac.zip)
-* [Linux X86_64](https://nightly.link/HarbourMasters/Shipwright/workflows/generate-builds/develop/soh-linux-x86_64.zip)
-* [Linux ARM](https://nightly.link/HarbourMasters/Shipwright/workflows/generate-builds/develop/soh-linux-aarch64.zip)
-
-### Further Reading
-More detailed documentation can be found in the 'docs' directory, including the aforementioned [building instructions](docs/BUILDING.md).
-
-* [Credits](docs/CREDITS.md)
-* [Custom Music](docs/CUSTOM_MUSIC.md)
-* [Formatting](docs/FORMATTING.md)
-* [Controller Mapping](docs/GAME_CONTROLLER_DB.md)
-* [Modding](docs/MODDING.md)
-* [Versioning](docs/VERSIONING.md)
+This project is not affiliated with Nintendo. Please do not use it for piracy.
 
 <a href="https://github.com/Kenix3/libultraship/">
   <picture>
