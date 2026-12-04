@@ -62,6 +62,7 @@ static const std::map<int32_t, const char*> remakeLightDebugOptions = {
     { 0, "Off" },
     { 1, "Shadow Mask" },
     { 2, "Light Only" },
+    { 3, "Depth" },
 };
 
 static const std::map<int32_t, const char*> skipForcedDialogOptions = {
@@ -2870,7 +2871,8 @@ void SohMenu::AddMenuReDemake() {
                      .ComboMap(remakeLightDebugOptions)
                      .DefaultIndex(0)
                      .Tooltip("For tuning. Shadow Mask shows the shadows alone (white = lit, black = shadow). Light "
-                              "Only shows the lights alone. Set to Off for normal play."));
+                              "Only shows the lights alone. Depth shows the distance the effect reads (dark = near, "
+                              "light = far). Set to Off for normal play."));
 }
 
 } // namespace SohGui

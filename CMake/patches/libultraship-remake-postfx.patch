@@ -82,7 +82,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..d03242ef 100644
+index dd38a830..7fd603bf 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -101,7 +101,7 @@ index dd38a830..d03242ef 100644
  #if !defined(__linux__) && !defined(__OpenBSD__)
      glewInit();
  #endif
-@@ -1116,6 +1118,768 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -1116,6 +1118,775 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -378,6 +378,7 @@ index dd38a830..d03242ef 100644
 +uniform vec4 uLF;      // x = sun shadow reach, y = sun shadow strength (0 = off)
 +uniform vec4 uLG;      // rgb = colour of the sun or moon, w = distance where the shadow has faded out
 +uniform float uFlipY;  // 1 when the image rows run bottom to top in NDC, -1 when the game image is flipped
++uniform float uDebug;  // 0 = off, 1 = shadow mask, 2 = light only, 3 = depth
 +out vec4 oColor;
 +
 +float DepthToDist(float d) {
@@ -451,6 +452,11 @@ index dd38a830..d03242ef 100644
 +        oColor = vec4(0.0);
 +        return;
 +    }
++    if (uDebug > 2.5) {
++        // Depth view: distance from the camera, white = 1500 units or more.
++        oColor = vec4(vec3(clamp(DepthToDist(d) / 1500.0, 0.0, 1.0)) * 0.5, 0.0);
++        return;
++    }
 +    vec3 p = PixelPos(fc, d);
 +    vec3 sum = vec3(0.0);
 +    float dark = 0.0;
@@ -491,7 +497,6 @@ index dd38a830..d03242ef 100644
 +// uLG.w is not used here; uLE.w = 1 means "debug view": the picture is replaced by the shadow mask (white = lit) or by
 +// the light alone.
 +static const char* kLightsAddSource = R"GLSL(
-+uniform float uDebug;
 +void main() {
 +    vec4 c = texture(uLightTex, gl_FragCoord.xy * uLB.zw);
 +    if (uDebug > 1.5) {
@@ -612,7 +617,7 @@ index dd38a830..d03242ef 100644
 +    }
 +    const bool doLights = lightsOn && pointCount > 0 && intensity > 0.0f;
 +    const bool doDark = (sunOn && cb[85] > 0.0f) || (doLights && cb[79] > 0.0f);
-+    const int debugView = clampInt(cvars->GetInteger("gEnhancements.RemakeShadowDebug", 0), 0, 2);
++    const int debugView = clampInt(cvars->GetInteger("gEnhancements.RemakeShadowDebug", 0), 0, 3);
 +    if (!doLights && !doDark) {
 +        return false;
 +    }
@@ -696,7 +701,9 @@ index dd38a830..d03242ef 100644
 +    }
 +    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
 +    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mDepthCopyFbo);
-+    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
++    // Depth and stencil together: they are one packed buffer, and GLES drivers refuse (or skip) a depth-only blit of it.
++    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
++                      GL_NEAREST);
 +
 +    auto setUniforms = [&](GLuint program) {
 +        glUseProgram(program);
