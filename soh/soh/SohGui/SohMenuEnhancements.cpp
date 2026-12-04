@@ -2799,13 +2799,13 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("RemakeLightsIntensity"))
         .RaceDisable(false)
         .PreFunc(lightsOff)
-        .Options(IntSliderOptions().Min(0).Max(300).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How bright the lights are."));
+        .Options(IntSliderOptions().Min(0).Max(300).DefaultValue(70).Format("%d%%").ShowButtons(true).Tooltip(
+            "How bright the lights are. Lights multiply the picture, so textures keep their detail."));
     AddWidget(path, "Light Range", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RemakeLightsRange"))
         .RaceDisable(false)
         .PreFunc(lightsOff)
-        .Options(IntSliderOptions().Min(50).Max(500).DefaultValue(150).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(50).Max(500).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
             "How far the light reaches."));
     AddWidget(path, "Light Resolution", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RemakeLightsResolution"))
@@ -2827,13 +2827,13 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("RemakeShadowSteps"))
         .RaceDisable(false)
         .PreFunc(shadowsOff)
-        .Options(IntSliderOptions().Min(4).Max(16).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(4).Max(16).DefaultValue(6).Format("%d").ShowButtons(true).Tooltip(
             "Samples per pixel. Higher is cleaner and slower. 6 to 8 is a good start on a phone."));
     AddWidget(path, "Shadow Strength", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RemakeShadowStrength"))
         .RaceDisable(false)
         .PreFunc(shadowsOff)
-        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(80).Format("%d%%").ShowButtons(true).Tooltip(
             "How dark the blocked light is."));
     AddWidget(path, "Sun and Moon Shadows", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeSunShadows"))

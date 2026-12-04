@@ -82,7 +82,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..a308a654 100644
+index dd38a830..225d6cf8 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -527,8 +527,8 @@ index dd38a830..a308a654 100644
 +
 +    auto clampInt = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
 +    float cb[96] = {};
-+    const float intensity = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsIntensity", 100), 0, 300) / 100.0f;
-+    const float range = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsRange", 150), 50, 500) / 100.0f;
++    const float intensity = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsIntensity", 70), 0, 300) / 100.0f;
++    const float range = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsRange", 100), 50, 500) / 100.0f;
 +    int lightCount = gReDemakeLightCount > 8 ? 8 : gReDemakeLightCount;
 +    if (lightCount < 0) {
 +        lightCount = 0;
@@ -568,11 +568,11 @@ index dd38a830..a308a654 100644
 +        pointCount++;
 +    }
 +    cb[9] = (float)pointCount;
-+    cb[76] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowSteps", 8), 4, 16);
++    cb[76] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowSteps", 6), 4, 16);
 +    cb[77] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowBias", 6), 0, 50);
 +    cb[78] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowThickness", 60), 10, 300);
 +    const bool shadowsOn = cvars->GetInteger("gEnhancements.RemakeShadows", 0) != 0;
-+    cb[79] = shadowsOn ? (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowStrength", 100), 0, 100) / 100.0f
++    cb[79] = shadowsOn ? (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowStrength", 80), 0, 100) / 100.0f
 +                       : 0.0f;
 +    const bool sunOn = sunWanted && sunIndex >= 0;
 +    if (sunOn) {
@@ -711,7 +711,7 @@ index dd38a830..a308a654 100644
 +        glDrawArrays(GL_TRIANGLES, 0, 3);
 +    }
 +    if (doLights) {
-+        glBlendFunc(GL_ONE, GL_ONE); // image = image + light
++        glBlendFunc(GL_DST_COLOR, GL_ONE); // image = image * (1 + light): lights brighten the textures, they do not wash them out
 +        setUniforms(mLightsAddProg);
 +        glDrawArrays(GL_TRIANGLES, 0, 3);
 +    }
