@@ -1,5 +1,5 @@
 diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
-index af24c702..c52f1db3 100644
+index af24c702..a7c34160 100644
 --- a/include/fast/backends/gfx_opengl.h
 +++ b/include/fast/backends/gfx_opengl.h
 @@ -104,10 +104,16 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
@@ -19,7 +19,7 @@ index af24c702..c52f1db3 100644
      void SetPerDrawUniforms();
  
      std::vector<TextureInfo> textures;
-@@ -138,6 +144,40 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -138,6 +144,45 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
      GLuint mPixelDepthRb = 0;
      GLuint mPixelDepthFb = 0;
      size_t mPixelDepthRbSize = 0;
@@ -42,6 +42,11 @@ index af24c702..c52f1db3 100644
 +    bool mLightsReady = false;
 +    GLuint mLightsProg = 0;
 +    GLuint mSunProg = 0;
++    GLuint mLightsAddProg = 0;
++    GLuint mLightTex = 0;
++    GLuint mLightFbo = 0;
++    uint32_t mLightTexWidth = 0;
++    uint32_t mLightTexHeight = 0;
 +    GLuint mDepthCopyTex = 0;
 +    GLuint mDepthCopyFbo = 0;
 +    uint32_t mDepthCopyWidth = 0;
@@ -77,7 +82,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..c4215523 100644
+index dd38a830..a308a654 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -96,7 +101,7 @@ index dd38a830..c4215523 100644
  #if !defined(__linux__) && !defined(__OpenBSD__)
      glewInit();
  #endif
-@@ -1116,6 +1118,685 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -1116,6 +1118,735 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -343,6 +348,7 @@ index dd38a830..c4215523 100644
 +
 +} // namespace Fast
 +
++#include <algorithm>
 +#include <functional>
 +#include <string>
 +#include <cmath>
@@ -357,18 +363,19 @@ index dd38a830..c4215523 100644
 +namespace Fast {
 +
 +// ---- Point lights and shadows (screen space): rebuilt from a copy of the depth buffer, applied before the HUD ----
-+// Port of the ReDemake DirectX 11 light pass. Camera-space positions are rebuilt from the depth value and the
-+// projection matrix, lights are added on top of the image, and shadows come from a short ray walk through the depth.
++// Port of the ReDemake light pass. To stay cheap on a phone the lights and shadows are computed into a smaller
++// texture (50% by default) and then stretched over the picture; shadows come from a short ray walk through the depth.
 +static const char* kLightsCommonSource = POST_GLSL_HEADER R"GLSL(
 +uniform sampler2D uDepth;
++uniform sampler2D uLightTex;
 +uniform vec4 uLA;      // x = M22, y = M32, z = M23 of the projection
-+uniform vec4 uLB;      // x = 1 / horizontal scale, y = 1 / vertical scale, z = 1 / width, w = 1 / height
-+uniform vec4 uLC;      // x = intensity, y = number of lights
++uniform vec4 uLB;      // x = 1 / horizontal scale, y = 1 / vertical scale, z = 1 / width, w = 1 / height (full size)
++uniform vec4 uLC;      // x = intensity, y = number of lights, z = full size / light texture size
 +uniform vec4 uLPos[8]; // xyz = light position in camera space, w = radius
 +uniform vec4 uLCol[8]; // rgb = light colour
 +uniform vec4 uLD;      // x = shadow steps, y = shadow bias, z = shadow thickness, w = shadow strength (0 = off)
 +uniform vec4 uLE;      // xyz = direction toward the sun or moon (camera space), w = 1 when there is one
-+uniform vec4 uLF;      // x = sun shadow reach, y = sun shadow strength (0 = off), z = extra samples (0 to 3)
++uniform vec4 uLF;      // x = sun shadow reach, y = sun shadow strength (0 = off)
 +uniform vec4 uLG;      // rgb = colour of the sun or moon, w = distance where the shadow has faded out
 +uniform float uFlipY;  // 1 when the image rows run bottom to top in NDC, -1 when the game image is flipped
 +out vec4 oColor;
@@ -386,8 +393,7 @@ index dd38a830..c4215523 100644
 +float ShadowWalk(vec3 p, vec3 way, vec2 pix) {
 +    int steps = int(uLD.x);
 +    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));
-+    float result = 1.0;
-+    for (int k = 0; k < 32; k++) {
++    for (int k = 0; k < 16; k++) {
 +        if (k >= steps) {
 +            break;
 +        }
@@ -411,78 +417,78 @@ index dd38a830..c4215523 100644
 +        }
 +        float gap = sDist - DepthToDist(sd);
 +        if (gap > uLD.y && gap < uLD.z) {
-+            result = 0.0;
-+            break;
++            return 0.0;
 +        }
 +    }
-+    return result;
++    return 1.0;
 +}
 +
-+// Camera-space position of the pixel at gl_FragCoord with depth d.
-+vec3 PixelPos(float d) {
++// Camera-space position of the full-size pixel fc with depth d.
++vec3 PixelPos(vec2 fc, float d) {
 +    float dist = DepthToDist(d);
 +    float w = abs(uLA.z) * dist;
-+    float ndcX = gl_FragCoord.x * uLB.z * 2.0 - 1.0;
-+    float ndcY = uFlipY * (gl_FragCoord.y * uLB.w * 2.0 - 1.0);
++    float ndcX = fc.x * uLB.z * 2.0 - 1.0;
++    float ndcY = uFlipY * (fc.y * uLB.w * 2.0 - 1.0);
 +    return vec3(ndcX * w * uLB.x, ndcY * w * uLB.y, -dist);
 +}
 +)GLSL";
 +
++// Pass 1 (small texture): rgb = point light (half strength, so up to 2x fits), a = how much the sun/moon shadow darkens.
 +static const char* kLightsMainSource = R"GLSL(
 +void main() {
-+    float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
++    vec2 fc = gl_FragCoord.xy * uLC.z;
++    float d = texelFetch(uDepth, ivec2(fc), 0).r;
 +    if (d >= 0.99999) {
 +        oColor = vec4(0.0);
 +        return;
 +    }
-+    vec3 p = PixelPos(d);
++    vec3 p = PixelPos(fc, d);
 +    vec3 sum = vec3(0.0);
 +    for (int i = 0; i < 8; i++) {
-+        if (i < int(uLC.y)) {
-+            vec3 dv = p - uLPos[i].xyz;
-+            float r = uLPos[i].w;
-+            float t = clamp(1.0 - dot(dv, dv) / (r * r), 0.0, 1.0);
-+            float shade = 1.0;
-+            if (uLD.w > 0.0 && t > 0.0) {
-+                shade = mix(1.0, ShadowWalk(p, uLPos[i].xyz - p, gl_FragCoord.xy), uLD.w);
-+            }
-+            sum += uLCol[i].rgb * (t * t * shade);
++        if (i >= int(uLC.y)) {
++            break;
++        }
++        vec3 dv = p - uLPos[i].xyz;
++        float r = uLPos[i].w;
++        float t = clamp(1.0 - dot(dv, dv) / (r * r), 0.0, 1.0);
++        if (t <= 0.01) {
++            continue;
++        }
++        float shade = 1.0;
++        if (uLD.w > 0.0 && t > 0.05) {
++            shade = mix(1.0, ShadowWalk(p, uLPos[i].xyz - p, fc), uLD.w);
++        }
++        sum += uLCol[i].rgb * (t * t * shade);
++    }
++    float dark = 0.0;
++    if (uLE.w > 0.5 && uLF.y > 0.0) {
++        float dist = -p.z;
++        float fade = clamp((uLG.w - dist) / (uLG.w * 0.4), 0.0, 1.0);
++        if (fade > 0.0) {
++            dark = (1.0 - ShadowWalk(p, uLE.xyz * uLF.x, fc)) * uLF.y * fade;
 +        }
 +    }
-+    oColor = vec4(sum * uLC.x, 0.0);
++    oColor = vec4(clamp(sum * uLC.x * 0.5, 0.0, 1.0), dark);
 +}
 +)GLSL";
 +
-+// Sun and moon shadow. Output = how much of each colour channel to take away (blend: image * (1 - output)).
-+static const char* kSunMainSource = R"GLSL(
++// Pass 2: stretch the small texture over the picture and add the light.
++static const char* kLightsAddSource = R"GLSL(
 +void main() {
-+    float d = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
-+    if (d >= 0.99999) {
-+        oColor = vec4(0.0);
-+        return;
-+    }
-+    float dist = DepthToDist(d);
-+    float fade = clamp((uLG.w - dist) / (uLG.w * 0.4), 0.0, 1.0);
-+    if (fade <= 0.0) {
-+        oColor = vec4(0.0);
-+        return;
-+    }
-+    vec3 p = PixelPos(d);
-+    float reach = ShadowWalk(p, uLE.xyz * uLF.x, gl_FragCoord.xy);
-+    int extra = min(int(uLF.z), 3);
-+    for (int e = 0; e < 3; e++) {
-+        if (e >= extra) {
-+            break;
-+        }
-+        reach += ShadowWalk(p, uLE.xyz * uLF.x, gl_FragCoord.xy + vec2(13.37, 7.77) * float(e + 1));
-+    }
-+    reach = reach / (1.0 + float(extra));
-+    float blocked = (1.0 - reach) * uLF.y * fade;
++    vec3 c = texture(uLightTex, gl_FragCoord.xy * uLB.zw).rgb;
++    oColor = vec4(c * 2.0, 0.0);
++}
++)GLSL";
++
++// Pass 3: darken the picture where the sun/moon shadow falls (blend: image * (1 - output)).
++static const char* kLightsSunSource = R"GLSL(
++void main() {
++    float a = texture(uLightTex, gl_FragCoord.xy * uLB.zw).a;
 +    float peak = max(uLG.r, max(uLG.g, uLG.b));
 +    vec3 lightTone = uLG.rgb / max(peak, 0.001);
 +    vec3 tint = vec3(0.50, 0.55, 0.75) * (0.6 + 0.4 * lightTone);
 +    float amount = sqrt(clamp(peak, 0.0, 1.0));
-+    oColor = vec4((1.0 - tint) * (blocked * amount), 0.0);
++    oColor = vec4((1.0 - tint) * (a * amount), 0.0);
 +}
 +)GLSL";
 +
@@ -490,7 +496,6 @@ index dd38a830..c4215523 100644
 +    std::string fragment = std::string(kLightsCommonSource) + mainSource;
 +    return LinkPostProgram(fragment.c_str());
 +}
-+
 +
 +void GfxRenderingAPIOGL::RegisterLightsHook() {
 +    gReDemakeLightsHook = [this](int fbId) { return ApplyLights(fbId); };
@@ -520,28 +525,14 @@ index dd38a830..c4215523 100644
 +        return false;
 +    }
 +
-+    if (!mLightsInitTried) {
-+        mLightsInitTried = true;
-+        mLightsProg = LinkLightsProgram(kLightsMainSource);
-+        mSunProg = LinkLightsProgram(kSunMainSource);
-+        mLightsReady = mLightsProg != 0 && mSunProg != 0;
-+        if (mLightsReady) {
-+            glGenTextures(1, &mDepthCopyTex);
-+            glGenFramebuffers(1, &mDepthCopyFbo);
-+            if (mPostVao == 0) {
-+                glGenVertexArrays(1, &mPostVao);
-+            }
-+        }
-+    }
-+    if (!mLightsReady) {
-+        return false;
-+    }
-+
 +    auto clampInt = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
 +    float cb[96] = {};
 +    const float intensity = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsIntensity", 100), 0, 300) / 100.0f;
-+    const float range = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsRange", 200), 50, 500) / 100.0f;
++    const float range = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsRange", 150), 50, 500) / 100.0f;
 +    int lightCount = gReDemakeLightCount > 8 ? 8 : gReDemakeLightCount;
++    if (lightCount < 0) {
++        lightCount = 0;
++    }
 +    cb[0] = lpm[10];
 +    cb[1] = lpm[14];
 +    cb[2] = lpm[11];
@@ -577,7 +568,7 @@ index dd38a830..c4215523 100644
 +        pointCount++;
 +    }
 +    cb[9] = (float)pointCount;
-+    cb[76] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowSteps", 12), 4, 32);
++    cb[76] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowSteps", 8), 4, 16);
 +    cb[77] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowBias", 6), 0, 50);
 +    cb[78] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowThickness", 60), 10, 300);
 +    const bool shadowsOn = cvars->GetInteger("gEnhancements.RemakeShadows", 0) != 0;
@@ -592,16 +583,41 @@ index dd38a830..c4215523 100644
 +        cb[83] = 1.0f;
 +        cb[84] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunReach", 400), 100, 2000);
 +        cb[85] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunStrength", 70), 0, 100) / 100.0f;
-+        cb[86] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunSoft", 1), 0, 3);
 +        cb[88] = sd[4];
 +        cb[89] = sd[5];
 +        cb[90] = sd[6];
 +        cb[91] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunFade", 2500), 500, 8000);
 +    }
 +    const bool doLights = lightsOn && pointCount > 0 && intensity > 0.0f;
-+    if (!doLights && !sunOn) {
++    if (!doLights && !(sunOn && cb[85] > 0.0f)) {
 +        return false;
 +    }
++
++    if (!mLightsInitTried) {
++        mLightsInitTried = true;
++        mLightsProg = LinkLightsProgram(kLightsMainSource);
++        mLightsAddProg = LinkLightsProgram(kLightsAddSource);
++        mSunProg = LinkLightsProgram(kLightsSunSource);
++        mLightsReady = mLightsProg != 0 && mLightsAddProg != 0 && mSunProg != 0;
++        if (mLightsReady) {
++            glGenTextures(1, &mDepthCopyTex);
++            glGenTextures(1, &mLightTex);
++            glGenFramebuffers(1, &mDepthCopyFbo);
++            glGenFramebuffers(1, &mLightFbo);
++            if (mPostVao == 0) {
++                glGenVertexArrays(1, &mPostVao);
++            }
++        }
++    }
++    if (!mLightsReady) {
++        return false;
++    }
++
++    // Size of the small light texture.
++    const int percent = clampInt(cvars->GetInteger("gEnhancements.RemakeLightsResolution", 50), 25, 100);
++    const uint32_t lightW = std::max<uint32_t>(1, (uint32_t)((float)width * percent / 100.0f));
++    const uint32_t lightH = std::max<uint32_t>(1, (uint32_t)((float)height * percent / 100.0f));
++    cb[10] = (float)width / (float)lightW;
 +
 +    // Save the state we change.
 +    GLint prevViewport[4];
@@ -610,15 +626,26 @@ index dd38a830..c4215523 100644
 +    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
 +    GLint prevVao = 0;
 +    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
++    GLint prevActive = 0;
++    glGetIntegerv(GL_ACTIVE_TEXTURE, &prevActive);
++    GLint prevTex0 = 0;
++    GLint prevTex1 = 0;
++    glActiveTexture(GL_TEXTURE0);
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex0);
++    glActiveTexture(GL_TEXTURE1);
++    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prevTex1);
 +
 +    if (mLastScissorEnabled != 0) {
 +        mLastScissorEnabled = 0;
 +        glDisable(GL_SCISSOR_TEST);
 +    }
++    glDisable(GL_DEPTH_TEST);
++    glBindVertexArray(mPostVao);
 +
 +    // Copy the depth so it can be read while the colour is drawn into the same framebuffer.
++    glActiveTexture(GL_TEXTURE0);
 +    if (mDepthCopyWidth != width || mDepthCopyHeight != height) {
-+        SelectTexture(0, mDepthCopyTex);
++        glBindTexture(GL_TEXTURE_2D, mDepthCopyTex);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
 +                     NULL);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -630,20 +657,27 @@ index dd38a830..c4215523 100644
 +        mDepthCopyWidth = width;
 +        mDepthCopyHeight = height;
 +    }
++    if (mLightTexWidth != lightW || mLightTexHeight != lightH) {
++        glActiveTexture(GL_TEXTURE1);
++        glBindTexture(GL_TEXTURE_2D, mLightTex);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, lightW, lightH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++        glBindFramebuffer(GL_FRAMEBUFFER, mLightFbo);
++        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mLightTex, 0);
++        mLightTexWidth = lightW;
++        mLightTexHeight = lightH;
++    }
 +    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
 +    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mDepthCopyFbo);
 +    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
-+    glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
 +
-+    glViewport(0, 0, width, height);
-+    glDisable(GL_DEPTH_TEST);
-+    glEnable(GL_BLEND);
-+    glBindVertexArray(mPostVao);
-+    SelectTexture(0, mDepthCopyTex);
-+
-+    auto draw = [&](GLuint program) {
++    auto setUniforms = [&](GLuint program) {
 +        glUseProgram(program);
 +        glUniform1i(glGetUniformLocation(program, "uDepth"), 0);
++        glUniform1i(glGetUniformLocation(program, "uLightTex"), 1);
 +        glUniform4fv(glGetUniformLocation(program, "uLA"), 1, &cb[0]);
 +        glUniform4fv(glGetUniformLocation(program, "uLB"), 1, &cb[4]);
 +        glUniform4fv(glGetUniformLocation(program, "uLC"), 1, &cb[8]);
@@ -654,22 +688,43 @@ index dd38a830..c4215523 100644
 +        glUniform4fv(glGetUniformLocation(program, "uLF"), 1, &cb[84]);
 +        glUniform4fv(glGetUniformLocation(program, "uLG"), 1, &cb[88]);
 +        glUniform1f(glGetUniformLocation(program, "uFlipY"), fb.invertY ? -1.0f : 1.0f);
-+        glDrawArrays(GL_TRIANGLES, 0, 3);
 +    };
 +
++    // Pass 1: lights and sun shadow into the small texture (no blending, every pixel is written).
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, mDepthCopyTex);
++    glBindFramebuffer(GL_FRAMEBUFFER, mLightFbo);
++    glViewport(0, 0, lightW, lightH);
++    glDisable(GL_BLEND);
++    setUniforms(mLightsProg);
++    glDrawArrays(GL_TRIANGLES, 0, 3);
++
++    // Pass 2 and 3: stretch it over the game picture.
++    glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
++    glViewport(0, 0, width, height);
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, mLightTex);
++    glEnable(GL_BLEND);
 +    if (sunOn) {
 +        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR); // image = image * (1 - shadow)
-+        draw(mSunProg);
++        setUniforms(mSunProg);
++        glDrawArrays(GL_TRIANGLES, 0, 3);
 +    }
 +    if (doLights) {
 +        glBlendFunc(GL_ONE, GL_ONE); // image = image + light
-+        draw(mLightsProg);
++        setUniforms(mLightsAddProg);
++        glDrawArrays(GL_TRIANGLES, 0, 3);
 +    }
 +
 +    // Put everything back the way DrawTriangles expects it.
 +    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 +    mLastBlendEnabled = -1;
 +    mLastDepthMask = -1; // forces the depth state to be set again on the next draw
++    glActiveTexture(GL_TEXTURE1);
++    glBindTexture(GL_TEXTURE_2D, prevTex1);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, prevTex0);
++    glActiveTexture(prevActive);
 +    glBindVertexArray(prevVao);
 +    glUseProgram(prevProgram);
 +    glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3]);

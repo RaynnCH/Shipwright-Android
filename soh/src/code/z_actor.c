@@ -3060,7 +3060,7 @@ static void Remake_SubmitLights(PlayState* play) {
     s32 count = 0;
     s32 sunOn = CVarGetInteger("gEnhancements.RemakeSunShadows", 0);
 
-    if (!CVarGetInteger("gEnhancements.RemakeLights", 0)) {
+    if (!CVarGetInteger("gEnhancements.RemakeLights", 0) && !sunOn) {
         gReDemakeLightCount = 0;
         return;
     }

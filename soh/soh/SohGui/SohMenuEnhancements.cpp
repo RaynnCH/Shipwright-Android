@@ -2805,8 +2805,18 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("RemakeLightsRange"))
         .RaceDisable(false)
         .PreFunc(lightsOff)
-        .Options(IntSliderOptions().Min(50).Max(500).DefaultValue(200).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(50).Max(500).DefaultValue(150).Format("%d%%").ShowButtons(true).Tooltip(
             "How far the light reaches."));
+    AddWidget(path, "Light Resolution", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeLightsResolution"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeLights"), 0) &&
+                            !CVarGetInteger(CVAR_ENHANCEMENT("RemakeSunShadows"), 0);
+        })
+        .Options(IntSliderOptions().Min(25).Max(100).DefaultValue(50).Format("%d%%").ShowButtons(true).Tooltip(
+            "Lights and shadows are calculated at this share of the screen size and then stretched. Lower is much "
+            "faster; 50% looks fine for soft light. Raise it only on a strong phone."));
     AddWidget(path, "Point Light Shadows", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeShadows"))
         .RaceDisable(false)
@@ -2817,8 +2827,8 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("RemakeShadowSteps"))
         .RaceDisable(false)
         .PreFunc(shadowsOff)
-        .Options(IntSliderOptions().Min(4).Max(32).DefaultValue(12).Format("%d").ShowButtons(true).Tooltip(
-            "Samples per pixel. Higher is cleaner and slower. 8 to 12 is a good start on a phone."));
+        .Options(IntSliderOptions().Min(4).Max(16).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
+            "Samples per pixel. Higher is cleaner and slower. 6 to 8 is a good start on a phone."));
     AddWidget(path, "Shadow Strength", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RemakeShadowStrength"))
         .RaceDisable(false)
