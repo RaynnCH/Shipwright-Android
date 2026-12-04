@@ -82,7 +82,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..7fd603bf 100644
+index dd38a830..a6e5285c 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -101,7 +101,7 @@ index dd38a830..7fd603bf 100644
  #if !defined(__linux__) && !defined(__OpenBSD__)
      glewInit();
  #endif
-@@ -1116,6 +1118,775 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -1116,6 +1118,801 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -378,6 +378,7 @@ index dd38a830..7fd603bf 100644
 +uniform vec4 uLF;      // x = sun shadow reach, y = sun shadow strength (0 = off)
 +uniform vec4 uLG;      // rgb = colour of the sun or moon, w = distance where the shadow has faded out
 +uniform float uFlipY;  // 1 when the image rows run bottom to top in NDC, -1 when the game image is flipped
++uniform float uDiag;   // depth copy self check, see ApplyLights
 +uniform float uDebug;  // 0 = off, 1 = shadow mask, 2 = light only, 3 = depth
 +out vec4 oColor;
 +
@@ -446,10 +447,16 @@ index dd38a830..7fd603bf 100644
 +// Pass 1 (small texture): rgb = point light (half strength, so up to 2x fits), a = how much the sun/moon shadow darkens.
 +static const char* kLightsMainSource = R"GLSL(
 +void main() {
++    if (uDebug > 2.5 && uDiag > 0.5) {
++        // The depth copy failed: red = blit error, green = copy framebuffer incomplete, blue = game framebuffer incomplete.
++        oColor = vec4(uDiag < 1.5 ? 0.5 : 0.0, (uDiag > 1.5 && uDiag < 2.5) ? 0.5 : 0.0, uDiag > 2.5 ? 0.5 : 0.0, 0.0);
++        return;
++    }
 +    vec2 fc = gl_FragCoord.xy * uLC.z;
 +    float d = texelFetch(uDepth, ivec2(fc), 0).r;
 +    if (d >= 0.99999) {
-+        oColor = vec4(0.0);
++        // Nothing drawn here (sky). In the depth view that is shown as mid grey so it can be told from "near" (dark).
++        oColor = uDebug > 2.5 ? vec4(0.25, 0.25, 0.25, 0.0) : vec4(0.0);
 +        return;
 +    }
 +    if (uDebug > 2.5) {
@@ -674,9 +681,14 @@ index dd38a830..7fd603bf 100644
 +    // Copy the depth so it can be read while the colour is drawn into the same framebuffer.
 +    glActiveTexture(GL_TEXTURE0);
 +    if (mDepthCopyWidth != width || mDepthCopyHeight != height) {
++        // Immutable storage: the most dependable way to get a depth texture that a framebuffer can be blitted into.
++        glDeleteTextures(1, &mDepthCopyTex);
++        glGenTextures(1, &mDepthCopyTex);
 +        glBindTexture(GL_TEXTURE_2D, mDepthCopyTex);
-+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
-+                     NULL);
++        glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH24_STENCIL8, width, height);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -701,9 +713,22 @@ index dd38a830..7fd603bf 100644
 +    }
 +    glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fbo);
 +    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, mDepthCopyFbo);
++    // Self check, shown in the Depth debug view: 0 = fine, 1 = the blit reported an error, 2 = the depth copy
++    // framebuffer is incomplete, 3 = the game framebuffer is incomplete.
++    float diag = 0.0f;
++    while (glGetError() != GL_NO_ERROR) {
++    }
++    if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++        diag = 2.0f;
++    } else if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++        diag = 3.0f;
++    }
 +    // Depth and stencil together: they are one packed buffer, and GLES drivers refuse (or skip) a depth-only blit of it.
 +    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT,
 +                      GL_NEAREST);
++    if (diag == 0.0f && glGetError() != GL_NO_ERROR) {
++        diag = 1.0f;
++    }
 +
 +    auto setUniforms = [&](GLuint program) {
 +        glUseProgram(program);
@@ -720,6 +745,7 @@ index dd38a830..7fd603bf 100644
 +        glUniform4fv(glGetUniformLocation(program, "uLG"), 1, &cb[88]);
 +        glUniform1f(glGetUniformLocation(program, "uFlipY"), fb.invertY ? -1.0f : 1.0f);
 +        glUniform1f(glGetUniformLocation(program, "uDebug"), (float)debugView);
++        glUniform1f(glGetUniformLocation(program, "uDiag"), diag);
 +    };
 +
 +    // Pass 1: lights and sun shadow into the small texture (no blending, every pixel is written).
