@@ -58,6 +58,12 @@ static const std::map<int32_t, const char*> dekuStickCheat = {
     { DEKU_STICK_UNBREAKABLE_AND_ALWAYS_ON_FIRE, "Unbreakable + Always on Fire" },
 };
 
+static const std::map<int32_t, const char*> remakeLightDebugOptions = {
+    { 0, "Off" },
+    { 1, "Shadow Mask" },
+    { 2, "Light Only" },
+};
+
 static const std::map<int32_t, const char*> skipForcedDialogOptions = {
     { FORCED_DIALOG_SKIP_NONE, "None" },
     { FORCED_DIALOG_SKIP_NAVI, "Navi" },
@@ -2835,6 +2841,13 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(shadowsOff)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(80).Format("%d%%").ShowButtons(true).Tooltip(
             "How dark the blocked light is."));
+    AddWidget(path, "Shadow Reach", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeShadowReach"))
+        .RaceDisable(false)
+        .PreFunc(shadowsOff)
+        .Options(IntSliderOptions().Min(50).Max(600).DefaultValue(150).Format("%d").ShowButtons(true).Tooltip(
+            "How far from a surface the shadow search goes toward the light. Shorter finds thin objects better; "
+            "longer catches shadows from far away objects."));
     AddWidget(path, "Sun and Moon Shadows", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeSunShadows"))
         .RaceDisable(false)
@@ -2846,6 +2859,18 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(sunOff)
         .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(70).Format("%d%%").ShowButtons(true).Tooltip(
             "How dark the sun and moon shadows are."));
+    AddWidget(path, "Debug View", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeShadowDebug"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeLights"), 0) &&
+                            !CVarGetInteger(CVAR_ENHANCEMENT("RemakeSunShadows"), 0);
+        })
+        .Options(ComboboxOptions()
+                     .ComboMap(remakeLightDebugOptions)
+                     .DefaultIndex(0)
+                     .Tooltip("For tuning. Shadow Mask shows the shadows alone (white = lit, black = shadow). Light "
+                              "Only shows the lights alone. Set to Off for normal play."));
 }
 
 } // namespace SohGui

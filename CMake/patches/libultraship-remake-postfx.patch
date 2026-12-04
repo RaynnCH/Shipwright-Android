@@ -82,7 +82,7 @@ index 3eb09961..3432caee 100644
  
    protected:
 diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
-index dd38a830..225d6cf8 100644
+index dd38a830..d03242ef 100644
 --- a/src/fast/backends/gfx_opengl.cpp
 +++ b/src/fast/backends/gfx_opengl.cpp
 @@ -6,6 +6,7 @@
@@ -101,7 +101,7 @@ index dd38a830..225d6cf8 100644
  #if !defined(__linux__) && !defined(__OpenBSD__)
      glewInit();
  #endif
-@@ -1116,6 +1118,735 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
+@@ -1116,6 +1118,768 @@ void GfxRenderingAPIOGL::SetSrgbMode() {
  ImTextureID GfxRenderingAPIOGL::GetTextureById(int id) {
      return reinterpret_cast<ImTextureID>(id);
  }
@@ -390,8 +390,17 @@ index dd38a830..225d6cf8 100644
 +}
 +
 +// Light walk: 1 when the light reaches the pixel, 0 when the depth buffer blocks the way. p and way are in camera space.
-+float ShadowWalk(vec3 p, vec3 way, vec2 pix) {
++float ShadowWalk(vec3 p, vec3 way, vec2 pix, float reach) {
 +    int steps = int(uLD.x);
++    // Only walk a short piece of the way to the light: the same number of samples then sit much closer together, so
++    // thin things (torch stands, Link) are not missed.
++    float wayLen = length(way);
++    if (wayLen > reach) {
++        way *= reach / wayLen;
++        wayLen = reach;
++    }
++    float stepLen = wayLen / float(steps);
++    float thickness = uLD.z + stepLen * 1.5;
 +    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));
 +    for (int k = 0; k < 16; k++) {
 +        if (k >= steps) {
@@ -416,7 +425,7 @@ index dd38a830..225d6cf8 100644
 +            continue;
 +        }
 +        float gap = sDist - DepthToDist(sd);
-+        if (gap > uLD.y && gap < uLD.z) {
++        if (gap > uLD.y && gap < thickness) {
 +            return 0.0;
 +        }
 +    }
@@ -444,6 +453,7 @@ index dd38a830..225d6cf8 100644
 +    }
 +    vec3 p = PixelPos(fc, d);
 +    vec3 sum = vec3(0.0);
++    float dark = 0.0;
 +    for (int i = 0; i < 8; i++) {
 +        if (i >= int(uLC.y)) {
 +            break;
@@ -456,27 +466,41 @@ index dd38a830..225d6cf8 100644
 +        }
 +        float shade = 1.0;
 +        if (uLD.w > 0.0 && t > 0.05) {
-+            shade = mix(1.0, ShadowWalk(p, uLPos[i].xyz - p, fc), uLD.w);
++            float lit = ShadowWalk(p, uLPos[i].xyz - p, fc, uLF.z);
++            shade = mix(1.0, lit, uLD.w);
++            // Blocked light also darkens the picture a little, so the shadow reads as a shadow and not only as
++            // "no extra glow".
++            float glow = clamp(max(uLCol[i].r, max(uLCol[i].g, uLCol[i].b)) * uLC.x, 0.0, 1.0);
++            dark = max(dark, (1.0 - lit) * t * glow * uLD.w * 0.6);
 +        }
 +        sum += uLCol[i].rgb * (t * t * shade);
 +    }
-+    float dark = 0.0;
 +    if (uLE.w > 0.5 && uLF.y > 0.0) {
 +        float dist = -p.z;
 +        float fade = clamp((uLG.w - dist) / (uLG.w * 0.4), 0.0, 1.0);
 +        if (fade > 0.0) {
-+            dark = (1.0 - ShadowWalk(p, uLE.xyz * uLF.x, fc)) * uLF.y * fade;
++            float peak = clamp(max(uLG.r, max(uLG.g, uLG.b)), 0.0, 1.0);
++            dark = max(dark, (1.0 - ShadowWalk(p, uLE.xyz * uLF.x, fc, uLF.x)) * uLF.y * fade * sqrt(peak));
 +        }
 +    }
-+    oColor = vec4(clamp(sum * uLC.x * 0.5, 0.0, 1.0), dark);
++    oColor = vec4(clamp(sum * uLC.x * 0.5, 0.0, 1.0), clamp(dark, 0.0, 1.0));
 +}
 +)GLSL";
 +
 +// Pass 2: stretch the small texture over the picture and add the light.
++// uLG.w is not used here; uLE.w = 1 means "debug view": the picture is replaced by the shadow mask (white = lit) or by
++// the light alone.
 +static const char* kLightsAddSource = R"GLSL(
++uniform float uDebug;
 +void main() {
-+    vec3 c = texture(uLightTex, gl_FragCoord.xy * uLB.zw).rgb;
-+    oColor = vec4(c * 2.0, 0.0);
++    vec4 c = texture(uLightTex, gl_FragCoord.xy * uLB.zw);
++    if (uDebug > 1.5) {
++        oColor = vec4(c.rgb * 2.0, 1.0);
++    } else if (uDebug > 0.5) {
++        oColor = vec4(vec3(1.0 - clamp(c.a * 1.6, 0.0, 1.0)), 1.0);
++    } else {
++        oColor = vec4(c.rgb * 2.0, 0.0);
++    }
 +}
 +)GLSL";
 +
@@ -484,11 +508,8 @@ index dd38a830..225d6cf8 100644
 +static const char* kLightsSunSource = R"GLSL(
 +void main() {
 +    float a = texture(uLightTex, gl_FragCoord.xy * uLB.zw).a;
-+    float peak = max(uLG.r, max(uLG.g, uLG.b));
-+    vec3 lightTone = uLG.rgb / max(peak, 0.001);
-+    vec3 tint = vec3(0.50, 0.55, 0.75) * (0.6 + 0.4 * lightTone);
-+    float amount = sqrt(clamp(peak, 0.0, 1.0));
-+    oColor = vec4((1.0 - tint) * (a * amount), 0.0);
++    vec3 tint = vec3(0.50, 0.55, 0.75);
++    oColor = vec4((1.0 - tint) * a, 0.0);
 +}
 +)GLSL";
 +
@@ -572,6 +593,7 @@ index dd38a830..225d6cf8 100644
 +    cb[77] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowBias", 6), 0, 50);
 +    cb[78] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowThickness", 60), 10, 300);
 +    const bool shadowsOn = cvars->GetInteger("gEnhancements.RemakeShadows", 0) != 0;
++    cb[86] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowReach", 150), 50, 600);
 +    cb[79] = shadowsOn ? (float)clampInt(cvars->GetInteger("gEnhancements.RemakeShadowStrength", 80), 0, 100) / 100.0f
 +                       : 0.0f;
 +    const bool sunOn = sunWanted && sunIndex >= 0;
@@ -589,7 +611,9 @@ index dd38a830..225d6cf8 100644
 +        cb[91] = (float)clampInt(cvars->GetInteger("gEnhancements.RemakeSunFade", 2500), 500, 8000);
 +    }
 +    const bool doLights = lightsOn && pointCount > 0 && intensity > 0.0f;
-+    if (!doLights && !(sunOn && cb[85] > 0.0f)) {
++    const bool doDark = (sunOn && cb[85] > 0.0f) || (doLights && cb[79] > 0.0f);
++    const int debugView = clampInt(cvars->GetInteger("gEnhancements.RemakeShadowDebug", 0), 0, 2);
++    if (!doLights && !doDark) {
 +        return false;
 +    }
 +
@@ -688,6 +712,7 @@ index dd38a830..225d6cf8 100644
 +        glUniform4fv(glGetUniformLocation(program, "uLF"), 1, &cb[84]);
 +        glUniform4fv(glGetUniformLocation(program, "uLG"), 1, &cb[88]);
 +        glUniform1f(glGetUniformLocation(program, "uFlipY"), fb.invertY ? -1.0f : 1.0f);
++        glUniform1f(glGetUniformLocation(program, "uDebug"), (float)debugView);
 +    };
 +
 +    // Pass 1: lights and sun shadow into the small texture (no blending, every pixel is written).
@@ -705,12 +730,20 @@ index dd38a830..225d6cf8 100644
 +    glActiveTexture(GL_TEXTURE1);
 +    glBindTexture(GL_TEXTURE_2D, mLightTex);
 +    glEnable(GL_BLEND);
-+    if (sunOn) {
-+        glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR); // image = image * (1 - shadow)
-+        setUniforms(mSunProg);
++    if (debugView > 0) {
++        // Debug: replace the picture with the shadow mask or with the light alone.
++        glDisable(GL_BLEND);
++        setUniforms(mLightsAddProg);
 +        glDrawArrays(GL_TRIANGLES, 0, 3);
++        glEnable(GL_BLEND);
++    } else {
++        if (doDark) {
++            glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_COLOR); // image = image * (1 - shadow)
++            setUniforms(mSunProg);
++            glDrawArrays(GL_TRIANGLES, 0, 3);
++        }
 +    }
-+    if (doLights) {
++    if (doLights && debugView == 0) {
 +        glBlendFunc(GL_DST_COLOR, GL_ONE); // image = image * (1 + light): lights brighten the textures, they do not wash them out
 +        setUniforms(mLightsAddProg);
 +        glDrawArrays(GL_TRIANGLES, 0, 3);
