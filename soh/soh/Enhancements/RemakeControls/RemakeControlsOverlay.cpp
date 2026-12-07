@@ -4,6 +4,7 @@
 #include "RemakeControls.h"
 
 #include <ship/Context.h>
+#include <ship/controller/controldeck/ControlDeck.h>
 #include <fast/Fast3dGui.h>
 #include <imgui.h>
 #include <SDL2/SDL.h>
@@ -164,6 +165,11 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
 // Button names for the HUD: family 0 = Xbox, 1 = PlayStation, 2 = Nintendo. "Automatic" follows the first
 // connected gamepad (Xbox names when there is none, e.g. touch controls).
 int ButtonFamily() {
+    // A chosen HUD style (Xbox / PlayStation / Switch) decides the names too.
+    const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+    if (hudStyle > 0) {
+        return hudStyle - 1;
+    }
     const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
     if (mode > 0) {
         return mode - 1;
@@ -377,6 +383,10 @@ void DrawNaviIcon() {
 } // namespace
 
 // Called by Interface_Draw (z_parameter.c) every frame.
+namespace {
+void DrawHudButtons();
+}
+
 extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
     sNaviX = x;
     sNaviY = y;
@@ -392,6 +402,7 @@ void RemakeControlsOverlay_SetMenuOpen(bool open) {
 void RemakeControlsOverlay_Draw() {
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
+    DrawHudButtons();
     const ImGuiIO& io = ImGui::GetIO();
     const float dt = fminf(io.DeltaTime, 0.1f);
 
@@ -672,4 +683,162 @@ void RemakeControlsOverlay_Draw() {
         DrawTextCentered(dl, "X", kc, r * 1.45f,
                          IM_COL32(30, 30, 30, fadeA));
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// HUD button style: the controller symbol (Xbox / PlayStation / Switch) on the B (attack) and A (action) circles.
+// The HUD tells us where the circles are (RemakeHud_SetB / SetA); the symbol is the gamepad button that is really
+// bound to that N64 button right now, so it is always correct, even if the layout was changed.
+// ---------------------------------------------------------------------------------------------------------------
+namespace {
+struct HudSlot {
+    int x = -9999;
+    int y = 0;
+    int radius = 15;
+    int alpha = 0;
+    int stamp = -100;
+};
+HudSlot sHudB;
+HudSlot sHudA;
+int sHudFrame = 0;
+
+// Face index as SDL numbers them: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top).
+int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
+    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
+    auto button = controller ? controller->GetButton(bitmask) : nullptr;
+    if (!button) {
+        return fallback;
+    }
+    for (const auto& entry : button->GetAllButtonMappings()) {
+        if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) {
+            continue;
+        }
+        int port = 0;
+        int bit = 0;
+        int sdlButton = 0;
+        if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
+            sdlButton <= 3) {
+            return sdlButton;
+        }
+    }
+    return fallback;
+}
+
+int HudFace(int which) {
+    // Fallback = the ReDemake layout: Y attacks (N64 B), A acts (N64 A).
+    return which == 0 ? LiveFace(BTN_B, 3) : LiveFace(BTN_A, 0);
+}
+
+struct FaceLook {
+    const char* label; // nullptr = draw a PlayStation shape
+    int shape;         // 0 = cross, 1 = circle, 2 = square, 3 = triangle
+    unsigned char r, g, b;
+};
+
+FaceLook GetFaceLook(int style, int face) {
+    static const FaceLook kXbox[4] = { { "A", 0, 0, 200, 50 },
+                                       { "B", 0, 255, 40, 40 },
+                                       { "X", 0, 40, 120, 255 },
+                                       { "Y", 0, 255, 200, 0 } };
+    static const FaceLook kPlay[4] = { { nullptr, 0, 110, 150, 255 },
+                                       { nullptr, 1, 255, 90, 90 },
+                                       { nullptr, 2, 240, 130, 200 },
+                                       { nullptr, 3, 70, 215, 170 } };
+    // The Switch pad has the same positions with different letters: bottom B, right A, left Y, top X.
+    static const FaceLook kSwitch[4] = { { "B", 0, 250, 200, 0 },
+                                         { "A", 0, 235, 35, 50 },
+                                         { "Y", 0, 0, 185, 95 },
+                                         { "X", 0, 0, 160, 225 } };
+    face = face < 0 ? 0 : (face > 3 ? 3 : face);
+    return style == 2 ? kPlay[face] : (style == 3 ? kSwitch[face] : kXbox[face]);
+}
+
+void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha) {
+    const int a = (int)(255.0f * alpha);
+    const ImU32 col = IM_COL32(look.r, look.g, look.b, a);
+    dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
+    dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+    if (look.label != nullptr) {
+        ImFont* font = ImGui::GetFont();
+        const float fs = r * 1.35f;
+        const ImVec2 ts = font->CalcTextSizeA(fs, 1000.0f, 0.0f, look.label);
+        dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), col, look.label);
+        return;
+    }
+    const float k = r * 0.5f;
+    const float th = fmaxf(1.2f, r * 0.16f);
+    switch (look.shape) {
+        case 0: // cross
+            dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, th);
+            dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), col, th);
+            break;
+        case 1: // circle
+            dl->AddCircle(c, k * 1.05f, col, 20, th);
+            break;
+        case 2: // square
+            dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, 0.0f, 0, th);
+            break;
+        default: // triangle
+            dl->AddTriangle(ImVec2(c.x, c.y - k * 1.1f), ImVec2(c.x + k * 1.05f, c.y + k * 0.8f),
+                            ImVec2(c.x - k * 1.05f, c.y + k * 0.8f), col, th);
+            break;
+    }
+}
+
+void DrawHudSlot(const HudSlot& slot, int which, int style) {
+    if (slot.x < -1000 || slot.alpha <= 2 || sHudFrame - slot.stamp > 3) {
+        return;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float unit = vp->Size.y / 240.0f; // 1 HUD unit
+    const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)slot.x - 160.0f) * unit, vp->Pos.y + (float)slot.y * unit);
+    const float r = (float)slot.radius * unit;
+    const float br = r * 0.52f;
+    // Badge on the upper left rim of the circle
+    DrawFaceSymbol(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, GetFaceLook(style, HudFace(which)),
+                   (float)slot.alpha / 255.0f);
+}
+
+void DrawHudButtons() {
+    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+    sHudFrame++;
+    if (style <= 0 || sMenuOpen || !RemakeControls_IsEnabled() || gPlayState == nullptr ||
+        RemakeControls_IsCornerHidden()) {
+        return;
+    }
+    if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
+        return;
+    }
+    if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
+        return;
+    }
+    DrawHudSlot(sHudB, 0, style);
+    DrawHudSlot(sHudA, 1, style);
+}
+} // namespace
+
+extern "C" int RemakeHud_Style(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+}
+
+extern "C" int RemakeHud_ButtonColor(int which, unsigned char* rgb) {
+    const int style = RemakeHud_Style();
+    if (style <= 0 || rgb == nullptr) {
+        return 0;
+    }
+    const FaceLook look = GetFaceLook(style, HudFace(which));
+    rgb[0] = look.r;
+    rgb[1] = look.g;
+    rgb[2] = look.b;
+    return 1;
+}
+
+extern "C" void RemakeHud_SetB(int cx, int cy, int radius, int alpha) {
+    sHudB = { cx, cy, radius, alpha, sHudFrame };
+}
+
+extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
+    sHudA = { cx, cy, radius, alpha, sHudFrame };
 }

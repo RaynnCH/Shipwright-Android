@@ -91,6 +91,11 @@ void RemakeControls_SetCornerHidden(int hidden);
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
+// HUD button style (RemakeControlsOverlay.cpp)
+int RemakeHud_Style(void);
+int RemakeHud_ButtonColor(int which, unsigned char* rgb);
+void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
 extern u8 BombArrows_IsButtonBombArrow(s16 button);
 extern s16 BombArrows_GetEffectiveAmmo(void);
 extern s16 BombArrows_GetEffectiveMaxAmmo(void);
@@ -3893,6 +3898,12 @@ void Interface_DrawItemButtons(PlayState* play) {
     } else if (CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE) {
         bButtonColor = (Color_RGB8){ 255, 30, 30 };
     }
+    if (RemakeHud_Style() != 0 && !CVarGetInteger(CVAR_COSMETIC("HUD.BButton.Changed"), 0)) {
+        unsigned char styleRgb[3];
+        if (RemakeHud_ButtonColor(0, styleRgb)) {
+            bButtonColor = (Color_RGB8){ styleRgb[0], styleRgb[1], styleRgb[2] };
+        }
+    }
 
     Color_RGB8 cButtonsColor = { 255, 160, 0 };
     if (CVarGetInteger(CVAR_COSMETIC("HUD.CButtons.Changed"), 0)) {
@@ -4217,6 +4228,11 @@ void Interface_DrawItemButtons(PlayState* play) {
 
     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, BBtn_Size, BBtn_Size, PosX_BtnB, PosY_BtnB,
                                   BBtnScaled, BBtnScaled, BBtn_factor, BBtn_factor);
+    // HUD button style: where the B (attack) circle is, so the overlay can draw the controller symbol on it
+    if (RemakeHud_Style() != 0 && PosX_BtnB > -1000) {
+        RemakeHud_SetB(PosX_BtnB + BBtnScaled / 2, PosY_BtnB + BBtnScaled / 2, BBtnScaled / 2,
+                       (TouchHud_IsActive() && !interfaceCtx->unk_1FA) ? 0 : interfaceCtx->bAlpha);
+    }
 
     if (!hideCButtons) {
         // C-Left Button Color & Texture
@@ -5285,6 +5301,12 @@ void Interface_Draw(PlayState* play) {
     } else if (CVarGetInteger(CVAR_COSMETIC("DefaultColorScheme"), COLORSCHEME_N64) == COLORSCHEME_GAMECUBE) {
         aButtonColor = (Color_RGB8){ 0, 200, 50 };
     }
+    if (RemakeHud_Style() != 0 && !CVarGetInteger(CVAR_COSMETIC("HUD.AButton.Changed"), 0)) {
+        unsigned char styleRgb[3];
+        if (RemakeHud_ButtonColor(1, styleRgb)) {
+            aButtonColor = (Color_RGB8){ styleRgb[0], styleRgb[1], styleRgb[2] };
+        }
+    }
 
     static s16 spoilingItemEntrances[] = { ENTR_LOST_WOODS_2, ENTR_ZORAS_DOMAIN_3, ENTR_ZORAS_DOMAIN_3 };
     static f32 D_80125B54[] = { -40.0f, -35.0f }; // unused
@@ -5891,6 +5913,10 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b, interfaceCtx->aAlpha);
         if (fullUi && !TouchHud_IsActive()) {
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
+            // HUD button style: the circle is centred at (x + 23, y + 23) in HUD units, radius about 15
+            if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {
+                RemakeHud_SetA(PosX_BtnA + 23, PosY_BtnA + 23, 15, interfaceCtx->aAlpha);
+            }
         }
         gDPPipeSync(OVERLAY_DISP++);
         gSPSetGeometryMode(OVERLAY_DISP++, G_CULL_BACK);

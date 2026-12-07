@@ -2269,6 +2269,20 @@ void SohMenu::AddMenuReDemake() {
             "The C buttons are no longer drawn on the HUD. The buttons read the game's C buttons: ZR is C-Up, L is "
             "C-Left, R is C-Right and X is C-Down, so bind them in the controller settings. Turn this off to get the "
             "original behavior back."));
+    static const std::map<int32_t, const char*> remakeHudStyles = { { 0, "Original (N64)" },
+                                                                    { 1, "Xbox" },
+                                                                    { 2, "PlayStation" },
+                                                                    { 3, "Switch" } };
+    AddWidget(path, "HUD Button Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeHudStyle"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(remakeHudStyles).Tooltip(
+            "Draws the controller button symbols on the HUD instead of the N64 colours: the attack and action "
+            "circles get the colour and symbol of the gamepad button bound to them (Xbox A / B / X / Y, PlayStation "
+            "cross / circle / square / triangle, or Switch letters), and the corner item names follow the style. "
+            "The symbol always matches the button that is really bound, so it stays correct if you change the "
+            "layout. Original keeps the N64 look."));
     static const std::map<int32_t, const char*> remakeLabels = { { 0, "Automatic" },
                                                                  { 1, "Xbox (LB / RB / RT)" },
                                                                  { 2, "PlayStation (L1 / R1 / R2)" },

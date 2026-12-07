@@ -14,6 +14,16 @@ void RemakeControls_SetCornerHidden(int hidden);
 // (N64 320x240, already with the D-Pad position chosen in Cosmetics), the D-Pad alpha (0-255) and whether Navi is
 // calling (interfaceCtx->naviCalling). The Navi icon is drawn in RemakeControlsOverlay.cpp.
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
+
+// HUD button style (gEnhancements.RemakeHudStyle): 0 = original (N64), 1 = Xbox, 2 = PlayStation, 3 = Switch.
+int RemakeHud_Style(void);
+// Colour of the circle behind the attack (which = 0, the game's B button) or the action (which = 1, A button) button
+// in the chosen style. Returns 1 and fills rgb[3] when the style wants to override the colour.
+int RemakeHud_ButtonColor(int which, unsigned char* rgb);
+// Called by the HUD every frame: where the B (attack) and A (action) circles are, in HUD units (N64 320x240):
+// centre x / y, radius and alpha (0-255). The overlay draws the controller button symbol on them.
+void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
 }
 bool RemakeControls_IsCornerHidden();
 
