@@ -16,6 +16,9 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/Enhancements/savestate_serialize.h"
 
+// Controller icon style (RemakeControlsOverlay.cpp): draws the symbol of an N64 button, returns 1 when handled
+int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
+
 // #region SOH [NTSC] - Allows custom messages to work on japanese
 static bool sDisplayNextMessageAsEnglish = false;
 static u8 sLastLanguage = LANGUAGE_ENG;
@@ -1587,6 +1590,12 @@ void Message_DrawText(PlayState* play, Gfx** gfxP) {
                     Audio_PlaySfxGeneral(0, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                          &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
                 }
+                // Controller icon style: button glyphs ([A] [B] [C] [L] [R] [Z] [C-Up] [C-Down] [C-Left] [C-Right])
+                if (character >= 0x9F && character <= 0xA8 &&
+                    RemakeHud_Icon(character - 0x9F, msgCtx->textPosX, msgCtx->textPosY,
+                                   (int)((R_TEXT_CHAR_SCALE / 100.0f) * 16.0f), msgCtx->textColorAlpha)) {
+                    // drawn by the overlay
+                } else
                 Message_DrawTextChar(play, &font->charTexBuf[charTexIdx], &gfx);
                 charTexIdx += FONT_CHAR_TEX_SIZE;
 
@@ -3151,6 +3160,8 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
         ACTOR_OCEFF_WIPE,  ACTOR_OCEFF_STORM, ACTOR_OCEFF_WIPE4,
     };
     static s16 sOcarinaEffectActorParams[] = { 0x0000, 0x0000, 0x0000, 0x0000, 0x0001, 0x0000, 0x0000 };
+    // Controller icon style: icon kind of each ocarina note (A, C-Down, C-Right, C-Left, C-Up), see RemakeHud_Icon
+    static const int sOcarinaNoteKinds[] = { 0, 7, 9, 8, 6 };
     static void* sOcarinaNoteTextures[] = {
         gOcarinaBtnIconATex,     gOcarinaBtnIconCDownTex, gOcarinaBtnIconCRightTex,
         gOcarinaBtnIconCLeftTex, gOcarinaBtnIconCUpTex,
@@ -4221,6 +4232,10 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                     gDPSetPrimColor(gfx++, 0, 0, 150, 150, 150, 150);
                     gDPSetEnvColor(gfx++, 10, 10, 10, 0);
 
+                    if (RemakeHud_Icon(sOcarinaNoteKinds[gOcarinaSongButtons[g].buttonsIndex[i]], notePosX,
+                                       R_OCARINA_NOTES_YPOS(gOcarinaSongButtons[g].buttonsIndex[i]), 16, 150)) {
+                        continue;
+                    }
                     gDPLoadTextureBlock(gfx++, sOcarinaNoteTextures[gOcarinaSongButtons[g].buttonsIndex[i]],
                                         G_IM_FMT_IA, G_IM_SIZ_8b, 16, 16, 0, G_TX_NOMIRROR | G_TX_WRAP,
                                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
@@ -4272,6 +4287,11 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                         gDPSetEnvColor(gfx++, sOcarinaNoteCBtnEnv.r, sOcarinaNoteCBtnEnv.g, sOcarinaNoteCBtnEnv.b, 0);
                     }
 
+                    if (RemakeHud_Icon(sOcarinaNoteKinds[sOcarinaButtonIndexBuf[i]], notePosX,
+                                       R_OCARINA_NOTES_YPOS(sOcarinaButtonIndexBuf[i]), 16,
+                                       sOcarinaNotesAlphaValues[i])) {
+                        continue;
+                    }
                     gDPLoadTextureBlock(gfx++, sOcarinaNoteTextures[sOcarinaButtonIndexBuf[i]], G_IM_FMT_IA,
                                         G_IM_SIZ_8b, 16, 16, 0, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP,
                                         G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);

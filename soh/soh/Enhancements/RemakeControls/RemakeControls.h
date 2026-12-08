@@ -17,6 +17,7 @@ void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 
 // HUD button style (gEnhancements.RemakeHudStyle): 0 = original (N64), 1 = Xbox, 2 = PlayStation, 3 = Switch.
 int RemakeHud_Style(void);
+int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 // Colour of the circle behind the attack (which = 0, the game's B button) or the action (which = 1, A button) button
 // in the chosen style. Returns 1 and fills rgb[3] when the style wants to override the colour.
 int RemakeHud_ButtonColor(int which, unsigned char* rgb);

@@ -777,6 +777,19 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", "Controls", 2);
+    static const std::map<int32_t, const char*> buttonIconStyles = { { 0, "Original (N64)" },
+                                                                    { 1, "Xbox" },
+                                                                    { 2, "PlayStation" },
+                                                                    { 3, "Switch" },
+                                                                    { 4, "ReDemake" } };
+    AddWidget(path, "Button Icon Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeHudStyle"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
+            "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
+            "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
+            "controller's symbols and colours. ReDemake uses light keys with dark letters. Face buttons always "
+            "match the gamepad button that is really bound; Original keeps the N64 look."));
     AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
         .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "

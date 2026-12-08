@@ -168,7 +168,7 @@ int ButtonFamily() {
     // A chosen HUD style (Xbox / PlayStation / Switch) decides the names too.
     const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     if (hudStyle > 0) {
-        return hudStyle - 1;
+        return hudStyle == 4 ? 0 : hudStyle - 1;
     }
     const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
     if (mode > 0) {
@@ -751,14 +751,19 @@ FaceLook GetFaceLook(int style, int face) {
                                          { "Y", 0, 0, 185, 95 },
                                          { "X", 0, 0, 160, 225 } };
     face = face < 0 ? 0 : (face > 3 ? 3 : face);
-    return style == 2 ? kPlay[face] : (style == 3 ? kSwitch[face] : kXbox[face]);
+    return style == 2 ? kPlay[face] : (style == 3 ? kSwitch[face] : kXbox[face]); // style 4 (ReDemake) = Xbox letters
 }
 
-void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha) {
+void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha, bool redemake = false) {
     const int a = (int)(255.0f * alpha);
-    const ImU32 col = IM_COL32(look.r, look.g, look.b, a);
-    dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
-    dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+    const ImU32 col = redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(look.r, look.g, look.b, a);
+    if (redemake) {
+        // ReDemake look: light key with a dark letter, like its corner item keys
+        dl->AddCircleFilled(c, r, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), 24);
+    } else {
+        dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
+        dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+    }
     if (look.label != nullptr) {
         ImFont* font = ImGui::GetFont();
         const float fs = r * 1.35f;
@@ -798,7 +803,61 @@ void DrawHudSlot(const HudSlot& slot, int which, int style) {
     const float br = r * 0.52f;
     // Badge on the upper left rim of the circle
     DrawFaceSymbol(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, GetFaceLook(style, HudFace(which)),
-                   (float)slot.alpha / 255.0f);
+                   (float)slot.alpha / 255.0f, style == 4);
+}
+
+// Icon kinds, in the order of the message font glyphs 0x9F.. ([A] [B] [C] [L] [R] [Z] [C-Up] [C-Down] [C-Left] [C-Right])
+enum IconKind { IK_A, IK_B, IK_C, IK_L, IK_R, IK_Z, IK_CUP, IK_CDOWN, IK_CLEFT, IK_CRIGHT, IK_START, IK_COUNT };
+
+// Draws the controller symbol for an N64 button. Face buttons come from the live binding; shoulders, triggers and
+// Start use the ReDemake layout names. Returns false for kinds that have no symbol (the original is kept).
+bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha) {
+    static const CONTROLLERBUTTONS_T kMask[IK_COUNT] = { BTN_A,     BTN_B,     0,         BTN_L,  BTN_R,    BTN_Z,
+                                                         BTN_CUP,   BTN_CDOWN, BTN_CLEFT, BTN_CRIGHT, BTN_START };
+    if (kind < 0 || kind >= IK_COUNT || kind == IK_C) {
+        return false;
+    }
+    const bool redemake = style == 4;
+    const int family = style == 4 ? 0 : (style - 1); // 0 Xbox, 1 PlayStation, 2 Switch
+    // Face button bound to this N64 button (-1 = none)
+    static const int kFaceFallback[IK_COUNT] = { 0, 3, -1, -1, -1, -1, -1, 2, -1, -1, -1 };
+    int face = -1;
+    if (kMask[kind] != 0) {
+        face = LiveFace(kMask[kind], kFaceFallback[kind]);
+    }
+    if (face >= 0) {
+        DrawFaceSymbol(dl, c, r, GetFaceLook(style, face), alpha, redemake);
+        return true;
+    }
+    static const char* kNames[IK_COUNT][3] = {
+        { "A", "A", "A" },       { "B", "B", "B" },       { "", "", "" },      { "LB", "L1", "L" },
+        { "View", "Share", "-" }, { "LT", "L2", "ZL" },   { "RT", "R2", "ZR" }, { "", "", "" },
+        { "LB", "L1", "L" },     { "RB", "R1", "R" },     { "Menu", "Opts", "+" },
+    };
+    const char* text = kNames[kind][family < 0 ? 0 : (family > 2 ? 2 : family)];
+    if (text[0] == 0) {
+        return false;
+    }
+    ImFont* font = ImGui::GetFont();
+    float fs = r * 1.05f;
+    ImVec2 ts = font->CalcTextSizeA(fs, 1000.0f, 0.0f, text);
+    if (ts.x > r * 2.7f) {
+        fs *= (r * 2.7f) / ts.x;
+        ts = font->CalcTextSizeA(fs, 1000.0f, 0.0f, text);
+    }
+    const float hw = fmaxf(r, ts.x * 0.5f + r * 0.35f);
+    const ImVec2 mn(c.x - hw, c.y - r * 0.85f);
+    const ImVec2 mx(c.x + hw, c.y + r * 0.85f);
+    const int a = (int)(255.0f * alpha);
+    if (redemake) {
+        dl->AddRectFilled(mn, mx, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), r * 0.45f);
+    } else {
+        dl->AddRectFilled(mn, mx, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), r * 0.45f);
+        dl->AddRect(mn, mx, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), r * 0.45f, 0, fmaxf(1.0f, r * 0.12f));
+    }
+    dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
+                redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(255, 255, 255, a), text);
+    return true;
 }
 
 void DrawHudButtons() {
@@ -825,7 +884,7 @@ extern "C" int RemakeHud_Style(void) {
 
 extern "C" int RemakeHud_ButtonColor(int which, unsigned char* rgb) {
     const int style = RemakeHud_Style();
-    if (style <= 0 || rgb == nullptr) {
+    if (style <= 0 || style == 4 || rgb == nullptr) {
         return 0;
     }
     const FaceLook look = GetFaceLook(style, HudFace(which));
@@ -841,4 +900,23 @@ extern "C" void RemakeHud_SetB(int cx, int cy, int radius, int alpha) {
 
 extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
     sHudA = { cx, cy, radius, alpha, sHudFrame };
+}
+
+// Draws the symbol of an N64 button at a HUD position (320x240 units, top-left x/y and size). Used by the dialog
+// text and the ocarina notes. Returns 1 when the symbol is handled here (the caller skips the original glyph).
+extern "C" int RemakeHud_Icon(int kind, int x, int y, int size, int alpha) {
+    const int style = RemakeHud_Style();
+    if (style <= 0 || kind < 0 || kind >= IK_COUNT || kind == IK_C || alpha <= 2) {
+        return 0;
+    }
+    if (sMenuOpen || ImGui::GetCurrentContext() == nullptr) {
+        return 0;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float unit = vp->Size.y / 240.0f;
+    const float r = (float)size * 0.5f * 0.92f * unit;
+    const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)x + (float)size * 0.5f - 160.0f) * unit,
+                   vp->Pos.y + ((float)y + (float)size * 0.5f) * unit);
+    return DrawKeyIcon(dl, c, r, style, kind, (float)alpha / 255.0f) ? 1 : 0;
 }
