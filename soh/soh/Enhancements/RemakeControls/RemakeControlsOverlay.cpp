@@ -732,7 +732,7 @@ HudSlot sHudB;
 HudSlot sHudA;
 int sHudFrame = 0;
 
-// Face index as SDL numbers them: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top).
+// Face index of the symbol: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top). SDL X/Y are swapped on this port (see below).
 int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
     auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
     auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
@@ -749,6 +749,14 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
         int sdlButton = 0;
         if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
             sdlButton <= 3) {
+            // On this port the physical X and Y are the other way round from the SDL numbers (X attacks, Y jumps),
+            // so the symbols swap the two left/top buttons.
+            if (sdlButton == 2) {
+                return 3;
+            }
+            if (sdlButton == 3) {
+                return 2;
+            }
             return sdlButton;
         }
     }
@@ -756,8 +764,8 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
 }
 
 int HudFace(int which) {
-    // Fallback = the ReDemake layout: Y attacks (N64 B), A acts (N64 A).
-    return which == 0 ? LiveFace(BTN_B, 3) : LiveFace(BTN_A, 0);
+    // Fallback = the ReDemake layout on this port: X attacks (N64 B), A acts (N64 A).
+    return which == 0 ? LiveFace(BTN_B, 2) : LiveFace(BTN_A, 0);
 }
 
 struct FaceLook {
@@ -851,7 +859,7 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     const bool redemake = style == 4;
     const int family = style == 4 ? 0 : (style - 1); // 0 Xbox, 1 PlayStation, 2 Switch
     // Face button bound to this N64 button (-1 = none)
-    static const int kFaceFallback[IK_COUNT] = { 0, 3, -1, -1, -1, -1, -1, 2, -1, -1, -1 };
+    static const int kFaceFallback[IK_COUNT] = { 0, 2, -1, -1, -1, -1, -1, 3, -1, -1, -1 };
     int face = -1;
     if (kMask[kind] != 0) {
         face = LiveFace(kMask[kind], kFaceFallback[kind]);
