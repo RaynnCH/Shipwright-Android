@@ -173,7 +173,8 @@ int ButtonFamily() {
     // A chosen HUD style (Xbox / PlayStation / Switch) decides the names too.
     const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     if (hudStyle > 0) {
-        return hudStyle == 4 ? 0 : hudStyle - 1;
+        // ReDemake: the layout option picks the family (Default / Xbox = Xbox names, Switch = Nintendo)
+        return hudStyle == 4 ? (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0) == 2 ? 2 : 0) : hudStyle - 1;
     }
     const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
     if (mode > 0) {
@@ -749,13 +750,15 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
         int sdlButton = 0;
         if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
             sdlButton <= 3) {
-            // On this port the physical X and Y are the other way round from the SDL numbers (X attacks, Y jumps),
-            // so the symbols swap the two left/top buttons.
-            if (sdlButton == 2) {
-                return 3;
-            }
-            if (sdlButton == 3) {
-                return 2;
+            // ReDemake style only: its X attacks and Y jumps, the other way round from the SDL numbers, so the
+            // symbols swap the left and top buttons. The other styles show the SDL positions as they are.
+            if (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4) {
+                if (sdlButton == 2) {
+                    return 3;
+                }
+                if (sdlButton == 3) {
+                    return 2;
+                }
             }
             return sdlButton;
         }
@@ -763,9 +766,25 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
     return fallback;
 }
 
+bool ReDemakeSwap() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4;
+}
+
+// Resolves the chosen style into the look to draw: which controller (1 Xbox, 2 PlayStation, 3 Switch) and whether
+// the ReDemake light keys are used. ReDemake has its own layout option: Default (light keys), Xbox, Switch.
+void ResolveLook(int style, int& look, bool& lightKeys) {
+    look = style;
+    lightKeys = false;
+    if (style == 4) {
+        const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
+        look = layout == 2 ? 3 : 1;
+        lightKeys = layout == 0;
+    }
+}
+
 int HudFace(int which) {
     // Fallback = the ReDemake layout on this port: X attacks (N64 B), A acts (N64 A).
-    return which == 0 ? LiveFace(BTN_B, 2) : LiveFace(BTN_A, 0);
+    return which == 0 ? LiveFace(BTN_B, ReDemakeSwap() ? 2 : 3) : LiveFace(BTN_A, 0);
 }
 
 struct FaceLook {
@@ -841,8 +860,11 @@ void DrawHudSlot(const HudSlot& slot, int which, int style) {
     const float r = (float)slot.radius * unit;
     const float br = r * 0.52f;
     // Badge on the upper left rim of the circle
-    DrawFaceSymbol(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, GetFaceLook(style, HudFace(which)),
-                   (float)slot.alpha / 255.0f, style == 4);
+    int look;
+    bool lightKeys;
+    ResolveLook(style, look, lightKeys);
+    DrawFaceSymbol(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, GetFaceLook(look, HudFace(which)),
+                   (float)slot.alpha / 255.0f, lightKeys);
 }
 
 // Icon kinds, in the order of the message font glyphs 0x9F.. ([A] [B] [C] [L] [R] [Z] [C-Up] [C-Down] [C-Left] [C-Right])
@@ -856,16 +878,19 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     if (kind < 0 || kind >= IK_COUNT || kind == IK_C) {
         return false;
     }
-    const bool redemake = style == 4;
-    const int family = style == 4 ? 0 : (style - 1); // 0 Xbox, 1 PlayStation, 2 Switch
+    int look;
+    bool redemake;
+    ResolveLook(style, look, redemake);
+    const int family = look - 1; // 0 Xbox, 1 PlayStation, 2 Switch
     // Face button bound to this N64 button (-1 = none)
-    static const int kFaceFallback[IK_COUNT] = { 0, 2, -1, -1, -1, -1, -1, 3, -1, -1, -1 };
+    const bool swap = ReDemakeSwap();
+    const int kFaceFallback[IK_COUNT] = { 0, swap ? 2 : 3, -1, -1, -1, -1, -1, swap ? 3 : 2, -1, -1, -1 };
     int face = -1;
     if (kMask[kind] != 0) {
         face = LiveFace(kMask[kind], kFaceFallback[kind]);
     }
     if (face >= 0) {
-        DrawFaceSymbol(dl, c, r, GetFaceLook(style, face), alpha, redemake);
+        DrawFaceSymbol(dl, c, r, GetFaceLook(look, face), alpha, redemake);
         return true;
     }
     static const char* kNames[IK_COUNT][3] = {
