@@ -28,6 +28,12 @@
 #include "soh/ShipUtils.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
+// Controller icon style (RemakeControlsOverlay.cpp)
+int RemakeHud_Style(void);
+int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
+int RemakeHud_Text(const char* text, int x, int y, int height, int alpha, int r, int g, int b);
+void RemakeHud_BeginFrame(void);
+
 #define MIN_QUEST (ResourceMgr_GameHasOriginal() ? QUEST_NORMAL : QUEST_MASTER)
 #define MAX_QUEST QUEST_SPEEDRUN_MASTER
 
@@ -3079,8 +3085,22 @@ void FileChoose_Main(GameState* thisx) {
     gFileSelectDrawFuncs[this->menuMode](&this->state);
     FrameInterpolation_StopRecord();
 
+    // Controller icon style: the "A Decision / B Back" image is replaced by icons and text drawn by the overlay
+    RemakeHud_BeginFrame();
+    bool remakeControlsText = false;
+    if (((this->configMode <= CM_NAME_ENTRY_TO_MAIN) || (this->configMode >= CM_UNUSED_DELAY)) &&
+        gSaveContext.language == LANGUAGE_ENG && RemakeHud_Style() != 0) {
+        const int a = this->controlsAlpha;
+        remakeControlsText = RemakeHud_Icon(0, 96, 204, 16, a) != 0;
+        if (remakeControlsText) {
+            RemakeHud_Text("Decision", 115, 206, 11, a, helpTextColor.r, helpTextColor.g, helpTextColor.b);
+            RemakeHud_Icon(1, 171, 204, 16, a);
+            RemakeHud_Text("Back", 190, 206, 11, a, helpTextColor.r, helpTextColor.g, helpTextColor.b);
+        }
+    }
+
     // do not draw controls text in the options menu
-    if ((this->configMode <= CM_NAME_ENTRY_TO_MAIN) || (this->configMode >= CM_UNUSED_DELAY)) {
+    if (!remakeControlsText && ((this->configMode <= CM_NAME_ENTRY_TO_MAIN) || (this->configMode >= CM_UNUSED_DELAY))) {
         Gfx_SetupDL_39Opa(this->state.gfxCtx);
 
         gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,

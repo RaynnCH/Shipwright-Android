@@ -19,6 +19,7 @@ void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 int RemakeHud_Style(void);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 void RemakeHud_BeginFrame(void);
+int RemakeHud_Text(const char* text, int x, int y, int height, int alpha, int r, int g, int b);
 // Colour of the circle behind the attack (which = 0, the game's B button) or the action (which = 1, A button) button
 // in the chosen style. Returns 1 and fills rgb[3] when the style wants to override the colour.
 int RemakeHud_ButtonColor(int which, unsigned char* rgb);

@@ -6,6 +6,8 @@
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
 #include <fast/Fast3dGui.h>
+#include <fast/Fast3dWindow.h>
+#include <fast/interpreter.h>
 #include <imgui.h>
 #include <SDL2/SDL.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -389,6 +391,29 @@ void DrawNaviIcon() {
 namespace {
 void DrawHudButtons();
 void DrawQueuedIcons();
+
+// Maps HUD units (320x240, x = 160 is the screen center) to screen pixels. The HUD is drawn over the game viewport,
+// which is not always the whole window (it can be a bit shorter), so the real viewport height gives the scale.
+struct HudMap {
+    float ox, oy, unit;
+    ImVec2 At(float hudX, float hudY) const {
+        return ImVec2(ox + hudX * unit, oy + hudY * unit);
+    }
+};
+
+HudMap GetHudMap() {
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    float h = vp->Size.y;
+    auto fastWnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(Ship::Context::GetRawInstance()->GetWindow());
+    if (fastWnd) {
+        auto interp = fastWnd->GetInterpreterWeak().lock();
+        if (interp && interp->mGameWindowViewport.height > 0 && (float)interp->mGameWindowViewport.height <= h) {
+            h = (float)interp->mGameWindowViewport.height;
+        }
+    }
+    const float unit = h / 240.0f;
+    return { vp->Pos.x + vp->Size.x * 0.5f - 160.0f * unit, vp->Pos.y + (vp->Size.y - h) * 0.5f, unit };
+}
 }
 
 extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
@@ -802,8 +827,9 @@ void DrawHudSlot(const HudSlot& slot, int which, int style) {
     }
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float unit = vp->Size.y / 240.0f; // 1 HUD unit
-    const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)slot.x - 160.0f) * unit, vp->Pos.y + (float)slot.y * unit);
+    const HudMap map = GetHudMap();
+    const float unit = map.unit; // 1 HUD unit
+    const ImVec2 c = map.At((float)slot.x, (float)slot.y);
     const float r = (float)slot.radius * unit;
     const float br = r * 0.52f;
     // Badge on the upper left rim of the circle
@@ -913,6 +939,8 @@ extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
 namespace {
 struct QueuedIcon {
     int kind, x, y, size, alpha;
+    char text[32]; // kind -1 = plain text (height = size)
+    unsigned char r, g, b;
 };
 std::mutex sIconMutex;
 std::vector<QueuedIcon> sIconBack;
@@ -938,11 +966,20 @@ void DrawQueuedIcons() {
         return;
     }
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float unit = vp->Size.y / 240.0f;
+    const HudMap map = GetHudMap();
+    const float unit = map.unit;
     for (const QueuedIcon& ic : icons) {
+        if (ic.kind < 0) {
+            ImFont* font = ImGui::GetFont();
+            const float fs = (float)ic.size * unit;
+            const ImVec2 p = map.At((float)ic.x, (float)ic.y);
+            const int a = ic.alpha;
+            dl->AddText(font, fs, ImVec2(p.x + 1.5f, p.y + 1.5f), IM_COL32(0, 0, 0, a), ic.text);
+            dl->AddText(font, fs, p, IM_COL32(ic.r, ic.g, ic.b, a), ic.text);
+            continue;
+        }
         const float r = (float)ic.size * 0.5f * 0.92f * unit;
-        const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)ic.x + (float)ic.size * 0.5f - 160.0f) * unit,
-                       vp->Pos.y + ((float)ic.y + (float)ic.size * 0.5f) * unit);
+        const ImVec2 c = map.At((float)ic.x + (float)ic.size * 0.5f, (float)ic.y + (float)ic.size * 0.5f);
         DrawKeyIcon(dl, c, r, style, ic.kind, (float)ic.alpha / 255.0f);
     }
 }
@@ -957,7 +994,35 @@ extern "C" int RemakeHud_Icon(int kind, int x, int y, int size, int alpha) {
     }
     std::lock_guard<std::mutex> lock(sIconMutex);
     if (sIconBack.size() < 256) {
-        sIconBack.push_back({ kind, x, y, size, alpha });
+        QueuedIcon ic = {};
+        ic.kind = kind;
+        ic.x = x;
+        ic.y = y;
+        ic.size = size;
+        ic.alpha = alpha;
+        sIconBack.push_back(ic);
+    }
+    return 1;
+}
+
+// Plain text next to the icons (file select prompts). Returns 1 when the style is on.
+extern "C" int RemakeHud_Text(const char* text, int x, int y, int height, int alpha, int r, int g, int b) {
+    if (RemakeHud_Style() <= 0 || text == nullptr || alpha <= 2) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(sIconMutex);
+    if (sIconBack.size() < 256) {
+        QueuedIcon ic = {};
+        ic.kind = -1;
+        ic.x = x;
+        ic.y = y;
+        ic.size = height;
+        ic.alpha = alpha;
+        ic.r = (unsigned char)r;
+        ic.g = (unsigned char)g;
+        ic.b = (unsigned char)b;
+        snprintf(ic.text, sizeof(ic.text), "%s", text);
+        sIconBack.push_back(ic);
     }
     return 1;
 }
