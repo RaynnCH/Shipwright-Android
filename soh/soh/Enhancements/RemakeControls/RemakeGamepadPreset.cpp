@@ -96,8 +96,8 @@ extern "C" void RemakeGamepadPreset_Draw() {
             "keyboard bindings are not changed. Same layout as the original ReDemake.\n\n"
             "  LT (ZL)  ->  Z (target)\n  RT (ZR)  ->  C-Up (use the focused item)\n"
             "  LB (L)  ->  C-Left (item carousel / previous item)\n  RB (R)  ->  C-Right (item carousel / next item)\n"
-            "  Y  ->  B (attack)\n  X  ->  C-Down (jump)\n  A  ->  A (actions)\n  B  ->  L (put away)\n"
-            "  View (Back)  ->  R (raise the shield)\n  Menu (Start)  ->  Start\n\n"
+            "  X  ->  B (attack)\n  Y  ->  C-Down (jump)\n  A  ->  A (actions)\n  B  ->  L (put away)\n"
+            "  Menu (Start)  ->  Start\n\n"
             "While the carousel is open, D-Pad left / right also pick the previous / next item.\n"
             "To undo, use Set Defaults in the controller editor.");
         ImGui::Spacing();

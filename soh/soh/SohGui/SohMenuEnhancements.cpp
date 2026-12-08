@@ -209,8 +209,8 @@ static void DrawItemSwitchGuide() {
     ImGui::BulletText("Change the focused item: press LB or RB and keep holding it. The game pauses and the item list opens. The first press only opens the list.");
     ImGui::BulletText("While it is open and a shoulder button is still held: tap LB for the previous item, RB for the next one. D-Pad left / right do the same.");
     ImGui::BulletText("Release the shoulder buttons to close the list. The item you stopped on is now focused.");
-    ImGui::BulletText("Sort the list by item type: press Y (the N64 B button in the preset) while the list is open.");
-    ImGui::BulletText("Jump: press X (Square). It is the old C-Down button. Not available with the shield raised, in water or while carrying something.");
+    ImGui::BulletText("Sort the list by item type: press X (the N64 B button in the preset) while the list is open.");
+    ImGui::BulletText("Jump: press Y (Triangle). It is the old C-Down button. Not available with the shield raised, in water or while carrying something.");
     ImGui::Spacing();
     ImGui::TextWrapped("Button layout (Gamepad Layout Preset above applies it for you)");
     if (ImGui::BeginTable("##ItemSwitchGuide", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
@@ -224,11 +224,10 @@ static void DrawItemSwitchGuide() {
             { "Open list / previous item", "LB", "L1", "C-Left" },
             { "Open list / next item", "RB", "R1", "C-Right" },
             { "Pick while the list is open", "D-Pad left / right", "D-Pad left / right", "D-Pad" },
-            { "Attack with the sword", "Y", "Triangle", "B" },
-            { "Jump", "X", "Square", "C-Down" },
+            { "Attack with the sword", "X", "Square", "B" },
+            { "Jump", "Y", "Triangle", "C-Down" },
             { "Action, talk, roll", "A", "Cross", "A" },
             { "Put the weapon away", "B", "Circle", "L" },
-            { "Shield", "View", "Share / Touchpad", "R" },
             { "Target (lock on)", "LT", "L2", "Z" },
             { "Pause menu", "Menu", "Options", "Start" },
         };
