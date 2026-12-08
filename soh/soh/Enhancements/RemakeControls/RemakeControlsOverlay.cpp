@@ -13,6 +13,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <chrono>
+#include <mutex>
+#include <vector>
 #include <memory>
 
 extern "C" {
@@ -385,6 +388,7 @@ void DrawNaviIcon() {
 // Called by Interface_Draw (z_parameter.c) every frame.
 namespace {
 void DrawHudButtons();
+void DrawQueuedIcons();
 }
 
 extern "C" void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit) {
@@ -403,6 +407,7 @@ void RemakeControlsOverlay_Draw() {
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     DrawHudButtons();
+    DrawQueuedIcons();
     const ImGuiIO& io = ImGui::GetIO();
     const float dt = fminf(io.DeltaTime, 0.1f);
 
@@ -902,21 +907,64 @@ extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
     sHudA = { cx, cy, radius, alpha, sHudFrame };
 }
 
-// Draws the symbol of an N64 button at a HUD position (320x240 units, top-left x/y and size). Used by the dialog
-// text and the ocarina notes. Returns 1 when the symbol is handled here (the caller skips the original glyph).
+// Icons asked for by the game code (dialog text, ocarina notes). The game code must NOT touch ImGui, so it only queues
+// them here; RemakeControlsOverlay_Draw draws them from the GUI pass. The queue is double buffered: the game fills the
+// back list during Play_Draw, RemakeHud_BeginFrame (start of Play_DrawOverlayElements) publishes it.
+namespace {
+struct QueuedIcon {
+    int kind, x, y, size, alpha;
+};
+std::mutex sIconMutex;
+std::vector<QueuedIcon> sIconBack;
+std::vector<QueuedIcon> sIconFront;
+std::chrono::steady_clock::time_point sIconPublished;
+
+void DrawQueuedIcons() {
+    const int style = RemakeHud_Style();
+    std::vector<QueuedIcon> icons;
+    {
+        std::lock_guard<std::mutex> lock(sIconMutex);
+        // Stale after 150 ms (dialog closed, game paused, no more Play_Draw): draw nothing.
+        if (std::chrono::steady_clock::now() - sIconPublished > std::chrono::milliseconds(150)) {
+            return;
+        }
+        icons = sIconFront;
+    }
+    if (style <= 0 || sMenuOpen || icons.empty()) {
+        return;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (vp == nullptr || vp->Size.y <= 1.0f) {
+        return;
+    }
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float unit = vp->Size.y / 240.0f;
+    for (const QueuedIcon& ic : icons) {
+        const float r = (float)ic.size * 0.5f * 0.92f * unit;
+        const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)ic.x + (float)ic.size * 0.5f - 160.0f) * unit,
+                       vp->Pos.y + ((float)ic.y + (float)ic.size * 0.5f) * unit);
+        DrawKeyIcon(dl, c, r, style, ic.kind, (float)ic.alpha / 255.0f);
+    }
+}
+} // namespace
+
+// Called by the game code to place the symbol of an N64 button at a HUD position (320x240 units, top-left x/y and
+// size). Returns 1 when the symbol will be drawn by the overlay (the caller skips the original glyph).
 extern "C" int RemakeHud_Icon(int kind, int x, int y, int size, int alpha) {
     const int style = RemakeHud_Style();
     if (style <= 0 || kind < 0 || kind >= IK_COUNT || kind == IK_C || alpha <= 2) {
         return 0;
     }
-    if (sMenuOpen || ImGui::GetCurrentContext() == nullptr) {
-        return 0;
+    std::lock_guard<std::mutex> lock(sIconMutex);
+    if (sIconBack.size() < 256) {
+        sIconBack.push_back({ kind, x, y, size, alpha });
     }
-    ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const float unit = vp->Size.y / 240.0f;
-    const float r = (float)size * 0.5f * 0.92f * unit;
-    const ImVec2 c(vp->Pos.x + vp->Size.x * 0.5f + ((float)x + (float)size * 0.5f - 160.0f) * unit,
-                   vp->Pos.y + ((float)y + (float)size * 0.5f) * unit);
-    return DrawKeyIcon(dl, c, r, style, kind, (float)alpha / 255.0f) ? 1 : 0;
+    return 1;
+}
+
+extern "C" void RemakeHud_BeginFrame(void) {
+    std::lock_guard<std::mutex> lock(sIconMutex);
+    sIconFront.swap(sIconBack);
+    sIconBack.clear();
+    sIconPublished = std::chrono::steady_clock::now();
 }

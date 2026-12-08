@@ -1307,7 +1307,10 @@ skip:
     }
 }
 
+void RemakeHud_BeginFrame(void);
+
 void Play_DrawOverlayElements(PlayState* play) {
+    RemakeHud_BeginFrame(); // publishes the controller icons queued by the previous frame's dialog / ocarina draw
     if ((play->pauseCtx.state != 0) || (play->pauseCtx.debugState != 0)) {
         KaleidoScopeCall_Draw(play);
     }
