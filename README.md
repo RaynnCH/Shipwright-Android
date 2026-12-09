@@ -1,3 +1,22 @@
+# Android port (RaynnCH/Shipwright-Android)
+
+This repository is an Android port of Ship of Harkinian (package `com.raynnch.soh`, arm64-v8a, data folder `/storage/emulated/0/SOHR`). The sections below this one are the original Ship of Harkinian README for PC.
+
+* **Features branch:** [`build/gameplay-overhaul`](https://github.com/RaynnCH/Shipwright-Android/tree/build/gameplay-overhaul) has the ReDemake tab (Modern Item Switching, Sprint, Third Person Aim, tabbed pause menu), the Button Icon Style option (Xbox, PlayStation, Switch, ReDemake) and the touch menu work. Read its README for the feature list, install steps and known issues. A Bahasa Indonesia version is [here](https://github.com/RaynnCH/Shipwright-Android/blob/build/gameplay-overhaul/README.id.md).
+* **This branch (`main`)** is the base Android port.
+* **Status:** beta, tested on one Android device only.
+
+### Sources
+| Part | Source |
+| - | - |
+| Game | [HarbourMasters/Shipwright](https://github.com/HarbourMasters/Shipwright) and [Kenix3/libultraship](https://github.com/Kenix3/libultraship) |
+| Android port (base) | [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports), release `9.3.1-android.4` |
+| Custom addon by Raynn | This repository, [RaynnCH/Shipwright-Android](https://github.com/RaynnCH/Shipwright-Android) |
+
+The remake-style features follow [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake). You must provide your own legally obtained copy of *Ocarina of Time*. This project is not affiliated with Nintendo.
+
+---
+
 ![Ship of Harkinian](docs/shiptitle.darkmode.png#gh-dark-mode-only)
 ![Ship of Harkinian](docs/shiptitle.lightmode.png#gh-light-mode-only)
 
