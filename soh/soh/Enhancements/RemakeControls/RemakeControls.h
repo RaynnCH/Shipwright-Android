@@ -47,3 +47,4 @@ bool RemakeControls_IsSortByType();
 // Also draws the focused item in the top-right corner (replaces the C buttons on the HUD).
 void RemakeControlsOverlay_Draw();
 void RemakeControlsOverlay_SetMenuOpen(bool open);
+bool RemakeControlsOverlay_IsMenuOpen();

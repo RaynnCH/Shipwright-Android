@@ -433,6 +433,10 @@ void RemakeControlsOverlay_SetMenuOpen(bool open) {
     sMenuOpen = open;
 }
 
+bool RemakeControlsOverlay_IsMenuOpen() {
+    return sMenuOpen;
+}
+
 void RemakeControlsOverlay_Draw() {
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();

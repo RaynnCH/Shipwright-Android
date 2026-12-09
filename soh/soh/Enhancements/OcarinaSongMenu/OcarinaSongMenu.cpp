@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "OcarinaSongMenu.h"
+#include "soh/Enhancements/RemakeControls/RemakeControls.h"
 #include "soh/OTRGlobals.h"
 #include "textures/parameter_static/parameter_static.h"
 
@@ -427,7 +428,7 @@ void DrawOpenHint() {
     ImVec2 ts = ImGui::CalcTextSize(text);
     const float padX = 16.0f, padY = 8.0f;
     float cx = vp->Pos.x + vp->Size.x * 0.5f;
-    float y = vp->Pos.y + vp->Size.y * 0.93f;
+    float y = vp->Pos.y + vp->Size.y * 0.14f; // longe dos botões de toque (Settings/Start) embaixo
     ImVec2 pMin(cx - ts.x * 0.5f - padX, y - padY);
     ImVec2 pMax(cx + ts.x * 0.5f + padX, y + ts.y + padY);
     dl->AddRectFilled(pMin, pMax, IM_COL32(0, 0, 0, 150), 12.0f);
@@ -516,7 +517,10 @@ void DrawMenu() {
     // ---- Dicas de botão ----
     const char* hint = "D-Pad Left/Right: select      Z: listen to the melody      D-Pad Down: close";
     ImVec2 hsz = ImGui::CalcTextSize(hint);
-    dl->AddText(ImVec2((pMin.x + pMax.x - hsz.x) * 0.5f, pMax.y + 10), IM_COL32_WHITE, hint);
+    // Acima do pergaminho (embaixo ficam os botões de toque Settings/Start)
+    float hx = (pMin.x + pMax.x - hsz.x) * 0.5f, hy = pMin.y - hsz.y - 14.0f;
+    dl->AddRectFilled(ImVec2(hx - 12, hy - 6), ImVec2(hx + hsz.x + 12, hy + hsz.y + 6), IM_COL32(0, 0, 0, 150), 10.0f);
+    dl->AddText(ImVec2(hx, hy), IM_COL32_WHITE, hint);
 }
 
 } // namespace
@@ -578,7 +582,8 @@ void OcarinaSongMenuWindow::DrawElement() {
     }
 
     // ESC abre o menu do Ship of Harkinian: fecha o menu de músicas para não ficar por cima dele
-    if (sOpen && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    // Menu do SoH aberto (qualquer forma, inclusive toque): também fecha
+    if (sOpen && (RemakeControlsOverlay_IsMenuOpen() || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
         CloseMenu();
         return;
     }
@@ -591,7 +596,9 @@ void OcarinaSongMenuWindow::DrawElement() {
         }
     }
     if (!sOpen) {
-        DrawOpenHint();
+        if (!RemakeControlsOverlay_IsMenuOpen()) {
+            DrawOpenHint();
+        }
         return;
     }
 

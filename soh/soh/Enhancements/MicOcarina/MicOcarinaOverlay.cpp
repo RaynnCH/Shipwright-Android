@@ -1,6 +1,7 @@
 // Indicadores visuais do ocarina por microfone: faixas de luz e ícone de status no topo da tela.
 #include "MicOcarinaOverlay.h"
 #include "MicOcarina.h"
+#include "soh/Enhancements/RemakeControls/RemakeControls.h"
 
 #include <imgui.h>
 #ifndef IM_PI
@@ -139,7 +140,8 @@ void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
 
 void MicOcarinaOverlay_Draw(bool micEnabled, bool showStreaks, bool showStatus) {
     // Tudo isto só existe enquanto o jogador está com o ocarina em uso no jogo.
-    if (!AudioOcarina_IsActive()) {
+    // Não desenhar por cima do menu do SoH
+    if (!AudioOcarina_IsActive() || RemakeControlsOverlay_IsMenuOpen()) {
         gStreaks.clear();
         gSpawnAcc = 0.0f;
         return;
