@@ -779,6 +779,29 @@ bool ReDemakeSwap() {
     return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4;
 }
 
+// SDL button index of the first gamepad binding of an N64 button (SDL2 numbering: 9 LB, 10 RB, 11-14 D-pad
+// up / down / left / right), or -1 when there is none.
+int LiveSdlButton(CONTROLLERBUTTONS_T bitmask) {
+    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
+    auto button = controller ? controller->GetButton(bitmask) : nullptr;
+    if (!button) {
+        return -1;
+    }
+    for (const auto& entry : button->GetAllButtonMappings()) {
+        if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) {
+            continue;
+        }
+        int port = 0;
+        int bit = 0;
+        int sdlButton = 0;
+        if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0) {
+            return sdlButton;
+        }
+    }
+    return -1;
+}
+
 // Resolves the chosen style into the look to draw: which controller (1 Xbox, 2 PlayStation, 3 Switch) and whether
 // the ReDemake light keys are used. ReDemake has its own layout option: Default (light keys), Xbox, Switch.
 void ResolveLook(int style, int& look, bool& lightKeys) {
@@ -857,7 +880,7 @@ void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, flo
     }
 }
 
-bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha);
+bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha, bool ocarina = false);
 void DrawHudSlot(const HudSlot& slot, int which, int style, bool pauseMode);
 void DrawHudSlotImpl(const HudSlot& slot, int which, int style, bool pauseMode);
 void DrawHudSlot(const HudSlot& slot, int which, int style, bool pauseMode) {
@@ -893,7 +916,26 @@ enum IconKind { IK_A, IK_B, IK_C, IK_L, IK_R, IK_Z, IK_CUP, IK_CDOWN, IK_CLEFT, 
 
 // Draws the controller symbol for an N64 button. Face buttons come from the live binding; shoulders, triggers and
 // Start use the ReDemake layout names. Returns false for kinds that have no symbol (the original is kept).
-bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha) {
+// D-pad badge: a plus-shaped pad with one arm lit. dir: 0 up, 1 down, 2 left, 3 right.
+void DrawDpadSymbol(ImDrawList* dl, ImVec2 c, float r, int dir, float alpha, bool redemake) {
+    if (redemake) {
+        dl->AddCircleFilled(c, r, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), 24);
+    } else {
+        dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
+        dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+    }
+    const ImU32 base = redemake ? IM_COL32(165, 165, 165, (int)(255.0f * alpha)) : IM_COL32(105, 105, 112, (int)(255.0f * alpha));
+    const ImU32 lit = redemake ? IM_COL32(30, 30, 30, (int)(255.0f * alpha)) : IM_COL32(255, 255, 255, (int)(255.0f * alpha));
+    const float k = r * 0.66f; // arm length
+    const float w = r * 0.21f; // half width
+    const ImVec2 mn[4] = { ImVec2(c.x - w, c.y - k), ImVec2(c.x - w, c.y), ImVec2(c.x - k, c.y - w), ImVec2(c.x, c.y - w) };
+    const ImVec2 mx[4] = { ImVec2(c.x + w, c.y), ImVec2(c.x + w, c.y + k), ImVec2(c.x, c.y + w), ImVec2(c.x + k, c.y + w) };
+    for (int i = 0; i < 4; i++) {
+        dl->AddRectFilled(mn[i], mx[i], i == dir ? lit : base, w * 0.35f);
+    }
+}
+
+bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha, bool ocarina) {
     static const CONTROLLERBUTTONS_T kMask[IK_COUNT] = { BTN_A,     BTN_B,     0,         BTN_L,  BTN_R,    BTN_Z,
                                                          BTN_CUP,   BTN_CDOWN, BTN_CLEFT, BTN_CRIGHT, BTN_START };
     if (kind < 0 || kind >= IK_COUNT || kind == IK_C) {
@@ -903,6 +945,27 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     bool redemake;
     ResolveLook(style, look, redemake);
     const int family = look - 1; // 0 Xbox, 1 PlayStation, 2 Switch
+    // C buttons: show what is really used. Ocarina notes follow the "D-Pad" ocarina option; otherwise the live
+    // gamepad binding decides (D-pad direction, or LB / RB), and the layout names below are only the fallback.
+    if (kind == IK_CUP || kind == IK_CDOWN || kind == IK_CLEFT || kind == IK_CRIGHT) {
+        int dir = -1; // 0 up, 1 down, 2 left, 3 right
+        if (ocarina && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
+            dir = kind == IK_CUP ? 0 : (kind == IK_CDOWN ? 1 : (kind == IK_CLEFT ? 2 : 3));
+        } else {
+            const int sb = LiveSdlButton(kMask[kind]);
+            if (sb >= 11 && sb <= 14) {
+                dir = sb - 11;
+            } else if (sb == 9) {
+                kind = IK_CLEFT; // text "LB" / "L1" / "L"
+            } else if (sb == 10) {
+                kind = IK_CRIGHT; // text "RB" / "R1" / "R"
+            }
+        }
+        if (dir >= 0) {
+            DrawDpadSymbol(dl, c, r, dir, alpha, redemake);
+            return true;
+        }
+    }
     // Face button bound to this N64 button (-1 = none)
     const bool swap = ReDemakeSwap();
     const int kFaceFallback[IK_COUNT] = { 0, swap ? 2 : 3, -1, -1, -1, -1, -1, swap ? 3 : 2, -1, -1, -1 };
@@ -1036,7 +1099,7 @@ void DrawQueuedIcons() {
     const HudMap map = GetHudMap();
     const float unit = map.unit;
     for (const QueuedIcon& ic : icons) {
-        if (ic.kind >= 0x100) {
+        if (ic.kind >= 0x100 && ic.kind < 0x200) {
             // Page arrow of the pause screen: cover the N64 letter with a disc, then the key on top
             const float rr = (float)ic.size * 0.5f * 0.92f * unit;
             const ImVec2 cc = map.At((float)ic.x + (float)ic.size * 0.5f, (float)ic.y + (float)ic.size * 0.5f);
@@ -1055,7 +1118,7 @@ void DrawQueuedIcons() {
         }
         const float r = (float)ic.size * 0.5f * 0.92f * unit;
         const ImVec2 c = map.At((float)ic.x + (float)ic.size * 0.5f, (float)ic.y + (float)ic.size * 0.5f);
-        DrawKeyIcon(dl, c, r, style, ic.kind, (float)ic.alpha / 255.0f);
+        DrawKeyIcon(dl, c, r, style, ic.kind & 0xFF, (float)ic.alpha / 255.0f, ic.kind >= 0x200);
     }
 }
 } // namespace

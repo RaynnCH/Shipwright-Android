@@ -4232,7 +4232,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                     gDPSetPrimColor(gfx++, 0, 0, 150, 150, 150, 150);
                     gDPSetEnvColor(gfx++, 10, 10, 10, 0);
 
-                    if (RemakeHud_Icon(sOcarinaNoteKinds[gOcarinaSongButtons[g].buttonsIndex[i]], notePosX,
+                    if (RemakeHud_Icon(0x200 + sOcarinaNoteKinds[gOcarinaSongButtons[g].buttonsIndex[i]], notePosX,
                                        R_OCARINA_NOTES_YPOS(gOcarinaSongButtons[g].buttonsIndex[i]), 16, 150)) {
                         continue;
                     }
@@ -4287,7 +4287,7 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
                         gDPSetEnvColor(gfx++, sOcarinaNoteCBtnEnv.r, sOcarinaNoteCBtnEnv.g, sOcarinaNoteCBtnEnv.b, 0);
                     }
 
-                    if (RemakeHud_Icon(sOcarinaNoteKinds[sOcarinaButtonIndexBuf[i]], notePosX,
+                    if (RemakeHud_Icon(0x200 + sOcarinaNoteKinds[sOcarinaButtonIndexBuf[i]], notePosX,
                                        R_OCARINA_NOTES_YPOS(sOcarinaButtonIndexBuf[i]), 16,
                                        sOcarinaNotesAlphaValues[i])) {
                         continue;
