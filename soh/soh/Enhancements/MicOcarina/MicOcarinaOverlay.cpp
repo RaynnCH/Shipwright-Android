@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <vector>
 
@@ -114,7 +115,21 @@ void DrawMicIcon(ImDrawList* dl, ImVec2 c, float r, bool on) {
 }
 
 void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
-    const char* text = !micEnabled ? "Microphone off" : (level > 0.0f ? "Listening to sound..." : "Microphone on");
+    // Leitura ao vivo para calibrar: nota detectada, desvio em cents e o botão do ocarina que ela vira.
+    static const char* kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char* kButtons[5] = { "A", "C-Down", "C-Right", "C-Left", "C-Up" };
+    char live[64];
+    const float midi = MicOcarina_GetDebugMidi();
+    if (micEnabled && level > 0.0f && midi > 0.0f) {
+        const int n = static_cast<int>(std::lround(midi));
+        const int cents = static_cast<int>(std::lround((midi - static_cast<float>(n)) * 100.0f));
+        const int note = MicOcarina_GetNote();
+        snprintf(live, sizeof(live), "%s%d %+dc  ->  %s", kNoteNames[((n % 12) + 12) % 12], n / 12 - 1, cents,
+                 (note >= 0 && note <= 4) ? kButtons[note] : "-");
+    } else {
+        snprintf(live, sizeof(live), "Listening to sound...");
+    }
+    const char* text = !micEnabled ? "Microphone off" : (level > 0.0f ? live : "Microphone on");
     const float fs = ImGui::GetFontSize();
     const ImVec2 ts = ImGui::CalcTextSize(text);
     const float r = fs * 1.0f;

@@ -17,6 +17,9 @@ int MicOcarina_GetNote(void);
 // Última frequência detectada em Hz (0 se nenhuma). Útil para calibrar.
 float MicOcarina_GetDebugHz(void);
 
+// Nota MIDI (fracionária, já com afinação e oitava aplicadas) da última frequência detectada; 0 se nenhuma.
+float MicOcarina_GetDebugMidi(void);
+
 // Intensidade do som captado: 0 = silêncio (abaixo do limiar de sensibilidade), 0.25..1 = som presente.
 // Usado pelo indicador visual; vale 0 sempre que o microfone está fechado.
 float MicOcarina_GetLevel(void);

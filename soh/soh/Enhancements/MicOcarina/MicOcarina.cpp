@@ -61,6 +61,7 @@ std::atomic<float> gTuningCents{ 0.0f };
 std::atomic<int> gOctaveShift{ 0 };
 std::atomic<bool> gTolerant{ false };
 std::atomic<float> gDebugHz{ 0.0f };
+std::atomic<float> gDebugMidi{ 0.0f };
 std::atomic<float> gLevel{ 0.0f }; // 0 = silêncio; 0.25..1 = som acima do limiar (indicador visual)
 
 void SDLCALL CaptureCb(void*, Uint8* stream, int len) {
@@ -211,6 +212,9 @@ void Worker() {
             now = FreqToNote(hz, stable);
         }
         gDebugHz.store(hz);
+        gDebugMidi.store(hz > 0.0f ? 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
+                                         12.0f * static_cast<float>(gOctaveShift.load())
+                                   : 0.0f);
 
         if (now < 0) {
             push(-1);
@@ -355,6 +359,10 @@ extern "C" float MicOcarina_GetDebugHz(void) {
     return gDebugHz.load();
 }
 
+extern "C" float MicOcarina_GetDebugMidi(void) {
+    return gDebugMidi.load();
+}
+
 extern "C" float MicOcarina_GetLevel(void) {
     return gLevel.load();
 }
@@ -371,5 +379,6 @@ extern "C" void MicOcarina_Stop(void) {
     }
     gNote.store(-1);
     gDebugHz.store(0.0f);
+    gDebugMidi.store(0.0f);
     gLevel.store(0.0f);
 }

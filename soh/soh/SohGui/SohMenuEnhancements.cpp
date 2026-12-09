@@ -2392,7 +2392,9 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip(
             "Play ocarina notes by humming, singing or playing a real instrument into the microphone. "
-            "Recognized notes: D, F, A, B and high D. Android asks for microphone permission the first time."));
+            "Recognized notes: D4 = A, F4 = C-Down, A4 = C-Right, B4 = C-Left, D5 (high D) = C-Up. Other notes are ignored "
+            "unless Tolerant Note Matching is on. While you play, the top pill shows the detected note, its tuning "
+            "offset in cents and the button it becomes. Android asks for microphone permission the first time."));
     AddWidget(path, "Mic Sensitivity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_SETTING("CustomOcarina.MicSensitivity"))
         .RaceDisable(false)
