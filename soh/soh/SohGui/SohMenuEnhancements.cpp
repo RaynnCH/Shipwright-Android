@@ -2267,6 +2267,33 @@ void SohMenu::AddMenuReDemake() {
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
 
+    AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("QuestLog.Enabled"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Tells you what to do next, based on your save file (quest items, equipment and story flags), like the "
+            "remake's Threads of Time. Shows an objective on the HUD when it changes and on the pause Map page, and "
+            "adds a Quest Journal (main quest and side quests) there: tap the Quest Journal button or press C-Up. "
+            "Hints cover the main story only; it is off in randomizer saves. Not tested on every save, so the hint "
+            "may lag behind if you skip steps."));
+    AddWidget(path, "Objective Card on the Pause Map Page", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("QuestLog.PauseMap"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows the current objective at the bottom of the pause Map page."));
+    AddWidget(path, "Objective Toast on the HUD", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("QuestLog.Toast"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows the objective for a few seconds when it changes and when the game starts."));
+    static const std::map<int32_t, const char*> questLogLanguages = { { 0, "English" }, { 1, "Bahasa Indonesia" } };
+    AddWidget(path, "Quest Log Language", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("QuestLog.Language"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts."));
+
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControls"))

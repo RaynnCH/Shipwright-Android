@@ -23,6 +23,7 @@
 #include "soh/Enhancements/ThirdPersonAim/ThirdPersonAimReticle.h"
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
 #include "soh/Enhancements/Sprint/Sprint.h"
+#include "soh/Enhancements/QuestLog/QuestLog.h"
 #include "soh/Enhancements/mod_menu.h"
 #include "soh/Network/Anchor/Anchor.h"
 #include "soh/Enhancements/audio/AudioEditor.h"
@@ -198,6 +199,7 @@ class RemakeControlsWindow final : public Ship::GuiWindow {
         RemakeControlsOverlay_SetMenuOpen(mSohMenu != nullptr && mSohMenu->IsVisible());
         RemakeControlsOverlay_Draw();
         Sprint_DrawStaminaBar();
+        QuestLog_Draw();
     }
 };
 
