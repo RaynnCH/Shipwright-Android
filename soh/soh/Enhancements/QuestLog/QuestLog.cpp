@@ -250,11 +250,12 @@ void DrawWrapped(ImDrawList* dl, ImVec2 pos, float fs, float wrap, ImU32 col, co
 }
 
 // Panel: a rounded dark card with the title, the hint and the other options.
-void DrawCard(ImDrawList* dl, ImVec2 mn, float w, float alpha, bool compact) {
+float DrawCard(ImDrawList* dl, ImVec2 mn, float w, float alpha, bool compact, float scale = 1.0f,
+               bool measureOnly = false) {
     const Step& s = kSteps[sCurrent];
     ImGuiViewport* vp = ImGui::GetMainViewport();
     const float H = vp->Size.y;
-    const float fs = std::max(13.0f, H * 0.032f);
+    const float fs = std::max(10.0f, H * 0.032f * scale);
     const float pad = fs * 0.8f;
     const float wrap = w - pad * 2.0f;
     ImFont* font = ImGui::GetFont();
@@ -269,6 +270,9 @@ void DrawCard(ImDrawList* dl, ImVec2 mn, float w, float alpha, bool compact) {
     float hAlso = (compact || also.empty()) ? 0.0f : font->CalcTextSizeA(fs * 0.85f, 100000.0f, wrap, also.c_str()).y;
     float total = pad * 2.0f + hHead + hTitle + (hHint > 0 ? hHint + pad * 0.4f : 0) + (hAlso > 0 ? hAlso + pad * 0.4f : 0);
 
+    if (measureOnly) {
+        return total;
+    }
     const int a = static_cast<int>(255.0f * alpha);
     const ImVec2 mx(mn.x + w, mn.y + total);
     dl->AddRectFilled(mn, mx, IM_COL32(12, 14, 20, static_cast<int>(215.0f * alpha)), fs * 0.6f);
@@ -289,6 +293,7 @@ void DrawCard(ImDrawList* dl, ImVec2 mn, float w, float alpha, bool compact) {
             DrawWrapped(dl, ImVec2(mn.x + pad, y), fs * 0.85f, wrap, IM_COL32(170, 200, 255, a), also.c_str(), &h);
         }
     }
+    return total;
 }
 
 // ---- Side quests (shown in the Journal) ----
@@ -642,14 +647,36 @@ extern "C" void QuestLog_Draw(void) {
             DrawJournal(dl, vp->Pos, W, H);
             return;
         }
+        // With the tabbed pause menu the left panel (Save / Load / Settings) leaves its lower part empty: the card
+        // goes there in a narrow, short form and the Journal button above the menu entries, so the map stays free.
+        const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        const float baseFs = std::max(13.0f, H * 0.032f);
         if (CVarGetInteger(kPause, 1) != 0) {
-            const float w = std::min(W * 0.62f, H * 1.3f);
-            DrawCard(dl, ImVec2(vp->Pos.x + (W - w) * 0.5f, vp->Pos.y + H * 0.64f), w, 1.0f, false);
+            if (tabbed) {
+                const float w = W * 0.172f;
+                const ImVec2 pos(vp->Pos.x + W * 0.222f, vp->Pos.y + H * 0.715f);
+                const float maxH = H * 0.155f;
+                float scale = 0.62f;
+                bool compact = false;
+                const float steps[4] = { 0.62f, 0.5f, 0.42f, 0.0f };
+                for (int i = 0; i < 4; i++) {
+                    scale = steps[i] > 0.0f ? steps[i] : 0.5f;
+                    compact = steps[i] == 0.0f; // last resort: title only
+                    if (DrawCard(dl, pos, w, 1.0f, compact, scale, true) <= maxH) {
+                        break;
+                    }
+                }
+                DrawCard(dl, pos, w, 1.0f, compact, scale);
+            } else {
+                const float w = std::min(W * 0.62f, H * 1.3f);
+                DrawCard(dl, ImVec2(vp->Pos.x + (W - w) * 0.5f, vp->Pos.y + H * 0.64f), w, 1.0f, false);
+            }
         }
         const char* label = Indonesian() ? "Jurnal Misi" : "Quest Journal";
-        const float fs = std::max(13.0f, H * 0.032f);
+        const float fs = tabbed ? baseFs * 0.8f : baseFs;
         const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(fs, 100000.0f, 0.0f, label);
-        const ImVec2 mn(vp->Pos.x + (W - ts.x) * 0.5f - fs, vp->Pos.y + H * 0.572f);
+        const ImVec2 mn = tabbed ? ImVec2(vp->Pos.x + W * 0.222f, vp->Pos.y + H * 0.2f)
+                                 : ImVec2(vp->Pos.x + (W - ts.x) * 0.5f - fs, vp->Pos.y + H * 0.572f);
         const ImVec2 mx(mn.x + ts.x + fs * 2.0f, mn.y + ts.y + fs * 0.8f);
         if (DrawChip(dl, mn, mx, label, fs)) {
             sJournalOpen = true;
