@@ -922,7 +922,7 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     }
     static const char* kNames[IK_COUNT][3] = {
         { "A", "A", "A" },       { "B", "B", "B" },       { "", "", "" },      { "LB", "L1", "L" },
-        { "View", "Share", "-" }, { "LT", "L2", "ZL" },   { "RT", "R2", "ZR" }, { "", "", "" },
+        { "RT", "R2", "ZR" },     { "LT", "L2", "ZL" },   { "RT", "R2", "ZR" }, { "", "", "" },
         { "LB", "L1", "L" },     { "RB", "R1", "R" },     { "Menu", "Opts", "+" },
     };
     const char* text = kNames[kind][family < 0 ? 0 : (family > 2 ? 2 : family)];
