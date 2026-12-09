@@ -96,6 +96,7 @@ int RemakeHud_Style(void);
 int RemakeHud_ButtonColor(int which, unsigned char* rgb);
 void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetStart(int cx, int cy, int radius, int alpha);
 extern u8 BombArrows_IsButtonBombArrow(s16 button);
 extern s16 BombArrows_GetEffectiveAmmo(void);
 extern s16 BombArrows_GetEffectiveMaxAmmo(void);
@@ -4271,6 +4272,10 @@ void Interface_DrawItemButtons(PlayState* play) {
             gSPWideTextureRectangle(OVERLAY_DISP++, PosX_StartBtn << 2, PosY_StartBtn << 2,
                                     (PosX_StartBtn + StartBTN_W_Scaled) << 2, (PosY_StartBtn + StartBTN_H_Scaled) << 2,
                                     G_TX_RENDERTILE, 0, 0, StartBTN_W_factor, StartBTN_H_factor);
+            if (RemakeHud_Style() != 0 && PosX_StartBtn > -1000) {
+                RemakeHud_SetStart(PosX_StartBtn + StartBTN_W_Scaled / 2, PosY_StartBtn + StartBTN_H_Scaled / 2,
+                                   StartBTN_W_Scaled / 2, interfaceCtx->startAlpha);
+            }
             gDPPipeSync(OVERLAY_DISP++);
             gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->startAlpha);
             gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 0);

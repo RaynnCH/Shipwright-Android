@@ -2257,6 +2257,16 @@ void SohMenu::AddMenuReDemake() {
     WidgetPath path = { "ReDemake", "Controls", SECTION_COLUMN_1 };
     AddSidebarEntry("ReDemake", path.sidebarName, 1);
     path.column = SECTION_COLUMN_1;
+    AddWidget(path, "Pause Menu", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Tabbed Pause Menu (Remake Style)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("TabbedPauseMenu"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Replaces the pause menu with the tabbed layout of the Ocarina of Time remake: a tab bar on top "
+            "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
+            "to open the SoH menu. Off by default; takes effect the next time you pause. "
+            "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
+
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeControls"))
@@ -2303,16 +2313,6 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .CustomFunction([](WidgetInfo& info) { DrawItemSwitchGuide(); })
         .HideInSearch(true);
-
-    AddWidget(path, "Pause Menu", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Tabbed Pause Menu (Remake Style)", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("TabbedPauseMenu"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Replaces the pause menu with the tabbed layout of the Ocarina of Time remake: a tab bar on top "
-            "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
-            "to open the SoH menu. Off by default; takes effect the next time you pause. "
-            "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
 
     path.sidebarName = "Third Person Aim";
     AddSidebarEntry("ReDemake", path.sidebarName, 1);

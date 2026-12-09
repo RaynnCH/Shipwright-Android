@@ -30,6 +30,10 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "z_kaleido_map_sidebar_tex.h"
 
+// Controller icon style (RemakeControlsOverlay.cpp)
+int RemakeHud_Style(void);
+int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
+
 // Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
@@ -2299,6 +2303,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
 
     if (!KaleidoScope_HidePageArrowIcons(pauseCtx)) {
         gSPDisplayList(POLY_OPA_DISP++, gLButtonIconDL);
+        // Controller icon style: the Z key on the left page arrow (vertices 8..11, centre in pause units)
+        if (RemakeHud_Style() != 0) {
+            RemakeHud_Icon(0x100 + 5, 160 + (pauseCtx->infoPanelVtx[8].v.ob[0] + pauseCtx->infoPanelVtx[9].v.ob[0]) / 2 - 7,
+                           120 - (pauseCtx->infoPanelVtx[8].v.ob[1] + pauseCtx->infoPanelVtx[10].v.ob[1]) / 2 - 7, 14,
+                           pauseCtx->alpha);
+        }
     }
 
     if (CVarGetInteger(CVAR_ENHANCEMENT("FixMenuLR"), 0) == 0) { // Restore the misplace gDPSetPrimColor
@@ -2315,6 +2325,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
 
     if (!KaleidoScope_HidePageArrowIcons(pauseCtx)) {
         gSPDisplayList(POLY_OPA_DISP++, gRButtonIconDL);
+        // Controller icon style: the R key on the right page arrow (vertices 12..15)
+        if (RemakeHud_Style() != 0) {
+            RemakeHud_Icon(0x100 + 4, 160 + (pauseCtx->infoPanelVtx[12].v.ob[0] + pauseCtx->infoPanelVtx[13].v.ob[0]) / 2 - 7,
+                           120 - (pauseCtx->infoPanelVtx[12].v.ob[1] + pauseCtx->infoPanelVtx[14].v.ob[1]) / 2 - 7, 14,
+                           pauseCtx->alpha);
+        }
     }
 
     if (pauseCtx->cursorSpecialPos != 0) {

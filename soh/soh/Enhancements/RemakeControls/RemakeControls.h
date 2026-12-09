@@ -27,6 +27,7 @@ int RemakeHud_ButtonColor(int which, unsigned char* rgb);
 // centre x / y, radius and alpha (0-255). The overlay draws the controller button symbol on them.
 void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetStart(int cx, int cy, int radius, int alpha);
 }
 bool RemakeControls_IsCornerHidden();
 

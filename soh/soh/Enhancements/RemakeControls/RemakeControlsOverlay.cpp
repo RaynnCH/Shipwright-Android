@@ -174,7 +174,11 @@ int ButtonFamily() {
     const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     if (hudStyle > 0) {
         // ReDemake: the layout option picks the family (Default / Xbox = Xbox names, Switch = Nintendo)
-        return hudStyle == 4 ? (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0) == 2 ? 2 : 0) : hudStyle - 1;
+        if (hudStyle == 4) {
+            const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
+            return layout == 3 ? 2 : (layout == 2 ? 1 : 0);
+        }
+        return hudStyle - 1;
     }
     const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
     if (mode > 0) {
@@ -731,6 +735,7 @@ struct HudSlot {
 };
 HudSlot sHudB;
 HudSlot sHudA;
+HudSlot sHudStart;
 int sHudFrame = 0;
 
 // Face index of the symbol: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top). SDL X/Y are swapped on this port (see below).
@@ -777,7 +782,7 @@ void ResolveLook(int style, int& look, bool& lightKeys) {
     lightKeys = false;
     if (style == 4) {
         const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
-        look = layout == 2 ? 3 : 1;
+        look = layout == 3 ? 3 : (layout == 2 ? 2 : 1); // 1 Xbox, 2 PlayStation, 3 Switch
         lightKeys = layout == 0;
     }
 }
@@ -848,7 +853,13 @@ void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, flo
     }
 }
 
-void DrawHudSlot(const HudSlot& slot, int which, int style) {
+bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha);
+void DrawHudSlot(const HudSlot& slot, int which, int style, bool pauseMode);
+void DrawHudSlotImpl(const HudSlot& slot, int which, int style, bool pauseMode);
+void DrawHudSlot(const HudSlot& slot, int which, int style, bool pauseMode) {
+    DrawHudSlotImpl(slot, which, style, pauseMode);
+}
+void DrawHudSlotImpl(const HudSlot& slot, int which, int style, bool pauseMode) {
     if (slot.x < -1000 || slot.alpha <= 2 || sHudFrame - slot.stamp > 3) {
         return;
     }
@@ -859,6 +870,12 @@ void DrawHudSlot(const HudSlot& slot, int which, int style) {
     const ImVec2 c = map.At((float)slot.x, (float)slot.y);
     const float r = (float)slot.radius * unit;
     const float br = r * 0.52f;
+    if (pauseMode) {
+        // Pause screen prompts (Return / Save / Decide): menu buttons, drawn as the key for that N64 button
+        DrawKeyIcon(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, style, which == 0 ? 1 : (which == 1 ? 0 : 10),
+                    (float)slot.alpha / 255.0f);
+        return;
+    }
     // Badge on the upper left rim of the circle
     int look;
     bool lightKeys;
@@ -933,18 +950,21 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
 void DrawHudButtons() {
     const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     sHudFrame++;
-    if (style <= 0 || sMenuOpen || !RemakeControls_IsEnabled() || gPlayState == nullptr ||
-        RemakeControls_IsCornerHidden()) {
+    if (style <= 0 || sMenuOpen || !RemakeControls_IsEnabled() || gPlayState == nullptr) {
+        return;
+    }
+    const bool paused = gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0;
+    if (!paused && RemakeControls_IsCornerHidden()) {
         return;
     }
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
-    if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
-        return;
+    DrawHudSlot(sHudB, 0, style, paused);
+    DrawHudSlot(sHudA, 1, style, paused);
+    if (paused) {
+        DrawHudSlot(sHudStart, 2, style, true);
     }
-    DrawHudSlot(sHudB, 0, style);
-    DrawHudSlot(sHudA, 1, style);
 }
 } // namespace
 
@@ -970,6 +990,10 @@ extern "C" void RemakeHud_SetB(int cx, int cy, int radius, int alpha) {
 
 extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
     sHudA = { cx, cy, radius, alpha, sHudFrame };
+}
+
+extern "C" void RemakeHud_SetStart(int cx, int cy, int radius, int alpha) {
+    sHudStart = { cx, cy, radius, alpha, sHudFrame };
 }
 
 // Icons asked for by the game code (dialog text, ocarina notes). The game code must NOT touch ImGui, so it only queues
@@ -1008,6 +1032,14 @@ void DrawQueuedIcons() {
     const HudMap map = GetHudMap();
     const float unit = map.unit;
     for (const QueuedIcon& ic : icons) {
+        if (ic.kind >= 0x100) {
+            // Page arrow of the pause screen: cover the N64 letter with a disc, then the key on top
+            const float rr = (float)ic.size * 0.5f * 0.92f * unit;
+            const ImVec2 cc = map.At((float)ic.x + (float)ic.size * 0.5f, (float)ic.y + (float)ic.size * 0.5f);
+            dl->AddCircleFilled(cc, rr * 1.18f, IM_COL32(70, 82, 115, ic.alpha), 20);
+            DrawKeyIcon(dl, cc, rr, style, ic.kind - 0x100, (float)ic.alpha / 255.0f);
+            continue;
+        }
         if (ic.kind < 0) {
             ImFont* font = ImGui::GetFont();
             const float fs = (float)ic.size * unit;
@@ -1028,7 +1060,7 @@ void DrawQueuedIcons() {
 // size). Returns 1 when the symbol will be drawn by the overlay (the caller skips the original glyph).
 extern "C" int RemakeHud_Icon(int kind, int x, int y, int size, int alpha) {
     const int style = RemakeHud_Style();
-    if (style <= 0 || kind < 0 || kind >= IK_COUNT || kind == IK_C || alpha <= 2) {
+    if (style <= 0 || (kind & 0xFF) < 0 || (kind & 0xFF) >= IK_COUNT || (kind & 0xFF) == IK_C || alpha <= 2) {
         return 0;
     }
     std::lock_guard<std::mutex> lock(sIconMutex);
