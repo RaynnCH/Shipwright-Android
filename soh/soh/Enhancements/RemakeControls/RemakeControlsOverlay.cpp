@@ -889,6 +889,12 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     if (kMask[kind] != 0) {
         face = LiveFace(kMask[kind], kFaceFallback[kind]);
     }
+    // Xbox / PlayStation / Switch: the A and B pictures in dialogs and menus are the usual confirm / back buttons
+    // (bottom and right face button: Xbox A B, PlayStation cross circle, Switch B A), not the live bindings.
+    // ReDemake keeps the live binding (with its X attack / Y jump swap).
+    if (style != 4 && (kind == IK_A || kind == IK_B)) {
+        face = kind == IK_A ? 0 : 1;
+    }
     if (face >= 0) {
         DrawFaceSymbol(dl, c, r, GetFaceLook(look, face), alpha, redemake);
         return true;
