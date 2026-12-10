@@ -432,7 +432,7 @@ void RegisterPopup(std::string title, std::string message, std::string button1, 
 }
 
 size_t PopupsQueued() {
-    return mModalWindow->PopupsQueued();
+    return mModalWindow ? mModalWindow->PopupsQueued() : 0;
 }
 
 bool DismissPopup(std::string title) {

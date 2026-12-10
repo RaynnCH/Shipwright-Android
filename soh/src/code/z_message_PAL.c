@@ -52,6 +52,8 @@ static u16 sOcarinaSongBitFlags = 0; // ocarina bit flags
 MessageTableEntry* sNesMessageEntryTablePtr = NULL;
 MessageTableEntry* sGerMessageEntryTablePtr = NULL;
 MessageTableEntry* sFraMessageEntryTablePtr = NULL;
+MessageTableEntry* sIndMessageEntryTablePtr = NULL;
+u8 gIndonesianText = 0;
 MessageTableEntry* sJpnMessageEntryTablePtr = NULL;
 MessageTableEntry* sStaffMessageEntryTablePtr = NULL;
 
@@ -352,6 +354,10 @@ void Message_FindMessage(PlayState* play, u16 textId) {
         messageTableEntry = sGerMessageEntryTablePtr;
     else if (gSaveContext.language == LANGUAGE_FRA)
         messageTableEntry = sFraMessageEntryTablePtr;
+
+    // Indonesian runs as LANGUAGE_ENG with a different table
+    if (gIndonesianText && gSaveContext.language == LANGUAGE_ENG && sIndMessageEntryTablePtr != NULL)
+        messageTableEntry = sIndMessageEntryTablePtr;
 
     // If PAL languages are not present in the OTR file, default to English
     if (messageTableEntry == NULL)

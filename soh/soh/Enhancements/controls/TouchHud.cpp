@@ -6,6 +6,7 @@
 #include "TouchRightStick.h"
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
+#include "soh/SohGui/SohGui.hpp"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include <ship/Context.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -67,7 +68,9 @@ void Init() {
 RegisterShipInitFunc init(Init);
 }
 extern "C" int RemakeControls_IsEnabled(void);
-extern "C" int TouchHud_GetState() { return state; }
+// A modal popup (e.g. "No O2R Files", ROM prompts) can be open before the game loop runs, when nothing updates
+// `state`. Report it as a menu so the Android touch overlay stops claiming taps and they reach the popup.
+extern "C" int TouchHud_GetState() { return state | (SohGui::PopupsQueued() > 0 ? 1 : 0); }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
     style = std::clamp<int>(style, 0, 3);

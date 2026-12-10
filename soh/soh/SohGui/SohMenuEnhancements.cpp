@@ -1449,11 +1449,14 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("QuickBongoKill"))
         .Options(CheckboxOptions().Tooltip(
             "Restore a bug from NTSC 1.0 that allows bypassing Bongo Bongo's intro cutscene to quickly kill him."));
-    AddWidget(path, "Early Eyeball Frog", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "1.0 King Zora", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("EarlyEyeballFrog"))
-        .Options(CheckboxOptions().Tooltip(
-            "Restores a bug from NTSC 1.0/1.1 that allows you to obtain the eyeball frog from King Zora "
-            "instead of the Zora Tunic by Holding Shield."));
+        .Options(CheckboxOptions().Tooltip("Restores King Zora to his NTSC 1.0/1.1 functionality.\n"
+                                           "This allows for multiple glitches including \"Early Eyeball Frog\" "
+                                           "(which allows you to obtain the eyeball frog from King Zora instead of the "
+                                           "Zora Tunic by Holding Shield) and Text Transfer Glitch.\n"
+                                           "However this reintroduces harmful glitches with King Zora as well that "
+                                           "cause him to temporaraly become non-functional."));
     AddWidget(path, "Child Hookshot Softlock", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ChildHookshotSoftlock"))
         .Options(CheckboxOptions().Tooltip("Using the Hookshot as child softlocks."));
@@ -2287,12 +2290,12 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows the objective for a few seconds when it changes and when the game starts."));
-    static const std::map<int32_t, const char*> questLogLanguages = { { 0, "English" }, { 1, "Bahasa Indonesia" } };
+    static const std::map<int32_t, const char*> questLogLanguages = { { 2, "Follow Game Language" }, { 0, "English" }, { 1, "Bahasa Indonesia" } };
     AddWidget(path, "Quest Log Language", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Language"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts."));
+        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts. Follow Game Language uses Indonesian when Settings > General > Language is Indonesian."));
 
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)

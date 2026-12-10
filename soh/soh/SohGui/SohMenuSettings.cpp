@@ -316,6 +316,7 @@ extern "C" MessageTableEntry* sNesMessageEntryTablePtr;
 extern "C" MessageTableEntry* sGerMessageEntryTablePtr;
 extern "C" MessageTableEntry* sFraMessageEntryTablePtr;
 extern "C" MessageTableEntry* sJpnMessageEntryTablePtr;
+extern "C" MessageTableEntry* sIndMessageEntryTablePtr;
 
 static const std::array<MessageTableEntry**, LANGUAGE_MAX> messageTables = {
     &sNesMessageEntryTablePtr, &sGerMessageEntryTablePtr, &sFraMessageEntryTablePtr, &sJpnMessageEntryTablePtr
@@ -330,6 +331,12 @@ void SohMenu::UpdateLanguageMap(std::map<int32_t, const char*>& languageMap) {
         } else {
             languageMap.erase(i);
         }
+    }
+    // The table itself is loaded on demand, so offer the option whenever the English table (and so soh.o2r) exists.
+    if (sNesMessageEntryTablePtr != NULL) {
+        languageMap[LANGUAGE_INDONESIAN_SETTING] = "Indonesian";
+    } else {
+        languageMap.erase(LANGUAGE_INDONESIAN_SETTING);
     }
 }
 
