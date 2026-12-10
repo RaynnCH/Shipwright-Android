@@ -196,6 +196,9 @@ std::string ReflowMessage(const std::string& msg, float limit) {
 
         while (pos < msg.size()) {
             uint8_t c = (uint8_t)msg[pos];
+            if (c >= 0x20) {
+                pos++; // printable character: consume it (forgetting this looped forever)
+            }
             if (c < 0x20) {
                 int n = ReflowArgLen(c);
                 std::string code = msg.substr(pos, 1 + n);
