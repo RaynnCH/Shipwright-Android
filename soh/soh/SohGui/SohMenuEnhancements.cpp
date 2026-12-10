@@ -2290,12 +2290,12 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows the objective for a few seconds when it changes and when the game starts."));
-    static const std::map<int32_t, const char*> questLogLanguages = { { 2, "Follow Game Language" }, { 0, "English" }, { 1, "Bahasa Indonesia" } };
+    static const std::map<int32_t, const char*> questLogLanguages = { { 0, "English" }, { 1, "Bahasa Indonesia" } };
     AddWidget(path, "Quest Log Language", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Language"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
-        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts. Follow Game Language uses Indonesian when Settings > General > Language is Indonesian."));
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts."));
 
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)
