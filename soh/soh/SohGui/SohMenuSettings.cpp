@@ -807,7 +807,7 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Uses the ReDemake button layout (X attacks, Y jumps) for the Xbox, PlayStation and Switch icon styles "
-            "too, as the ReDemake style does. Turn it off to show the symbol at each physical button position."))
+            "too, as the ReDemake style does. Turn it off to show the symbol at each physical button position."));
     AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
         .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "
