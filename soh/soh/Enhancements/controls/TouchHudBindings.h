@@ -29,7 +29,12 @@ inline constexpr std::array<int, BindingCount> DefaultActions = {
     DpadUp, DpadDown, DpadLeft, DpadRight, Pause, Disabled, Disabled
 };
 inline int DefaultAction(int style, int index) {
-    if ((style == 1 || style == 3) && index == 15) return ToggleMap;
+    if ((style == 1 || style == 3 || style == 4) && index == 15) return ToggleMap;
+    if (style == 4) { // ReDemake: Xbox-like face buttons, RT (use item) on the 'fairy' slot, no C-up button.
+        constexpr int rd[BindingCount] = {ActionA, ItemDown, ItemLeft, SwordB, ItemRight, Disabled, Target, ExtraL, Shield,
+                                          DpadUp, DpadDown, DpadLeft, DpadRight, Pause, FirstPerson, ToggleMap};
+        return rd[index];
+    }
     if (style == 2) {
         if (index == 5 || index == 7) return Disabled;
         if (index == 14) return Navi;
@@ -39,40 +44,43 @@ inline int DefaultAction(int style, int index) {
 }
 inline const char* BindingCvar(int style, int index) {
     static const auto paths = [] {
-        std::array<std::array<std::string, BindingCount>, 4> result;
-        for (int s = 0; s < 4; ++s) for (int i = 0; i < BindingCount; ++i)
+        std::array<std::array<std::string, BindingCount>, 5> result;
+        for (int s = 0; s < 5; ++s) for (int i = 0; i < BindingCount; ++i)
             result[s][i] = std::string(CVAR_SETTING("TouchControls.Bindings.")) + std::to_string(s) + "." + Keys[i];
         return result;
     }();
     return paths.at(style).at(index).c_str();
 }
 inline int JumpIndex(int style, int choice) {
-    if (style < 1 || style > 3 || choice < 1 || choice > 3) return -1;
-    constexpr int indices[3][3] = {{2,3,4}, {4,2,3}, {2,3,4}};
+    if (style < 1 || style > 4 || choice < 1 || choice > 3) return -1;
+    constexpr int indices[4][3] = {{2,3,4}, {4,2,3}, {2,3,4}, {2,3,4}};
     return indices[style-1][choice-1];
 }
 // Sprint button choices: 1..5 -> C-left/X, C-down/Y, C-right/ZR(X on N64), L, R binding slots.
 inline int SprintIndex(int style, int choice) {
-    if (style < 1 || style > 3 || choice < 1 || choice > 5) return -1;
+    if (style < 1 || style > 4 || choice < 1 || choice > 5) return -1;
     // Same physical-button identities as the labels shown for each preset (see SohMenuSettings labels[]).
-    constexpr int indices[3][5] = {
+    constexpr int indices[4][5] = {
         {2, 3, 4, 7, 8}, // N64:   C-left, C-down, C-right, L, R
         {4, 2, 3, 6, 8}, // GC:    X, Y, Z, L, R
         {2, 3, 4, 7, 8}, // Modern: X, Y, ZR, L, R
+        {2, 3, 4, 7, 8}, // ReDemake: same as Modern
     };
     return indices[style-1][choice-1];
 }
 inline const char* SprintCvar(int style) {
-    static const std::array<std::string,4> paths = {
+    static const std::array<std::string,5> paths = {
         CVAR_SETTING("TouchControls.SprintButton.0"), CVAR_SETTING("TouchControls.SprintButton.1"),
-        CVAR_SETTING("TouchControls.SprintButton.2"), CVAR_SETTING("TouchControls.SprintButton.3")
+        CVAR_SETTING("TouchControls.SprintButton.2"), CVAR_SETTING("TouchControls.SprintButton.3"),
+        CVAR_SETTING("TouchControls.SprintButton.4")
     };
     return paths.at(style).c_str();
 }
 inline const char* JumpCvar(int style) {
-    static const std::array<std::string,4> paths = {
+    static const std::array<std::string,5> paths = {
         CVAR_SETTING("TouchControls.JumpButton.0"), CVAR_SETTING("TouchControls.JumpButton.1"),
-        CVAR_SETTING("TouchControls.JumpButton.2"), CVAR_SETTING("TouchControls.JumpButton.3")
+        CVAR_SETTING("TouchControls.JumpButton.2"), CVAR_SETTING("TouchControls.JumpButton.3"),
+        CVAR_SETTING("TouchControls.JumpButton.4")
     };
     return paths.at(style).c_str();
 }

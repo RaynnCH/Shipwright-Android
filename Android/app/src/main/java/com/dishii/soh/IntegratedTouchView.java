@@ -138,9 +138,9 @@ final class IntegratedTouchView extends View {
             mask = TouchBindings.mask(action, (state & 4) != 0, (state & 64) != 0);
             slot = TouchBindings.slot(action, (state & 4) != 0);
         }
-        float[] p = mode == 3 && isDpadDirection(key) ? null : placement.get(key);
+        float[] p = modern() && isDpadDirection(key) ? null : placement.get(key);
         float s = p == null ? 1 : p[2];
-        boolean sharedFooter = mode == 3 && (key.equals("settings") || key.equals("start") ||
+        boolean sharedFooter = modern() && (key.equals("settings") || key.equals("start") ||
                 key.equals("map") || key.equals("cu"));
         // Modern's other controls use ReTuned's 16-unit margin. This shared row
         // uses GameCube's 12-unit margin too, including at larger UI scales.
@@ -166,12 +166,14 @@ final class IntegratedTouchView extends View {
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
     }
 
+    private boolean modern() { return mode == 3 || mode == 4; }
+
     private void layoutControls() {
         controls.clear();
         if (getWidth() <= 0 || getHeight() <= 0 || !enabled) return;
         float density = getResources().getDisplayMetrics().density;
         unit = scale * density * Math.max(.82f, Math.min(1.35f, getHeight()/(390*density)));
-        left = right = bottom = top = (mode == 3 ? 16 : 12) * unit;
+        left = right = bottom = top = (modern() ? 16 : 12) * unit;
         WindowInsets insets = getRootWindowInsets();
         if (insets != null && android.os.Build.VERSION.SDK_INT >= 30) {
             android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -200,6 +202,21 @@ final class IntegratedTouchView extends View {
                 add("z", "L",0x2000,-1,gray,63*unit/getWidth(),41*unit/getHeight(),78,46,-1);
                 add("r", "R",0x10,-1,gray,triggerX,41*unit/getHeight(),78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.10f,.25f,52,27,-1);
+            } else if (mode == 4) {
+                // ReDemake: Xbox-style diamond (A bottom = actions, Y top = attack, X left = jump, B right = put away),
+                // LB/LT on the left shoulder, RB/RT on the right, quick-item (C-right) next to LB.
+                float W=getWidth(),H=getHeight();
+                float fcx=W-right-76*unit,fcy=H-bottom-80*unit;
+                face("cd","Y",4,2,0xff918157,fcx/W,(fcy-50*unit)/H,44);
+                face("b","X",0x4000,0,0xff4d6d91,(fcx-52*unit)/W,fcy/H,44);
+                face("a","A",0x8000,9,0xff426e54,fcx/W,(fcy+50*unit)/H,56);
+                face("l","B",0x20,-1,0xff85535b,(fcx+52*unit)/W,fcy/H,36);
+                float lx=(left+31.5f*unit)/W, rx=(W-right-31.5f*unit)/W;
+                add("cl","LB",2,1,gray,lx,(top+17.25f*unit)/H,63,34.5f,-1);
+                add("z","LT",0x2000,-1,gray,lx,(top+61.75f*unit)/H,63,34.5f,-1);
+                add("r","RB",0x10,-1,gray,rx,(top+17.25f*unit)/H,63,34.5f,-1);
+                add("fairy","RT",8,8,gray,rx,(top+61.75f*unit)/H,63,34.5f,-1);
+                add("cr","▶",1,3,gray,(left+105*unit)/W,(top+17.25f*unit)/H,40,34.5f,-1);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -215,7 +232,7 @@ final class IntegratedTouchView extends View {
                 add("r","R",0x10,-1,gray,rx,(top+61.75f*unit)/getHeight(),63,34.5f,-1);
             }
             // D-pad items use SOH's four existing extra equipment slots.
-            if (mode == 3) {
+            if (modern()) {
                 float padTop=TouchLayout.modernDpadTop(getHeight(),top,bottom,unit);
                 add("pad","D-pad",0,-1,gray,(left+48*unit)/getWidth(),(padTop+48*unit)/getHeight(),96,96,-1);
                 modernDpad.set(find("pad").bounds);
@@ -232,26 +249,26 @@ final class IntegratedTouchView extends View {
             }
             add("start","Start",0x1000,-1,gray,.54f,.91f,66,28,-1);
             add("settings","Settings",0,-1,gray,.42f,.91f,72,28,-1);
-            if (mode == 2 || mode == 3 || (mode == 1 && (state & 32) != 0)) {
+            if (mode >= 2 || (mode == 1 && (state & 32) != 0)) {
                 Control start = find("start"), settings = find("settings");
                 float gap = start != null && settings != null
                         ? Math.max(8*unit,start.bounds.left-settings.bounds.right) : 8*unit;
                 float mapX = start == null ? .63f : (start.bounds.right+gap+18*unit)/getWidth();
                 float mapY = start == null ? .91f : start.bounds.centerY()/getHeight();
                 add("map","Map",0x10000,-1,gray,mapX,mapY,36,28,-1);
-                if (mode == 2 || mode == 3) {
+                if (mode == 2 || mode == 3) { // ReDemake (4) has no Fairy/C-up footer button
                     float fairyX = settings == null ? .28f : (settings.bounds.left-gap-18*unit)/getWidth();
                     float fairyY = settings == null ? .91f : settings.bounds.centerY()/getHeight();
                     add(mode==3?"cu":"fairy","Fairy",8,8,gray,fairyX,fairyY,36,28,-1);
                 }
             }
-            add("move","Move",0,-1,gray,mode==3?(left+75*unit)/getWidth():.15f,
-                    mode==3?(getHeight()-bottom-75*unit)/getHeight():.80f,mode==3?150:132,mode==3?150:132,0);
+            add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
+                    modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
             if (mode != 1 || editing || (state & 16) != 0)
-                add("look","Look",0,-1,gray,mode==3?.62f:.59f,mode==3?.62f:.69f,mode==3?150:120,mode==3?150:120,1);
+                add("look","Look",0,-1,gray,mode==3?.62f:mode==4?.60f:.59f,mode==3?.62f:mode==4?.40f:.69f,modern()?150:120,modern()?150:120,1);
         }
-        face("eye","◉",0,-1,gray,mode==3?(getWidth()-right-15*unit)/getWidth():.95f,
-                mode==3?(getHeight()-bottom-15*unit)/getHeight():.92f,mode==3?30:28);
+        face("eye","◉",0,-1,gray,modern()?(getWidth()-right-15*unit)/getWidth():.95f,
+                modern()?(getHeight()-bottom-15*unit)/getHeight():.92f,modern()?30:28);
         publishLayout();
     }
 
@@ -295,7 +312,7 @@ final class IntegratedTouchView extends View {
         return key.equals("pad") ? placement.isDpadVisible() : placement.isVisible(key);
     }
     private void drawModernDpad(Canvas canvas) {
-        if (mode != 3 || !(shown || editing) || (!editing && ((state&1)!=0 || !placement.isDpadVisible()))) return;
+        if (!modern() || !(shown || editing) || (!editing && ((state&1)!=0 || !placement.isDpadVisible()))) return;
         float alpha = editing ? (placement.isDpadVisible() ? .75f : .25f) : opacity;
         if (alpha != lastDpadOpacity) {
             lastDpadOpacity=alpha;
@@ -324,7 +341,7 @@ final class IntegratedTouchView extends View {
         if (editing) { paint.setColor(0xee080b12); canvas.drawRect(0,0,getWidth(),getHeight(),paint); }
         drawModernDpad(canvas);
         for (Control c : controls) {
-            if (mode==3 && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
+            if (modern() && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
             if (!editing && !visible) continue;
             // The N64 layout keeps its original C-buttons; free camera is a
@@ -463,7 +480,7 @@ final class IntegratedTouchView extends View {
         invalidate();return true;
     }
     private String controlName(Control c) {
-        if (mode == 2 || mode == 3) return c.label;
+        if (mode >= 2) return c.label;
         switch(c.key) {
             case "cu": return "C-up / Navi"; case "cl": return "C-left";
             case "cd": return "C-down"; case "cr": return "C-right";

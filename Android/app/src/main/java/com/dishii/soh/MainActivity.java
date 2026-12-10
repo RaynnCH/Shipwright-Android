@@ -970,7 +970,7 @@ public class MainActivity extends SDLActivity{
     native void integratedTouchLayout(float[] anchors, boolean active, boolean naviUtilityIcon);
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {
-        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(3, mode)))
+        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(4, mode)))
                 .putFloat("integratedTouchScale", scale).putFloat("integratedTouchOpacity", opacity)
                 .putBoolean("touchTransparentSticks", transparentSticks)
                 .putBoolean("touchRightStickFloating", floatingRight).apply();

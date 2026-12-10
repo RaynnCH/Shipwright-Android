@@ -73,7 +73,7 @@ extern "C" int RemakeControls_IsEnabled(void);
 extern "C" int TouchHud_GetState() { return state | (SohGui::PopupsQueued() > 0 ? 1 : 0); }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
-    style = std::clamp<int>(style, 0, 3);
+    style = std::clamp<int>(style, 0, 4);
     const auto context = Ship::Context::GetRawInstance();
     const bool settingsReady = context && context->GetConsoleVariables();
     for (int i=0; i<TouchHud::BindingCount; ++i) {

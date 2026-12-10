@@ -88,7 +88,7 @@ static const std::map<int32_t, const char*> touchFaceButtonLayoutMap = {
 
 #if defined(__ANDROID__) || (defined(__IOS__) && !defined(__TVOS__))
 static const std::map<int32_t, const char*> touchStyleMap = {
-    { 0, "Classic" }, { 1, "N64" }, { 2, "GameCube" }, { 3, "Modern" },
+    { 0, "Classic" }, { 1, "N64" }, { 2, "GameCube" }, { 3, "Modern" }, { 4, "ReDemake" },
 };
 
 static const std::map<int32_t, const char*> touchActionMap = {
@@ -107,7 +107,7 @@ static const std::map<int32_t, const char*> touchActionMap = {
 static const std::map<int32_t, const char*> touchNaviLocationMap = {
     {0, "Fairy button (default)"}, {1, "D-pad Up"}, {2, "Z"}, {3, "Custom assignment"}
 };
-static std::array<std::array<int, TouchHud::BindingCount>, 4> touchBindingSnapshot;
+static std::array<std::array<int, TouchHud::BindingCount>, 5> touchBindingSnapshot;
 
 static void SetMobileIntegratedTouch() {
     if (CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) && !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0)) {
@@ -121,7 +121,7 @@ static void SetMobileIntegratedTouch() {
             }
         }
     }
-    for (int style=1; style<=3; ++style) for (int i=0; i<TouchHud::BindingCount; ++i)
+    for (int style=1; style<=4; ++style) for (int i=0; i<TouchHud::BindingCount; ++i)
         touchBindingSnapshot[style][i] = CVarGetInteger(TouchHud::BindingCvar(style, i), TouchHud::DefaultAction(style, i));
     int naviLocation = 3;
     if (touchBindingSnapshot[2][14] == TouchHud::Navi) naviLocation = 0;
@@ -135,7 +135,7 @@ static void SetMobileIntegratedTouch() {
     jclass type = env->GetObjectClass(activity);
     jmethodID method = env->GetMethodID(type, "setIntegratedTouchFromNative", "(IFFZZ)V");
     if (method) env->CallVoidMethod(activity, method,
-        std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 0, 3),
+        std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 0, 4),
         CVarGetFloat(CVAR_SETTING("TouchControls.Scale"), 1),
         CVarGetFloat(CVAR_SETTING("TouchControls.Opacity"), .55f),
         static_cast<jboolean>(CVarGetInteger(CVAR_SETTING("TouchControls.TransparentSticks"), 0) != 0),
@@ -859,7 +859,18 @@ void SohMenu::AddMenuSettings() {
     AddWidget(path, "Touch Controller Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.Style"))
         .RaceDisable(false)
-        .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
+        .Callback([](WidgetInfo&) {
+            // First time ReDemake is picked, switch on the matching gameplay options (Modern item switching, sprint, free look).
+            if (CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4 &&
+                !CVarGetInteger(CVAR_SETTING("TouchControls.ReDemakeApplied"), 0)) {
+                CVarSetInteger(CVAR_SETTING("TouchControls.ReDemakeApplied"), 1);
+                CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
+                CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
+                CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2);
+                CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
+            }
+            SetMobileIntegratedTouch();
+        })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchStyleMap).Tooltip(
             "Classic preserves the existing controls and HUD. Integrated presets place live item icons on the touch buttons."));
     AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
@@ -1000,12 +1011,13 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().Tooltip(
             "The existing Manual Jump enhancement. Enables grounded jumps and disables automatic ledge jumps. "
             "Touch button choices below are separate from physical controller bindings."));
-    static const std::map<int32_t,const char*> touchJumpButtons[3] = {
+    static const std::map<int32_t,const char*> touchJumpButtons[4] = {
         {{0,"Off"},{1,"C-left"},{2,"C-down"},{3,"C-right"}},
         {{0,"Off"},{1,"X"},{2,"Y"},{3,"Z"}},
-        {{0,"Off"},{1,"X"},{2,"Y"},{3,"ZR"}}
+        {{0,"Off"},{1,"X"},{2,"Y"},{3,"ZR"}},
+        {{0,"Off"},{1,"Quick item left (LB)"},{2,"Y"},{3,"Quick item right"}}
     };
-    for (int style=1; style<=3; ++style) {
+    for (int style=1; style<=4; ++style) {
         AddWidget(path,"Jump Button##TouchJump"+std::to_string(style),WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::JumpCvar(style))
             .PreFunc([style](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != style; })
@@ -1019,12 +1031,13 @@ void SohMenu::AddMenuSettings() {
                 "Off restores its saved assignment. If this button was Navi, Navi returns to the Fairy/C-up control. "
                 "Physical controller bindings are unchanged."));
     }
-    static const std::map<int32_t,const char*> touchSprintButtons[3] = {
+    static const std::map<int32_t,const char*> touchSprintButtons[4] = {
         {{0,"Off"},{1,"C-left"},{2,"C-down"},{3,"C-right"},{4,"L"},{5,"R"}},
         {{0,"Off"},{1,"X"},{2,"Y"},{3,"Z"},{4,"L"},{5,"R"}},
-        {{0,"Off"},{1,"X"},{2,"Y"},{3,"ZR"},{4,"L"},{5,"R"}}
+        {{0,"Off"},{1,"X"},{2,"Y"},{3,"ZR"},{4,"L"},{5,"R"}},
+        {{0,"Off"},{1,"LB"},{2,"Y"},{3,"Quick item right"},{4,"B"},{5,"RB"}}
     };
-    for (int style=1; style<=3; ++style) {
+    for (int style=1; style<=4; ++style) {
         AddWidget(path,"Sprint Button##TouchSprint"+std::to_string(style),WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::SprintCvar(style))
             .PreFunc([style](WidgetInfo& info) {
@@ -1071,17 +1084,18 @@ void SohMenu::AddMenuSettings() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchNaviLocationMap).Tooltip(
             "Defaults to the small Fairy button. D-pad Up and Z swap their current function with Navi, "
             "so no item input is lost. Physical controllers are unchanged."));
-    static const char* labels[3][TouchHud::BindingCount] = {
+    static const char* labels[4][TouchHud::BindingCount] = {
         {"A", "B", "C-left", "C-down", "C-right", "C-up", "Z", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
         {"A", "B", "Y", "Z", "X", "C-up", "L", "Extra", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
-        {"A", "B", "X", "Y", "ZR", "Fairy", "ZL", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"}
+        {"A", "B", "X", "Y", "ZR", "Fairy", "ZL", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
+        {"A", "X (jump)", "LB (quick item)", "Y (attack)", "Quick item right", "C-up (unused)", "LT", "B", "RB", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "RT (use item)", "Map"}
     };
-    for (int style=1; style<=3; ++style) for (int i=0; i<TouchHud::BindingCount; ++i) {
+    for (int style=1; style<=4; ++style) for (int i=0; i<TouchHud::BindingCount; ++i) {
         AddWidget(path, std::string(labels[style-1][i]) + "##TouchBinding" + std::to_string(style) + "_" + TouchHud::Keys[i], WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::BindingCvar(style, i))
             .PreFunc([style, i](WidgetInfo& info) {
                 info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != style ||
-                    (i == 14 && style != 2) ||
+                    (i == 14 && style != 2 && style != 4) ||
                     (i == 15 && style == 1 && !CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"),0));
                 bool jumpOverride = CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"),0) &&
                     !CVarGetInteger(CVAR_SETTING("DisableChanges"),0) &&
@@ -1110,7 +1124,7 @@ void SohMenu::AddMenuSettings() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
-            int style = std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 1, 3);
+            int style = std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 1, 4);
             for (int i=0; i<TouchHud::BindingCount; ++i)
                 CVarSetInteger(TouchHud::BindingCvar(style, i), TouchHud::DefaultAction(style, i));
             CVarSetInteger(TouchHud::JumpCvar(style), 0);
