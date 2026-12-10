@@ -98,11 +98,13 @@ jobs:
         run: |
           APK=$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           cp "$APK" "sohr-android-${{ github.run_number }}_armv64.apk"
-      # archive: false uploads the .apk itself (no .zip wrapper); the artifact is named after the file.
-      - uses: actions/upload-artifact@v7
+      # The artifact is a .zip (much smaller to download than the raw APK); the APK inside keeps the same name.
+      - uses: actions/upload-artifact@v4
         with:
+          name: sohr-android-${{ github.run_number }}_armv64
           path: sohr-android-${{ github.run_number }}_armv64.apk
-          archive: false
+          if-no-files-found: error
+          retention-days: 14
           if-no-files-found: error
           retention-days: 14
       - name: Remove temporary signing key

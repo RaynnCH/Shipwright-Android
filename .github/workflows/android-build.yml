@@ -97,11 +97,11 @@ jobs:
           APK=$(find Android/app/build/outputs/apk/release -name '*.apk' | head -1)
           cp "$APK" sohr-android-${{ github.run_number }}_${{ matrix.name }}.apk
 
-      # archive: false uploads the .apk itself (no .zip wrapper); the artifact is named after the file.
+      # The artifact is a .zip (much smaller to download than the raw APK); the APK inside keeps the same name.
       - name: Upload APK
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
+          name: sohr-android-${{ github.run_number }}_${{ matrix.name }}
           path: sohr-android-${{ github.run_number }}_${{ matrix.name }}.apk
-          archive: false
           if-no-files-found: error
           retention-days: 14
