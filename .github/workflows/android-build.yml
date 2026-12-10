@@ -95,12 +95,13 @@ jobs:
       - name: Prepare APK
         run: |
           APK=$(find Android/app/build/outputs/apk/release -name '*.apk' | head -1)
-          cp "$APK" ${{ matrix.artifact }}.apk
+          cp "$APK" sohr-android-${{ github.run_number }}_${{ matrix.name }}.apk
 
+      # archive: false uploads the .apk itself (no .zip wrapper); the artifact is named after the file.
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.apk
+          path: sohr-android-${{ github.run_number }}_${{ matrix.name }}.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14

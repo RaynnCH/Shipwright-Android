@@ -94,10 +94,15 @@ jobs:
           APK=$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e'
-      - uses: actions/upload-artifact@v4
+      - name: Name the APK
+        run: |
+          APK=$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          cp "$APK" "sohr-android-${{ github.run_number }}_armv64.apk"
+      # archive: false uploads the .apk itself (no .zip wrapper); the artifact is named after the file.
+      - uses: actions/upload-artifact@v7
         with:
-          name: SOH-9.3.1-Android
-          path: Android/app/build/outputs/apk/release/*.apk
+          path: sohr-android-${{ github.run_number }}_armv64.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14
       - name: Remove temporary signing key
