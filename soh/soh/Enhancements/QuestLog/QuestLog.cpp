@@ -23,7 +23,7 @@ namespace {
 constexpr const char* kEnabled = CVAR_ENHANCEMENT("QuestLog.Enabled");
 constexpr const char* kPause = CVAR_ENHANCEMENT("QuestLog.PauseMap");
 constexpr const char* kToast = CVAR_ENHANCEMENT("QuestLog.Toast");
-constexpr const char* kLang = CVAR_ENHANCEMENT("QuestLog.Language"); // 0 English, 1 Indonesian
+constexpr const char* kLang = CVAR_ENHANCEMENT("QuestLog.Language"); // 0 English, 1 Indonesian, 2 follow the game language
 
 struct Step {
     const char* titleEn;
@@ -210,7 +210,12 @@ bool Usable() {
 }
 
 bool Indonesian() {
-    return CVarGetInteger(kLang, 0) == 1;
+    // 0 English, 1 Indonesian, 2 follow the game language (Settings > General > Language)
+    const int mode = CVarGetInteger(kLang, 2);
+    if (mode == 2) {
+        return CVarGetInteger(CVAR_SETTING("Languages"), 0) == LANGUAGE_INDONESIAN_SETTING;
+    }
+    return mode == 1;
 }
 
 const char* Title(const Step& s) {

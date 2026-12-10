@@ -743,6 +743,13 @@ HudSlot sHudStart;
 int sHudFrame = 0;
 
 // Face index of the symbol: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top). SDL X/Y are swapped on this port (see below).
+// The ReDemake button layout (X attacks, Y jumps: the left and top face symbols swapped relative to the SDL
+// numbers) is used by the ReDemake style always, and by the Xbox / PlayStation / Switch styles unless turned off.
+bool ReDemakeSwap() {
+    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+    return style == 4 || (style >= 1 && style <= 3 && CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayoutAll"), 1) != 0);
+}
+
 int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
     auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
     auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
@@ -759,9 +766,9 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
         int sdlButton = 0;
         if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
             sdlButton <= 3) {
-            // ReDemake style only: its X attacks and Y jumps, the other way round from the SDL numbers, so the
-            // symbols swap the left and top buttons. The other styles show the SDL positions as they are.
-            if (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4) {
+            // The ReDemake layout: X attacks and Y jumps, the other way round from the SDL numbers, so the
+            // symbols swap the left and top buttons.
+            if (ReDemakeSwap()) {
                 if (sdlButton == 2) {
                     return 3;
                 }
@@ -775,9 +782,6 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
     return fallback;
 }
 
-bool ReDemakeSwap() {
-    return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4;
-}
 
 // SDL button index of the first gamepad binding of an N64 button (SDL2 numbering: 9 LB, 10 RB, 11-14 D-pad
 // up / down / left / right), or -1 when there is none.
