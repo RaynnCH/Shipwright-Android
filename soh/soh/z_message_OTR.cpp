@@ -286,7 +286,17 @@ MessageTableEntry* OTRMessage_LoadTable(const std::string& filePath, bool isNES,
     // Allocate room for an additional message
     // OTRTODO: Should not be malloc'ing here. It's fine for now since we check elsewhere that the message table is
     // already null.
-    MessageTableEntry* table = (MessageTableEntry*)malloc(sizeof(MessageTableEntry) * file->messages.size());
+    // The Indonesian table has no 0xFFFF terminator of its own, and Message_FindMessage walks until it sees one, so
+    // reserve room for it (zeroed so the lookup loop can never run off the end).
+    const size_t extra = reflow ? 1 : 0;
+    MessageTableEntry* table =
+        (MessageTableEntry*)calloc(file->messages.size() + extra, sizeof(MessageTableEntry));
+    if (reflow) {
+        static const char kEmpty[] = "\x02";
+        table[file->messages.size()].textId = 0xFFFF;
+        table[file->messages.size()].segment = kEmpty;
+        table[file->messages.size()].msgSize = 1;
+    }
 
     for (size_t i = 0; i < file->messages.size(); i++) {
         SetMessageEntry(table[i], file->messages[i]);
@@ -313,6 +323,21 @@ MessageTableEntry* OTRMessage_LoadTable(const std::string& filePath, bool isNES,
     return table;
 }
 
+// Loaded on demand the first time Indonesian is selected, so the default (English) startup path never touches it.
+extern "C" void OTRMessage_LoadIndonesian() {
+    static bool tried = false;
+    if (tried || sIndMessageEntryTablePtr != NULL) {
+        return;
+    }
+    tried = true;
+    try {
+        sIndMessageEntryTablePtr =
+            OTRMessage_LoadTable("text/ind_message_data_static/ind_message_data_static", false, true);
+    } catch (...) {
+        sIndMessageEntryTablePtr = NULL;
+    }
+}
+
 extern "C" void OTRMessage_Init() {
     // OTRTODO: Added a lot of null checks here so that we don't malloc the table multiple times causing a memory leak.
     // We really ought to fix the implementation such that we aren't malloc'ing new tables.
@@ -334,11 +359,6 @@ extern "C" void OTRMessage_Init() {
     if (sNesMessageEntryTablePtr == NULL) {
         sNesMessageEntryTablePtr =
             OTRMessage_LoadTable("text/nes_message_data_static/ntsc_nes_message_data_static", false);
-    }
-
-    if (sIndMessageEntryTablePtr == NULL) {
-        sIndMessageEntryTablePtr =
-            OTRMessage_LoadTable("text/ind_message_data_static/ind_message_data_static", false, true);
     }
 
     if (sStaffMessageEntryTablePtr == NULL) {
