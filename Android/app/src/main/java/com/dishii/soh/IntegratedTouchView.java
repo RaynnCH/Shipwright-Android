@@ -183,6 +183,8 @@ final class IntegratedTouchView extends View {
         if (stripCount <= 0) return;
         host.integratedRingSelect(((index % stripCount) + stripCount) % stripCount);
     }
+    private boolean stripMoved;       // the drag moved far enough to count as a slide, not a tap
+    private int stripTapOffset;        // slot that was pressed; picked on release if the finger did not slide
     private boolean stripRing;        // true while the drag is on the ring (not the slide strip)
     /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H), or -1. Keep in sync
      *  with the ring drawn by RemakeControlsOverlay. */
@@ -209,9 +211,10 @@ final class IntegratedTouchView extends View {
         stripRing = false;
         int k = stripOffsetAt(x, y);
         if (k == Integer.MIN_VALUE) return false;
+        // Pressing does not pick anything yet: a slide moves the focus, a plain tap picks the slot on release.
         stripStartX = x;
-        stripBase = Math.max(info[1], 0) + k;
-        if (k != 0) stripSelect(stripBase);
+        stripBase = Math.max(info[1], 0);
+        stripTapOffset = k; stripMoved = false;
         return true;
     }
     private void stripDrag(float x, float y) {
@@ -221,6 +224,8 @@ final class IntegratedTouchView extends View {
             return;
         }
         // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
+        if (!stripMoved && Math.abs(x - stripStartX) < getHeight()*.04f) return;
+        stripMoved = true;
         stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.213f)));
     }
     /** ReDemake style while an ocarina song is being played: A, C-down, C-right, C-left, C-up are the five notes. */
@@ -681,7 +686,10 @@ final class IntegratedTouchView extends View {
             }
             invalidate();return fingers.size()>0||ringPointer>=0;
         }
-        if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==ringPointer){ringPointer=-1;return true;}
+        if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==ringPointer){
+            if(!stripRing&&!stripMoved&&stripTapOffset!=0)stripSelect(stripBase+stripTapOffset);
+            ringPointer=-1;return true;
+        }
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){Control c=fingers.get(id);if(c!=null){host.integratedMenuButton(c.mask,false);release(c);fingers.remove(id);invalidate();return true;}}
         if(action==MotionEvent.ACTION_CANCEL){ringPointer=-1;cancelInputs();layoutControls();return true;}
         return fingers.size()>0;
