@@ -1004,13 +1004,12 @@ void SohMenu::AddMenuSettings() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchCStickModes).Tooltip(
             "C-buttons or camera, never both. Camera requires Free Camera in Controls. "
             "During ocarina play, follows Right Stick Ocarina Playback."));
-    AddWidget(path, "Enable Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ManualJump"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
-        .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
-        .Options(CheckboxOptions().Tooltip(
-            "The existing Manual Jump enhancement. Enables grounded jumps and disables automatic ledge jumps. "
-            "Touch button choices below are separate from physical controller bindings."));
+    // Manual Jump itself is switched on once, under Settings > Controls. Here only the touch button for it is chosen.
+    AddWidget(path, "Manual Jump is off (turn it on in Settings > Controls)", WIDGET_TEXT)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0 ||
+                            CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) != 0;
+        });
     static const std::map<int32_t,const char*> touchJumpButtons[4] = {
         {{0,"Off"},{1,"C-left"},{2,"C-down"},{3,"C-right"}},
         {{0,"Off"},{1,"X"},{2,"Y"},{3,"Z"}},
@@ -1020,14 +1019,17 @@ void SohMenu::AddMenuSettings() {
     for (int style=1; style<=4; ++style) {
         AddWidget(path,"Jump Button##TouchJump"+std::to_string(style),WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::JumpCvar(style))
-            .PreFunc([style](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != style; })
+            .PreFunc([style](WidgetInfo& info) {
+                info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != style ||
+                                !CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0);
+            })
             .RaceDisable(false)
             .Callback([](WidgetInfo&) {
                 SetMobileIntegratedTouch();
                 Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
             })
             .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchJumpButtons[style-1]).Tooltip(
-                "Manual Jump takes priority over this touch button's item assignment while enabled. "
+                "Touch button used for Manual Jump (turned on under Settings > Controls). It takes priority over this button's item assignment. "
                 "Off restores its saved assignment. If this button was Navi, Navi returns to the Fairy/C-up control. "
                 "Physical controller bindings are unchanged."));
     }
@@ -1053,6 +1055,11 @@ void SohMenu::AddMenuSettings() {
                 "Touch button used for Sprint (turn Sprint on and pick how it works under ReDemake > Sprint). It replaces that button's item assignment (Off restores it) and is "
                 "not used if Manual Jump already uses the same button. Physical controller bindings are unchanged."));
     }
+    AddWidget(path, "Sprint is off (turn it on in ReDemake > Sprint)", WIDGET_TEXT)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0 ||
+                            CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) != 0;
+        });
     static const std::map<int32_t,const char*> touchVaultModes = {{0,"Automatic"},{1,"Manual"}};
     AddWidget(path,"Vaulting Mode",WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJumpVaultMode"))
