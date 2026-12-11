@@ -166,18 +166,37 @@ final class IntegratedTouchView extends View {
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
     }
 
-    private int ringPointer = -1;
-    /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H), or -1. Keep in sync
-     *  with the ring drawn by RemakeControlsOverlay. */
-    private int ringIndexAt(float x, float y) {
+    private int ringPointer = -1;     // finger dragging on the item strip
+    private float stripStartX;         // where that drag started
+    private int stripBase;             // item that was selected when the drag started (or was tapped)
+    private int stripCount;
+    /** The item strip (OoT Remake style) is centred at (W/2, .47H); slots are .213H apart and .134H wide. Keep in
+     *  sync with RemakeControlsOverlay. Returns the strip offset (-3..3) of the slot under (x,y), or MIN_VALUE. */
+    private int stripOffsetAt(float x, float y) {
+        float h = getHeight(), spacing = h*.213f, half = h*.134f*.6f;
+        if (Math.abs(y - h*.47f) > half) return Integer.MIN_VALUE;
+        int k = Math.round((x - getWidth()*.5f) / spacing);
+        if (k < -3 || k > 3 || Math.abs(x - (getWidth()*.5f + k*spacing)) > half) return Integer.MIN_VALUE;
+        return k;
+    }
+    private void stripSelect(int index) {
+        if (stripCount <= 0) return;
+        host.integratedRingSelect(((index % stripCount) + stripCount) % stripCount);
+    }
+    /** Starts a drag on the strip: tapping a neighbouring slot selects it, dragging moves one item per slot width. */
+    private boolean stripBegin(float x, float y) {
         int[] info = host.integratedTouchRing();
-        if (info == null || info.length < 2 || info[0] <= 0) return -1;
-        float dx = x - getWidth()*.5f, dy = y - getHeight()*.5f, radius = getHeight()*.30f;
-        float dist = (float)Math.hypot(dx, dy);
-        if (dist < radius*.30f || dist > radius*1.7f) return -1;
-        double angle = Math.atan2(dy, dx) + Math.PI/2; // 0 = straight up, clockwise
-        if (angle < 0) angle += 2*Math.PI;
-        return (int)Math.round(angle / (2*Math.PI/info[0])) % info[0];
+        if (info == null || info.length < 2 || info[0] <= 0) return false;
+        int k = stripOffsetAt(x, y);
+        if (k == Integer.MIN_VALUE) return false;
+        stripCount = info[0]; stripStartX = x;
+        stripBase = Math.max(info[1], 0) + k;
+        if (k != 0) stripSelect(stripBase);
+        return true;
+    }
+    private void stripDrag(float x) {
+        // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
+        stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.213f)));
     }
     /** ReDemake style while an ocarina song is being played: A, C-down, C-right, C-left, C-up are the five notes. */
     private boolean ocarinaNotes() { return mode == 4 && (state & 128) != 0 && (state & 1) == 0; }
@@ -595,8 +614,7 @@ final class IntegratedTouchView extends View {
             for(Control c:controls)if(!c.key.equals("pad")&&placement.isVisible(c.key)&&c.stick<0&&c.pointer<0&&c.bounds.contains(x,y)&&
                     ((state&1)==0||c.key.equals("settings")||c.key.equals("eye"))){chosen=c;break;}
             if(chosen==null && ringOpen() && ringPointer<0){
-                int hit=ringIndexAt(x,y);
-                if(hit>=0){ringPointer=id;host.integratedRingSelect(hit);return true;}
+                if(stripBegin(x,y)){ringPointer=id;return true;}
             }
             // Fixed sticks use their editable bounds. Floating sticks use their
             // screen side, not the decorative/editor circle's old hit rectangle.
@@ -632,9 +650,8 @@ final class IntegratedTouchView extends View {
             for(int i=0;i<e.getPointerCount();i++){
                 Control c=fingers.get(e.getPointerId(i));if(c!=null&&c.stick>=0)move(c,e.getX(i),e.getY(i));
                 if(ringOpen()){
-                    // A finger held on LB can slide across the ring, or a second finger can tap/slide on it.
-                    boolean onRing=e.getPointerId(i)==ringPointer||(c!=null&&c.key.equals("cl")&&!c.bounds.contains(e.getX(i),e.getY(i)));
-                    if(onRing){int hit=ringIndexAt(e.getX(i),e.getY(i));if(hit>=0)host.integratedRingSelect(hit);}
+                    // A second finger taps a slot or drags along the strip while LB stays held.
+                    if(e.getPointerId(i)==ringPointer)stripDrag(e.getX(i));
                 }
             }
             invalidate();return fingers.size()>0||ringPointer>=0;
