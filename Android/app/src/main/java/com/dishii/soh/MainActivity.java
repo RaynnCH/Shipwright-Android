@@ -963,6 +963,8 @@ public class MainActivity extends SDLActivity{
     private IntegratedTouchView integratedTouchView;
     private boolean integratedLookHeld;
     native int integratedTouchState();
+    native int[] integratedTouchRing();
+    native void integratedRingSelect(int index);
     native int[] integratedTouchBindings(int mode);
     native void integratedTouchButton(int mask, boolean down);
     native void integratedTouchStick(int x, int y);

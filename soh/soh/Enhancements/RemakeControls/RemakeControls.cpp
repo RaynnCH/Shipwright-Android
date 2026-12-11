@@ -3,6 +3,7 @@
 #include "soh/cvar_prefixes.h"
 
 #include "RemakeControls.h"
+#include <atomic>
 
 extern "C" {
 #include "z64.h"
@@ -180,6 +181,24 @@ static bool CycleFocusedItem(PlayState* play, int dir) {
     return true;
 }
 
+// Focuses the item at carousel position idx (used by the touch ring). Returns true if the focus changed.
+static bool FocusCarouselIndex(PlayState* play, int idx) {
+    int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
+    const int count = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
+    if (idx < 0 || idx >= count) {
+        return false;
+    }
+    const int slot = slots[idx];
+    if (gSaveContext.equips.cButtonSlots[0] == slot) {
+        return false;
+    }
+    gSaveContext.equips.cButtonSlots[0] = slot;
+    gSaveContext.equips.buttonItems[1] = gSaveContext.inventory.items[slot];
+    Interface_LoadItemIcon1(play, 1);
+    func_80083108(play);
+    return true;
+}
+
 // Ensures the focused item is valid:
 //  - nothing focused: focuses the first item in the list by itself (if there are no items, stays empty);
 //  - focused item no longer usable (changed age, old save): moves to the next valid one.
@@ -205,6 +224,7 @@ static void ValidateFocusedItem(PlayState* play) {
 // Holding L or R pauses the world. While open, L/R change the focused item.
 // Releasing both closes the carousel and the game resumes.
 static bool sCarouselOpen = false;
+static std::atomic<int> sTouchSelect{ -1 };
 
 static bool CanUseCarousel(PlayState* play) {
     return gSaveContext.gameMode == GAMEMODE_NORMAL && play->msgCtx.msgMode == MSGMODE_NONE &&
@@ -223,6 +243,7 @@ static void PlayCarouselCursorSound() {
 extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     if (!CVAR_REMAKE_CONTROLS_VALUE || isPaused || !CanUseCarousel(play)) {
         sCarouselOpen = false;
+        sTouchSelect = -1;
         return 0;
     }
 
@@ -259,7 +280,15 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     }
 
     if (justOpened) {
+        sTouchSelect = -1;
         return 1;
+    }
+
+    {
+        const int pick = sTouchSelect.exchange(-1);
+        if (pick >= 0 && FocusCarouselIndex(play, pick)) {
+            PlayCarouselCursorSound();
+        }
     }
 
     if (prevPress) {
@@ -272,6 +301,36 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
         }
     }
     return 1;
+}
+
+void RemakeControls_GetRingInfo(int* count, int* sel) {
+    int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
+    const int n = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
+    int s = -1;
+    for (int i = 0; i < n; i++) {
+        if (slots[i] == gSaveContext.equips.cButtonSlots[0]) {
+            s = i;
+            break;
+        }
+    }
+    if (count) {
+        *count = n;
+    }
+    if (sel) {
+        *sel = s;
+    }
+}
+
+void RemakeControls_TouchSelect(int index) {
+    sTouchSelect = index;
+}
+
+bool RemakeControls_TouchRingActive() {
+#ifdef __ANDROID__
+    return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+#else
+    return false;
+#endif
 }
 
 bool RemakeControls_IsCarouselOpen() {

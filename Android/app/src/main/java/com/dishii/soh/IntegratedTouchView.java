@@ -166,6 +166,26 @@ final class IntegratedTouchView extends View {
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
     }
 
+    private int ringPointer = -1;
+    /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H), or -1. Keep in sync
+     *  with the ring drawn by RemakeControlsOverlay. */
+    private int ringIndexAt(float x, float y) {
+        int[] info = host.integratedTouchRing();
+        if (info == null || info.length < 2 || info[0] <= 0) return -1;
+        float dx = x - getWidth()*.5f, dy = y - getHeight()*.5f, radius = getHeight()*.30f;
+        float dist = (float)Math.hypot(dx, dy);
+        if (dist < radius*.30f || dist > radius*1.7f) return -1;
+        double angle = Math.atan2(dy, dx) + Math.PI/2; // 0 = straight up, clockwise
+        if (angle < 0) angle += 2*Math.PI;
+        return (int)Math.round(angle / (2*Math.PI/info[0])) % info[0];
+    }
+    /** ReDemake style while an ocarina song is being played: A, C-down, C-right, C-left, C-up are the five notes. */
+    private boolean ocarinaNotes() { return mode == 4 && (state & 128) != 0 && (state & 1) == 0; }
+    private static boolean isNoteKey(String key) {
+        return key.equals("a") || key.equals("cd") || key.equals("cr") || key.equals("cl") || key.equals("fairy");
+    }
+    private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
+
     private boolean modern() { return mode == 3 || mode == 4; }
 
     private void layoutControls() {
@@ -281,6 +301,12 @@ final class IntegratedTouchView extends View {
     }
     private void drawBadge(Canvas canvas, Control c) {
         String text = badgeFor(c.key); if (text == null) return;
+        if (ocarinaNotes()) { // while the ocarina is out the five note buttons show their note instead of the pad button
+            switch (c.key) {
+                case "a": text = "D"; break; case "cd": text = "F"; break; case "cr": text = "A"; break;
+                case "cl": text = "B"; break; case "fairy": text = "D\u2191"; break; default: break;
+            }
+        }
         float radius = Math.min(c.bounds.width(), c.bounds.height()) / 2;
         float r = Math.max(7*unit, radius*.30f);
         float bx = c.bounds.centerX() + radius*.72f, by = c.bounds.centerY() - radius*.72f;
@@ -391,6 +417,9 @@ final class IntegratedTouchView extends View {
             // touch-only right-side region with no circle or knob drawn in play.
             if (!editing && mode == 1 && c.stick == 1) continue;
             if (!editing && (state&1)!=0 && !c.key.equals("settings") && !c.key.equals("eye")) continue;
+            if (!editing && ocarinaNotes() && !isNoteKey(c.key) && c.stick < 0 && !c.key.equals("settings") &&
+                    !c.key.equals("eye") && !c.key.equals("start") && !c.key.equals("map") && !c.key.equals("pad") &&
+                    !isDpadDirection(c.key)) continue; // only the note buttons stay while playing
             boolean down=c.pointer>=0;
             if(c.stick>=0 && !editing && isFloating(c) && !down) continue;
             paint.setStyle(Paint.Style.FILL);
@@ -565,6 +594,10 @@ final class IntegratedTouchView extends View {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;
             for(Control c:controls)if(!c.key.equals("pad")&&placement.isVisible(c.key)&&c.stick<0&&c.pointer<0&&c.bounds.contains(x,y)&&
                     ((state&1)==0||c.key.equals("settings")||c.key.equals("eye"))){chosen=c;break;}
+            if(chosen==null && ringOpen() && ringPointer<0){
+                int hit=ringIndexAt(x,y);
+                if(hit>=0){ringPointer=id;host.integratedRingSelect(hit);return true;}
+            }
             // Fixed sticks use their editable bounds. Floating sticks use their
             // screen side, not the decorative/editor circle's old hit rectangle.
             if(chosen==null && (state&1)==0)for(Control c:controls)
@@ -595,9 +628,20 @@ final class IntegratedTouchView extends View {
                 endSwipe();return true;
             }
         }
-        if(action==MotionEvent.ACTION_MOVE){for(int i=0;i<e.getPointerCount();i++){Control c=fingers.get(e.getPointerId(i));if(c!=null&&c.stick>=0)move(c,e.getX(i),e.getY(i));}invalidate();return fingers.size()>0;}
+        if(action==MotionEvent.ACTION_MOVE){
+            for(int i=0;i<e.getPointerCount();i++){
+                Control c=fingers.get(e.getPointerId(i));if(c!=null&&c.stick>=0)move(c,e.getX(i),e.getY(i));
+                if(ringOpen()){
+                    // A finger held on LB can slide across the ring, or a second finger can tap/slide on it.
+                    boolean onRing=e.getPointerId(i)==ringPointer||(c!=null&&c.key.equals("cl")&&!c.bounds.contains(e.getX(i),e.getY(i)));
+                    if(onRing){int hit=ringIndexAt(e.getX(i),e.getY(i));if(hit>=0)host.integratedRingSelect(hit);}
+                }
+            }
+            invalidate();return fingers.size()>0||ringPointer>=0;
+        }
+        if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==ringPointer){ringPointer=-1;return true;}
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){Control c=fingers.get(id);if(c!=null){host.integratedMenuButton(c.mask,false);release(c);fingers.remove(id);invalidate();return true;}}
-        if(action==MotionEvent.ACTION_CANCEL){cancelInputs();layoutControls();return true;}
+        if(action==MotionEvent.ACTION_CANCEL){ringPointer=-1;cancelInputs();layoutControls();return true;}
         return fingers.size()>0;
     }
 }

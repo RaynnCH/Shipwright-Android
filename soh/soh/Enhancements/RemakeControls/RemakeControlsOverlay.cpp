@@ -495,6 +495,72 @@ void RemakeControlsOverlay_Draw() {
         sel = 0; // only for an instant, until automatic focus takes effect
     }
 
+    if (RemakeControls_TouchRingActive()) {
+        // Touch quick-select ring (Android ReDemake touch style). Fixed ring: item i sits at angle
+        // -90 deg + 360 deg * i / count (clockwise from the top). Keep the geometry in sync with
+        // IntegratedTouchView.ringIndexAt (centre = screen centre, radius = 0.30 * H).
+        const float rcx = vp->Pos.x + W * 0.5f;
+        const float rcy = vp->Pos.y + H * 0.5f;
+        const float R = H * 0.30f;
+        const float kTwoPi = 6.2831853f;
+        const float slotSize = fminf(H * 0.135f, kTwoPi * R / (float)count * 0.82f);
+        const int fadeR = (int)(255.0f * sFade);
+        dl->AddCircle(ImVec2(rcx, rcy), R, IM_COL32(230, 201, 122, (int)(120.0f * sFade)), 96, 2.0f);
+        auto ringPos = [&](int i) {
+            const float a = -1.5707963f + kTwoPi * (float)i / (float)count;
+            return ImVec2(rcx + cosf(a) * R, rcy + sinf(a) * R);
+        };
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < count; i++) {
+                const bool isSel = (i == sel);
+                if ((pass == 1) != isSel) {
+                    continue;
+                }
+                const int item = gSaveContext.inventory.items[slots[i]];
+                const float size = slotSize * (isSel ? 1.28f : 1.0f);
+                const ImVec2 c = ringPos(i);
+                const float rad = size * 0.5f;
+                const int a = (int)((isSel ? 255.0f : 215.0f) * sFade);
+                if (isSel) {
+                    for (int g = 3; g >= 1; g--) {
+                        dl->AddCircle(c, rad + (float)g * size * 0.04f, IM_COL32(255, 235, 170, (int)(40.0f * sFade)), 40, 2.0f);
+                    }
+                }
+                dl->AddCircleFilled(c, rad, isSel ? IM_COL32(176, 138, 66, a) : IM_COL32(46, 36, 24, a), 40);
+                dl->AddCircle(c, rad, isSel ? IM_COL32(255, 255, 255, fadeR) : IM_COL32(18, 13, 8, fadeR), 40, isSel ? 3.0f : 2.0f);
+                dl->AddCircle(c, rad - size * 0.05f, IM_COL32(230, 201, 122, (int)((isSel ? 200.0f : 110.0f) * sFade)), 40, 1.2f);
+                ImTextureID tex = GetItemTexture(item);
+                if (tex) {
+                    const float is = size * 0.70f;
+                    dl->AddImage(tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f),
+                                 ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, fadeR));
+                }
+                int ammo = 0;
+                bool full = false;
+                if (GetAmmoInfo(item, &ammo, &full)) {
+                    char buf[8];
+                    snprintf(buf, sizeof(buf), "%d", ammo);
+                    const float fs = size * 0.27f;
+                    ImU32 col = IM_COL32(255, 255, 255, fadeR);
+                    if (ammo == 0) {
+                        col = IM_COL32(255, 90, 90, fadeR);
+                    } else if (full) {
+                        col = IM_COL32(120, 255, 120, fadeR);
+                    }
+                    DrawTextCentered(dl, buf, ImVec2(c.x + rad * 0.62f, c.y + rad * 0.72f), fs, col);
+                }
+            }
+        }
+        // Centre: name of the selected item and a hint
+        const char* rname = GetItemName(gSaveContext.inventory.items[slots[sel]]);
+        if (rname[0] != '\0') {
+            DrawTextCentered(dl, rname, ImVec2(rcx, rcy - H * 0.01f), H * 0.056f, IM_COL32(255, 255, 255, fadeR));
+        }
+        DrawTextCentered(dl, "Tap an item, or slide across the ring", ImVec2(rcx, rcy + H * 0.06f), H * 0.03f,
+                         IM_COL32(230, 215, 170, (int)(210.0f * sFade)));
+        return;
+    }
+
     // Sort changed: the strip jumps straight to the item's new position, without sliding
     const bool sortByType = RemakeControls_IsSortByType();
     if (sortByType != sLastSortByType) {

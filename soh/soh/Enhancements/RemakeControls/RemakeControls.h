@@ -33,6 +33,12 @@ bool RemakeControls_IsCornerHidden();
 
 // Carousel item state (RemakeControls.cpp)
 bool RemakeControls_IsCarouselOpen();
+// Touch quick-select ring: item count / selected index (ring order = carousel order), and picking an index.
+// RemakeControls_TouchSelect is applied on the next carousel update while it is open.
+void RemakeControls_GetRingInfo(int* count, int* sel);
+void RemakeControls_TouchSelect(int index);
+// Is the touch ring (Android ReDemake touch style) replacing the item strip?
+bool RemakeControls_TouchRingActive();
 // Does the item in this inventory slot apply to Link's current age?
 bool RemakeControls_IsSlotUsable(int slot);
 // Inventory slots shown in the carousel, already in the current order (default = slot order, or "by type").

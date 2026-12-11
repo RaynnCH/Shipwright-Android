@@ -3,6 +3,7 @@
 #include "TouchHudGeometry.h"
 #include "TouchHudBindings.h"
 #include "TouchOcarina.h"
+#include "soh/Enhancements/RemakeControls/RemakeControls.h"
 #include "TouchRightStick.h"
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
@@ -70,7 +71,11 @@ RegisterShipInitFunc init(Init);
 extern "C" int RemakeControls_IsEnabled(void);
 // A modal popup (e.g. "No O2R Files", ROM prompts) can be open before the game loop runs, when nothing updates
 // `state`. Report it as a menu so the Android touch overlay stops claiming taps and they reach the popup.
-extern "C" int TouchHud_GetState() { return state | (SohGui::PopupsQueued() > 0 ? 1 : 0); }
+// Bit 18: the touch quick-select ring is open (LB held, ReDemake touch style), so the Android overlay routes taps to it.
+extern "C" int TouchHud_GetState() {
+    return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) |
+           (RemakeControls_TouchRingActive() && RemakeControls_IsCarouselOpen() ? (1 << 18) : 0);
+}
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
     style = std::clamp<int>(style, 0, 4);
@@ -138,6 +143,18 @@ extern "C" void TouchHud_SetLayout(const float* values, int count, int visible, 
 #ifdef __ANDROID__
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integratedRightStick(JNIEnv*, jobject, jint x, jint y) {
     return TouchHud_SetRightStick(x, y);
+}
+extern "C" JNIEXPORT jintArray JNICALL Java_com_dishii_soh_MainActivity_integratedTouchRing(JNIEnv* env, jobject) {
+    jint values[2] = { 0, -1 };
+    int count = 0, sel = -1;
+    RemakeControls_GetRingInfo(&count, &sel);
+    values[0] = count; values[1] = sel;
+    const auto result = env->NewIntArray(2);
+    if (result) env->SetIntArrayRegion(result, 0, 2, values);
+    return result;
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedRingSelect(JNIEnv*, jobject, jint index) {
+    RemakeControls_TouchSelect(index);
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_MainActivity_integratedTouchState(JNIEnv*, jobject) {
     return TouchHud_GetState();
