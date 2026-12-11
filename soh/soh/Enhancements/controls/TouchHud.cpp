@@ -73,8 +73,14 @@ extern "C" int RemakeControls_IsEnabled(void);
 // `state`. Report it as a menu so the Android touch overlay stops claiming taps and they reach the popup.
 // Bit 18: the touch quick-select ring is open (LB held, ReDemake touch style), so the Android overlay routes taps to it.
 extern "C" int TouchHud_GetState() {
-    return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) |
-           (RemakeControls_TouchRingActive() && RemakeControls_IsCarouselOpen() ? (1 << 18) : 0);
+    // The Android overlay polls this from the first frame, before the console variables exist: never read a CVar
+    // unless the carousel is really open (it cannot be before the game runs) and the context is ready.
+    int ring = 0;
+    if (RemakeControls_IsCarouselOpen()) {
+        const auto context = Ship::Context::GetRawInstance();
+        if (context && context->GetConsoleVariables() && RemakeControls_TouchRingActive()) ring = 1 << 18;
+    }
+    return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) | ring;
 }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
