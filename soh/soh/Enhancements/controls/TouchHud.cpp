@@ -78,7 +78,7 @@ extern "C" int TouchHud_GetState() {
     int ring = 0;
     if (RemakeControls_IsCarouselOpen()) {
         const auto context = Ship::Context::GetRawInstance();
-        if (context && context->GetConsoleVariables() && RemakeControls_TouchRingActive()) ring = 1 << 18;
+        if (context && context->GetConsoleVariables() && RemakeControls_TouchQuickActive()) ring = 1 << 18;
     }
     return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) | ring;
 }
@@ -151,12 +151,12 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integrate
     return TouchHud_SetRightStick(x, y);
 }
 extern "C" JNIEXPORT jintArray JNICALL Java_com_dishii_soh_MainActivity_integratedTouchRing(JNIEnv* env, jobject) {
-    jint values[2] = { 0, -1 };
+    jint values[3] = { 0, -1, 0 };
     int count = 0, sel = -1;
     RemakeControls_GetRingInfo(&count, &sel);
-    values[0] = count; values[1] = sel;
-    const auto result = env->NewIntArray(2);
-    if (result) env->SetIntArrayRegion(result, 0, 2, values);
+    values[0] = count; values[1] = sel; values[2] = RemakeControls_TouchRingActive() ? 1 : 0; // 1 = ring, 0 = slide
+    const auto result = env->NewIntArray(3);
+    if (result) env->SetIntArrayRegion(result, 0, 3, values);
     return result;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedRingSelect(JNIEnv*, jobject, jint index) {

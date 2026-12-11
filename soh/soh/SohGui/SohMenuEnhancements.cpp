@@ -2331,6 +2331,18 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
+    static const std::map<int32_t, const char*> touchQuickSelectStyles = { { 0, "Slide (like the remake)" }, { 1, "Ring" } };
+    AddWidget(path, "Touch Quick Select Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeTouchQuickSelect"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1) ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 4;
+        })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchQuickSelectStyles).Tooltip(
+            "Only for the ReDemake touch style. Hold LB to open quick select. Slide: the item strip of the remake; "
+            "swipe left/right on it (or slide the finger holding LB) and tap an item to pick it. "
+            "Ring: items on a circle; tap or slide across the ring."));
 
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })

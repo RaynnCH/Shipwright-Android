@@ -325,12 +325,16 @@ void RemakeControls_TouchSelect(int index) {
     sTouchSelect = index;
 }
 
-bool RemakeControls_TouchRingActive() {
+bool RemakeControls_TouchQuickActive() {
 #ifdef __ANDROID__
     return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
 #else
     return false;
 #endif
+}
+
+bool RemakeControls_TouchRingActive() {
+    return RemakeControls_TouchQuickActive() && CVarGetInteger(CVAR_ENHANCEMENT("RemakeTouchQuickSelect"), 0) == 1;
 }
 
 bool RemakeControls_IsCarouselOpen() {

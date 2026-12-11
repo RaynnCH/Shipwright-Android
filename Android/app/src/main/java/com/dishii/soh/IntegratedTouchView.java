@@ -183,18 +183,43 @@ final class IntegratedTouchView extends View {
         if (stripCount <= 0) return;
         host.integratedRingSelect(((index % stripCount) + stripCount) % stripCount);
     }
-    /** Starts a drag on the strip: tapping a neighbouring slot selects it, dragging moves one item per slot width. */
+    private boolean stripRing;        // true while the drag is on the ring (not the slide strip)
+    /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H), or -1. Keep in sync
+     *  with the ring drawn by RemakeControlsOverlay. */
+    private int ringIndexAt(float x, float y, int count) {
+        float dx = x - getWidth()*.5f, dy = y - getHeight()*.5f, radius = getHeight()*.30f;
+        float dist = (float)Math.hypot(dx, dy);
+        if (count <= 0 || dist < radius*.30f || dist > radius*1.7f) return -1;
+        double angle = Math.atan2(dy, dx) + Math.PI/2; // 0 = straight up, clockwise
+        if (angle < 0) angle += 2*Math.PI;
+        return (int)Math.round(angle / (2*Math.PI/count)) % count;
+    }
+    /** Starts a drag on the strip (Slide style: tapping a neighbouring slot selects it, dragging moves one item per
+     *  slot width) or on the ring (Ring style: tap or slide on the circle). */
     private boolean stripBegin(float x, float y) {
         int[] info = host.integratedTouchRing();
         if (info == null || info.length < 2 || info[0] <= 0) return false;
+        stripCount = info[0];
+        if (info.length >= 3 && info[2] == 1) {
+            int hit = ringIndexAt(x, y, stripCount);
+            if (hit < 0) return false;
+            stripRing = true; host.integratedRingSelect(hit);
+            return true;
+        }
+        stripRing = false;
         int k = stripOffsetAt(x, y);
         if (k == Integer.MIN_VALUE) return false;
-        stripCount = info[0]; stripStartX = x;
+        stripStartX = x;
         stripBase = Math.max(info[1], 0) + k;
         if (k != 0) stripSelect(stripBase);
         return true;
     }
-    private void stripDrag(float x) {
+    private void stripDrag(float x, float y) {
+        if (stripRing) {
+            int hit = ringIndexAt(x, y, stripCount);
+            if (hit >= 0) host.integratedRingSelect(hit);
+            return;
+        }
         // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
         stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.213f)));
     }
@@ -651,7 +676,7 @@ final class IntegratedTouchView extends View {
                 Control c=fingers.get(e.getPointerId(i));if(c!=null&&c.stick>=0)move(c,e.getX(i),e.getY(i));
                 if(ringOpen()){
                     // A second finger taps a slot or drags along the strip while LB stays held.
-                    if(e.getPointerId(i)==ringPointer)stripDrag(e.getX(i));
+                    if(e.getPointerId(i)==ringPointer)stripDrag(e.getX(i),e.getY(i));
                 }
             }
             invalidate();return fingers.size()>0||ringPointer>=0;
