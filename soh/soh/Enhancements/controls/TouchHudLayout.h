@@ -96,11 +96,9 @@ struct Layout {
                 add("l","Extra",.10,.25,52,27);
             } else if(style==4) {
                 // ReDemake: keep in sync with IntegratedTouchView (mode 4).
-                float fcx=w-right-84*unit,fcy=h-bottom-86*unit;
-                face("cd","Y",fcx/w,(fcy-54*unit)/h,48,0x918157);
-                face("b","X",(fcx-56*unit)/w,fcy/h,48,0x4d6d91);
-                face("a","A",fcx/w,(fcy+56*unit)/h,60,0x426e54);
-                face("l","B",(fcx+56*unit)/w,fcy/h,40,0x85535b);
+                auto dock=[&](const char* k,const char* label,float ro,float bo,float size,uint32_t color){face(k,label,(w-safe[2]-(ro+size/2)*unit)/w,(h-(bo+size/2)*unit)/h,size,color);};
+                dock("a","A",62,64,74,0x22707b);dock("b","X",158,48,58,0xa13d42);
+                dock("cd","Y",124,138,58,0x715b96);dock("l","B",28,144,58,0x537397);
                 float lx=(left+20*unit)/w,rx=(w-right-20*unit)/w;
                 face("cl","LB",lx,(top+20*unit)/h,40,gray);face("z","LT",lx,(top+68*unit)/h,40,gray);
                 face("r","RB",rx,(top+20*unit)/h,40,gray);face("fairy","RT",rx,(top+68*unit)/h,40,gray);

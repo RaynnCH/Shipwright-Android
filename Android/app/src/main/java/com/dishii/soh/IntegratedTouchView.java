@@ -203,14 +203,13 @@ final class IntegratedTouchView extends View {
                 add("r", "R",0x10,-1,gray,triggerX,41*unit/getHeight(),78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.10f,.25f,52,27,-1);
             } else if (mode == 4) {
-                // ReDemake: round, ring-style buttons with live item icons. Xbox-like diamond (A bottom = actions,
-                // Y top = attack, X left = jump, B right = put away), shoulders in the corners, quick item beside LB.
+                // ReDemake: GameCube-style face cluster (big A, ring of smaller buttons) plus remake extras
+                // (LB/LT/RB/RT corners and quick item). Round ring buttons with live item icons.
                 float W=getWidth(),H=getHeight();
-                float fcx=W-right-84*unit,fcy=H-bottom-86*unit;
-                face("cd","Y",4,2,0xff918157,fcx/W,(fcy-54*unit)/H,48);
-                face("b","X",0x4000,0,0xff4d6d91,(fcx-56*unit)/W,fcy/H,48);
-                face("a","A",0x8000,9,0xff426e54,fcx/W,(fcy+56*unit)/H,60);
-                face("l","B",0x20,-1,0xff85535b,(fcx+56*unit)/W,fcy/H,40);
+                dockedFace("a","A",0x8000,9,0xff22707b,62,64,74);
+                dockedFace("b","X",0x4000,0,0xffa13d42,158,48,58);
+                dockedFace("cd","Y",4,2,0xff715b96,124,138,58);
+                dockedFace("l","B",0x20,-1,0xff537397,28,144,58);
                 float lx=(left+20*unit)/W, rx=(W-right-20*unit)/W;
                 face("cl","LB",2,1,0xff626b78,lx,(top+20*unit)/H,40);
                 face("z","LT",0x2000,-1,0xff626b78,lx,(top+68*unit)/H,40);
