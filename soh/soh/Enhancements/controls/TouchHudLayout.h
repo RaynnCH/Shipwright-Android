@@ -95,16 +95,16 @@ struct Layout {
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
                 add("l","Extra",.10,.25,52,27);
             } else if(style==4) {
-                // ReDemake: Xbox-style diamond + shoulders; keep in sync with IntegratedTouchView (mode 4).
-                float fcx=w-right-76*unit,fcy=h-bottom-80*unit;
-                face("cd","Y",fcx/w,(fcy-50*unit)/h,44,0x918157);
-                face("b","X",(fcx-52*unit)/w,fcy/h,44,0x4d6d91);
-                face("a","A",fcx/w,(fcy+50*unit)/h,56,0x426e54);
-                face("l","B",(fcx+52*unit)/w,fcy/h,36,0x85535b);
-                float lx=(left+31.5f*unit)/w,rx=(w-right-31.5f*unit)/w;
-                add("cl","LB",lx,(top+17.25f*unit)/h,63,34.5f);add("z","LT",lx,(top+61.75f*unit)/h,63,34.5f);
-                add("r","RB",rx,(top+17.25f*unit)/h,63,34.5f);add("fairy","RT",rx,(top+61.75f*unit)/h,63,34.5f);
-                add("cr","▶",(left+105*unit)/w,(top+17.25f*unit)/h,40,34.5f);
+                // ReDemake: keep in sync with IntegratedTouchView (mode 4).
+                float fcx=w-right-84*unit,fcy=h-bottom-86*unit;
+                face("cd","Y",fcx/w,(fcy-54*unit)/h,48,0x918157);
+                face("b","X",(fcx-56*unit)/w,fcy/h,48,0x4d6d91);
+                face("a","A",fcx/w,(fcy+56*unit)/h,60,0x426e54);
+                face("l","B",(fcx+56*unit)/w,fcy/h,40,0x85535b);
+                float lx=(left+20*unit)/w,rx=(w-right-20*unit)/w;
+                face("cl","LB",lx,(top+20*unit)/h,40,gray);face("z","LT",lx,(top+68*unit)/h,40,gray);
+                face("r","RB",rx,(top+20*unit)/h,40,gray);face("fairy","RT",rx,(top+68*unit)/h,40,gray);
+                face("cr","D▶",(left+68*unit)/w,(top+20*unit)/h,36,gray);
             } else {
                 float fx=w-right-93*unit,fy=h-bottom-93*unit;
                 face("a","A",(fx+44*unit)/w,fy/h,44,0x426e54);face("b","B",fx/w,(fy+44*unit)/h,44,0x85535b);

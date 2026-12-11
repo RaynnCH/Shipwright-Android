@@ -203,20 +203,20 @@ final class IntegratedTouchView extends View {
                 add("r", "R",0x10,-1,gray,triggerX,41*unit/getHeight(),78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.10f,.25f,52,27,-1);
             } else if (mode == 4) {
-                // ReDemake: Xbox-style diamond (A bottom = actions, Y top = attack, X left = jump, B right = put away),
-                // LB/LT on the left shoulder, RB/RT on the right, quick-item (C-right) next to LB.
+                // ReDemake: round, ring-style buttons with live item icons. Xbox-like diamond (A bottom = actions,
+                // Y top = attack, X left = jump, B right = put away), shoulders in the corners, quick item beside LB.
                 float W=getWidth(),H=getHeight();
-                float fcx=W-right-76*unit,fcy=H-bottom-80*unit;
-                face("cd","Y",4,2,0xff918157,fcx/W,(fcy-50*unit)/H,44);
-                face("b","X",0x4000,0,0xff4d6d91,(fcx-52*unit)/W,fcy/H,44);
-                face("a","A",0x8000,9,0xff426e54,fcx/W,(fcy+50*unit)/H,56);
-                face("l","B",0x20,-1,0xff85535b,(fcx+52*unit)/W,fcy/H,36);
-                float lx=(left+31.5f*unit)/W, rx=(W-right-31.5f*unit)/W;
-                add("cl","LB",2,1,gray,lx,(top+17.25f*unit)/H,63,34.5f,-1);
-                add("z","LT",0x2000,-1,gray,lx,(top+61.75f*unit)/H,63,34.5f,-1);
-                add("r","RB",0x10,-1,gray,rx,(top+17.25f*unit)/H,63,34.5f,-1);
-                add("fairy","RT",8,8,gray,rx,(top+61.75f*unit)/H,63,34.5f,-1);
-                add("cr","▶",1,3,gray,(left+105*unit)/W,(top+17.25f*unit)/H,40,34.5f,-1);
+                float fcx=W-right-84*unit,fcy=H-bottom-86*unit;
+                face("cd","Y",4,2,0xff918157,fcx/W,(fcy-54*unit)/H,48);
+                face("b","X",0x4000,0,0xff4d6d91,(fcx-56*unit)/W,fcy/H,48);
+                face("a","A",0x8000,9,0xff426e54,fcx/W,(fcy+56*unit)/H,60);
+                face("l","B",0x20,-1,0xff85535b,(fcx+56*unit)/W,fcy/H,40);
+                float lx=(left+20*unit)/W, rx=(W-right-20*unit)/W;
+                face("cl","LB",2,1,0xff626b78,lx,(top+20*unit)/H,40);
+                face("z","LT",0x2000,-1,0xff626b78,lx,(top+68*unit)/H,40);
+                face("r","RB",0x10,-1,0xff626b78,rx,(top+20*unit)/H,40);
+                face("fairy","RT",8,8,0xff626b78,rx,(top+68*unit)/H,40);
+                face("cr","D\u25b6",1,3,0xff626b78,(left+68*unit)/W,(top+20*unit)/H,36);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -270,6 +270,50 @@ final class IntegratedTouchView extends View {
         face("eye","◉",0,-1,gray,modern()?(getWidth()-right-15*unit)/getWidth():.95f,
                 modern()?(getHeight()-bottom-15*unit)/getHeight():.92f,modern()?30:28);
         publishLayout();
+    }
+
+
+    private static String badgeFor(String key) {
+        switch (key) {
+            case "a": return "A"; case "cd": return "Y"; case "b": return "X"; case "l": return "B";
+            case "cl": return "LB"; case "z": return "LT"; case "r": return "RB"; case "fairy": return "RT";
+            case "cr": return "D\u25b6"; default: return null;
+        }
+    }
+    private void drawBadge(Canvas canvas, Control c) {
+        String text = badgeFor(c.key); if (text == null) return;
+        float radius = Math.min(c.bounds.width(), c.bounds.height()) / 2;
+        float r = Math.max(7*unit, radius*.30f);
+        float bx = c.bounds.centerX() + radius*.72f, by = c.bounds.centerY() - radius*.72f;
+        paint.setStyle(Paint.Style.FILL); paint.setColor(0xf0161b24); canvas.drawCircle(bx,by,r,paint);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.2f*unit); paint.setColor(0xffe6c97a); canvas.drawCircle(bx,by,r,paint);
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE); paint.setTextAlign(Paint.Align.CENTER);
+        paint.setTextSize(r*(text.length() > 1 ? 1.0f : 1.25f));
+        float fit = paint.measureText(text); if (fit > r*1.9f) paint.setTextSize(paint.getTextSize()*r*1.9f/fit);
+        canvas.drawText(text,bx,by-(paint.ascent()+paint.descent())/2,paint);
+    }
+    // Simple original vector glyphs for actions that have no game item icon.
+    private void drawGlyph(Canvas canvas, Control c) {
+        float cx = c.bounds.centerX(), cy = c.bounds.centerY(), u = Math.min(c.bounds.width(), c.bounds.height()) * .24f;
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.6f*unit,u*.16f));
+        paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(0xfff2ead0);
+        android.graphics.Path path = new android.graphics.Path();
+        if (c.mask == 0x2000) { // target reticle
+            canvas.drawCircle(cx,cy,u*.8f,paint);
+            canvas.drawLine(cx,cy-u*1.3f,cx,cy-u*.5f,paint); canvas.drawLine(cx,cy+u*.5f,cx,cy+u*1.3f,paint);
+            canvas.drawLine(cx-u*1.3f,cy,cx-u*.5f,cy,paint); canvas.drawLine(cx+u*.5f,cy,cx+u*1.3f,cy,paint);
+        } else if (c.mask == 0x10) { // shield
+            path.moveTo(cx-u,cy-u); path.lineTo(cx+u,cy-u); path.lineTo(cx+u,cy+u*.1f);
+            path.quadTo(cx+u*.9f,cy+u*1.1f,cx,cy+u*1.4f); path.quadTo(cx-u*.9f,cy+u*1.1f,cx-u,cy+u*.1f); path.close();
+            canvas.drawPath(path,paint);
+        } else if (c.mask == 8) { // use item: four-point star
+            path.moveTo(cx,cy-u*1.3f); path.quadTo(cx,cy,cx+u*1.3f,cy); path.quadTo(cx,cy,cx,cy+u*1.3f);
+            path.quadTo(cx,cy,cx-u*1.3f,cy); path.quadTo(cx,cy,cx,cy-u*1.3f); canvas.drawPath(path,paint);
+        } else if (c.mask == 0x20) { // put away: chevron down onto a bar
+            path.moveTo(cx-u,cy-u*.5f); path.lineTo(cx,cy+u*.5f); path.lineTo(cx+u,cy-u*.5f); canvas.drawPath(path,paint);
+            canvas.drawLine(cx-u,cy+u*1.1f,cx+u,cy+u*1.1f,paint);
+        }
+        paint.setStyle(Paint.Style.FILL); paint.setStrokeCap(Paint.Cap.BUTT);
     }
 
     private void publishLayout() {
@@ -364,6 +408,12 @@ final class IntegratedTouchView extends View {
             if (transparentBase) paint.setColor(Color.TRANSPARENT);
             if(c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f)canvas.drawOval(c.bounds,paint);
             else canvas.drawRoundRect(c.bounds,12*unit,12*unit,paint);
+            boolean ring = mode == 4 && !editing && c.stick < 0 && Math.abs(c.bounds.width()-c.bounds.height())<.5f && badgeFor(c.key) != null;
+            if (ring) {
+                paint.setStrokeWidth(1.2f*unit);
+                paint.setColor((Math.round(opacity*200)<<24)|0xe6c97a);
+                canvas.drawCircle(c.bounds.centerX(),c.bounds.centerY(),c.bounds.width()/2-3.5f*unit,paint);
+            }
             paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && mode==2 ? 74*unit : 58*unit);
             boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000) && c.label.length() == 1;
@@ -380,6 +430,11 @@ final class IntegratedTouchView extends View {
                 String glyph = iconTypeface == null ? (c.slot == 8 ? "✦" : "▧") : (c.slot == 8 ? "\ue65f" : "\ue55b");
                 canvas.drawText(glyph,c.bounds.centerX(),c.bounds.centerY()-(paint.ascent()+paint.descent())/2,paint);
                 paint.setTypeface(letters);
+            } else if (ring) {
+                // ReDemake: the centre shows the live item icon (drawn by the game) or a vector glyph for
+                // actions without an item icon; the gamepad button name sits in a small badge on the rim.
+                if (!hasContent) drawGlyph(canvas,c);
+                drawBadge(canvas,c);
             } else if (!(hasContent && c.key.equals("fairy"))) {
                 float y=hasContent?c.bounds.bottom-6*unit*buttonScale-paint.descent():c.bounds.centerY()-(paint.ascent()+paint.descent())/2;
                 float x=hasContent?c.bounds.right-6*unit*buttonScale:c.bounds.centerX();
