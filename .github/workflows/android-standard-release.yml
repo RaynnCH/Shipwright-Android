@@ -1,8 +1,7 @@
 name: Standard Android Release APK
 
 on:
-  push:
-    branches: [android-9.3.1-integration]
+  # Manual only: run it from the Actions tab when a standard release APK is wanted.
   workflow_dispatch:
   workflow_call:
 
@@ -103,8 +102,6 @@ jobs:
         with:
           name: sohr-android-${{ github.run_number }}_armv64
           path: sohr-android-${{ github.run_number }}_armv64.apk
-          if-no-files-found: error
-          retention-days: 14
           if-no-files-found: error
           retention-days: 14
       - name: Remove temporary signing key
