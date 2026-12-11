@@ -85,6 +85,7 @@ public class MainActivity extends SDLActivity{
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installCrashReporter();
 
         Log.i("SoH", "onCreate start");
 
@@ -221,6 +222,48 @@ public class MainActivity extends SDLActivity{
         }
 
         return new File(configuredPath);
+    }
+
+    /**
+     * Crash notes for bug reports: Java exceptions go to SOHR/crash-java.txt, and on the next start the reason the
+     * previous process ended (including the native crash trace, Android 11+) goes to SOHR/last-exit.txt.
+     */
+    private void installCrashReporter() {
+        try {
+            final File dir = getDefaultDataRootFolder();
+            final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+                try {
+                    java.io.StringWriter text = new java.io.StringWriter();
+                    error.printStackTrace(new java.io.PrintWriter(text));
+                    try (FileOutputStream out = new FileOutputStream(new File(dir, "crash-java.txt"), true)) {
+                        out.write((new java.util.Date() + " thread=" + thread.getName() + "\n" + text + "\n").getBytes("UTF-8"));
+                    }
+                } catch (Throwable ignored) { }
+                if (previous != null) previous.uncaughtException(thread, error);
+            });
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                java.util.List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(null, 0, 3);
+                StringBuilder report = new StringBuilder();
+                for (android.app.ApplicationExitInfo info : exits) {
+                    report.append(new java.util.Date(info.getTimestamp())).append(" reason=").append(info.getReason())
+                          .append(" status=").append(info.getStatus()).append(" desc=").append(info.getDescription()).append("\n");
+                    if (info.getReason() == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                        try (InputStream trace = info.getTraceInputStream()) {
+                            if (trace != null) {
+                                byte[] buffer = new byte[16384];
+                                int length = trace.read(buffer);
+                                if (length > 0) report.append(new String(buffer, 0, length, "UTF-8")).append("\n");
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                }
+                try (FileOutputStream out = new FileOutputStream(new File(dir, "last-exit.txt"))) {
+                    out.write(report.toString().getBytes("UTF-8"));
+                }
+            }
+        } catch (Throwable ignored) { }
     }
 
     private File getDefaultDataRootFolder() {
