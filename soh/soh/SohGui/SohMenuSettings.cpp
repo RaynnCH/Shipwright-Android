@@ -1088,7 +1088,7 @@ void SohMenu::AddMenuSettings() {
         {"A", "B", "C-left", "C-down", "C-right", "C-up", "Z", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
         {"A", "B", "Y", "Z", "X", "C-up", "L", "Extra", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
         {"A", "B", "X", "Y", "ZR", "Fairy", "ZL", "L", "R", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "Fairy / utility", "Map"},
-        {"A", "X (jump)", "LB (quick item)", "Y (attack)", "Quick item right", "C-up (unused)", "LT", "B", "RB", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "RT (use item)", "Map"}
+        {"A", "X (attack)", "LB (quick item)", "Y (jump)", "Quick item right", "C-up (unused)", "LT", "B", "RB", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Start", "RT (use item)", "Map"}
     };
     for (int style=1; style<=4; ++style) for (int i=0; i<TouchHud::BindingCount; ++i) {
         AddWidget(path, std::string(labels[style-1][i]) + "##TouchBinding" + std::to_string(style) + "_" + TouchHud::Keys[i], WIDGET_CVAR_COMBOBOX)

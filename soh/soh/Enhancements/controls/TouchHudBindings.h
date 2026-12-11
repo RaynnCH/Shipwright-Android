@@ -31,7 +31,7 @@ inline constexpr std::array<int, BindingCount> DefaultActions = {
 inline int DefaultAction(int style, int index) {
     if ((style == 1 || style == 3 || style == 4) && index == 15) return ToggleMap;
     if (style == 4) { // ReDemake: Xbox-like face buttons, RT (use item) on the 'fairy' slot, no C-up button.
-        constexpr int rd[BindingCount] = {ActionA, ItemDown, ItemLeft, SwordB, ItemRight, Disabled, Target, ExtraL, Shield,
+        constexpr int rd[BindingCount] = {ActionA, SwordB, ItemLeft, ItemDown, ItemRight, Disabled, Target, ExtraL, Shield,
                                           DpadUp, DpadDown, DpadLeft, DpadRight, Pause, FirstPerson, ToggleMap};
         return rd[index];
     }
