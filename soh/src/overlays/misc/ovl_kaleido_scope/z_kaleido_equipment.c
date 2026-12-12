@@ -36,6 +36,15 @@ static s16 sEquipTimer = 0;
 
 extern int gPauseLinkFrameBuffer;
 
+// The Link image is drawn from a framebuffer (gDPSetTextureImageFB replaces the tile source), so the raw memory pointer
+// handed to the first gDPSetTextureImage is never needed. Using pauseCtx->playerSegment there made the renderer's image
+// signature check read arbitrary (possibly stale or unmapped) memory, so a fixed, always readable buffer is used.
+static u8 sPauseLinkDummySource[PAUSE_EQUIP_PLAYER_WIDTH * PAUSE_EQUIP_PLAYER_HEIGHT * 2] __attribute__((aligned(16)));
+
+static bool KaleidoScope_LinkFBReady(void) {
+    return gPauseLinkFrameBuffer >= 0;
+}
+
 void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u32 height) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8* curTexture;
@@ -54,7 +63,8 @@ void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 
-    curTexture = source;
+    (void)source;
+    curTexture = sPauseLinkDummySource;
     remainingSize = width * height * 2;
     textureHeight = 4096 / (width * 2);
     textureSize = width * textureHeight * 2;
@@ -256,6 +266,10 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
     }
 
     // SOH [Port] Draw the pause Link on a separate framebuffer starting in the work buffer
+    if (!KaleidoScope_LinkFBReady() || pauseCtx->playerSegment == NULL) {
+        return;
+    }
+
     OPEN_DISPS(play->state.gfxCtx);
     gsSPSetFB(WORK_DISP++, gPauseLinkFrameBuffer);
 
@@ -812,7 +826,7 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
 
     gDPSetTileCustom(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, textureHeight, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                      G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gDPSetTextureImage(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, pauseCtx->playerSegment);
+    gDPSetTextureImage(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, sPauseLinkDummySource);
     gDPLoadSync(POLY_OPA_DISP++);
     gDPLoadTile(POLY_OPA_DISP++, G_TX_LOADTILE, 0, 0, (width - 1) << 2, (textureHeight - 1) << 2);
     gDPSetTextureImageFB(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, gPauseLinkFrameBuffer);
@@ -1572,7 +1586,9 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
 
     Gfx_SetupDL_42Opa(play->state.gfxCtx);
-    if (tabbedLayout) {
+    if (!KaleidoScope_LinkFBReady()) {
+        // framebuffer missing: draw nothing for Link instead of sampling an invalid image
+    } else if (tabbedLayout) {
         KaleidoScope_DrawEquipOvalImage(play);
     } else {
         KaleidoScope_DrawEquipmentImage(play, pauseCtx->playerSegment, PAUSE_EQUIP_PLAYER_WIDTH,
