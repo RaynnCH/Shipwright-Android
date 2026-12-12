@@ -817,11 +817,11 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer), but with bilinear filtering, because the
-    // oval is much larger than the old frame.
+    // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer). Point filtering, exactly like the vanilla path:
+    // the bilinear variant left the oval black on a fresh start.
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, alpha);
 
     gDPSetTileCustom(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, textureHeight, 0, G_TX_NOMIRROR | G_TX_CLAMP,
