@@ -1353,6 +1353,13 @@ void KaleidoScope_HandlePageToggles(PauseContext* pauseCtx, Input* input) {
 
 static bool KaleidoScope_IsTabbedMapPage(PauseContext* pauseCtx);
 
+// Tabbed menu, "modern" style (gEnhancements.TabbedPauseStyle = 1): the header, footer, item description box and the
+// opaque page backgrounds are drawn by TabbedModern.cpp (ImGui) instead.
+static bool KaleidoScope_ModernStyle(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
+           CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseStyle"), 0) == 1;
+}
+
 void KaleidoScope_DrawCursor(PlayState* play, u16 pageIndex) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u16 temp;
@@ -5197,6 +5204,16 @@ static const TabItemText* KaleidoScope_FindItemText(u16 item) {
     return NULL;
 }
 
+// Text of the tabbed menu's item table for the ImGui modern style (field 0 = name, 1 = description, 2 = magic cost)
+const char* TabbedPause_GetItemText(int item, int field) {
+    const TabItemText* t = KaleidoScope_FindItemText((u16)item);
+
+    if (t == NULL) {
+        return NULL;
+    }
+    return field == 0 ? t->name : (field == 1 ? t->desc : t->magic);
+}
+
 // Amount and maximum shown in the panel (magic arrows use the bow's ammo)
 static bool KaleidoScope_GetItemQty(u16 item, s32* qty, s32* maxQty) {
     if (KaleidoScope_ItemHasAmmo(item)) {
@@ -6445,7 +6462,7 @@ void KaleidoScope_Draw(PlayState* play) {
 
         // With the tabbed menu, draws a dark background filling the whole screen (including the edges in widescreen)
         // behind the pages. The alpha follows the menu's open/close fade.
-        if (tabbedMenu && !((pauseCtx->state >= 8) && (pauseCtx->state <= 0x11))) {
+        if (tabbedMenu && !KaleidoScope_ModernStyle() && !((pauseCtx->state >= 8) && (pauseCtx->state <= 0x11))) {
             u16 bgAlpha = (pauseCtx->alpha > 255) ? 255 : pauseCtx->alpha;
 
             Gfx_SetupDL_39Opa(play->state.gfxCtx);
@@ -6489,8 +6506,9 @@ void KaleidoScope_Draw(PlayState* play) {
         }
 
         // Tab bar at the top (menu open, opening and closing)
-        if (tabbedMenu && (pauseCtx->state == 4 || pauseCtx->state == 5 || pauseCtx->state == 6 ||
-                           pauseCtx->state == 0x12 || KaleidoScope_SaveLayoutActive(pauseCtx)) &&
+        if (tabbedMenu && !KaleidoScope_ModernStyle() &&
+            (pauseCtx->state == 4 || pauseCtx->state == 5 || pauseCtx->state == 6 ||
+             pauseCtx->state == 0x12 || KaleidoScope_SaveLayoutActive(pauseCtx)) &&
             pauseCtx->pageIndex <= PAUSE_EQUIP) {
             KaleidoScope_DrawTabBar(play);
             KaleidoScope_DrawTabBarRupees(play);
@@ -6502,7 +6520,7 @@ void KaleidoScope_Draw(PlayState* play) {
         }
 
         // Item detail panel (item page with menu open)
-        if (tabbedMenu && pauseCtx->state == 6 && pauseCtx->pageIndex == PAUSE_ITEM) {
+        if (tabbedMenu && !KaleidoScope_ModernStyle() && pauseCtx->state == 6 && pauseCtx->pageIndex == PAUSE_ITEM) {
             KaleidoScope_DrawItemDetailPanel(play);
         }
 

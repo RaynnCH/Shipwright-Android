@@ -654,7 +654,7 @@ final class IntegratedTouchView extends View {
                 if(placement.isVisible(c.key)&&c.stick>=0&&isFloating(c)&&c.pointer<0&&
                         TouchLayout.floatingStickContains(c.stick,x/getWidth(),y/getHeight())){chosen=c;break;}
             if(chosen==null){
-                if(swipeLook&&(state&1)==0&&swipePointer<0){
+                if(swipeLook&&(state&1)==0&&(state&(1<<19))==0&&swipePointer<0){
                     swipePointer=id;swipeLastX=x;swipeLastY=y;swipePendX=0;swipePendY=0;
                     postOnAnimation(swipeTick);return true;
                 }

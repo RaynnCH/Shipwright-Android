@@ -145,6 +145,11 @@ static const std::map<int32_t, const char*> dampeDropRates = {
     { DAMPE_INFERNO, "Dampe's Inferno" },
 };
 
+static const std::map<int32_t, const char*> tabbedPauseStyleValues = {
+    { 0, "ReDemake" },
+    { 1, "Modern (semi transparent)" },
+};
+
 static const std::map<int32_t, const char*> cursorAnywhereValues = {
     { PAUSE_ANY_CURSOR_RANDO_ONLY, "Only in Rando" },
     { PAUSE_ANY_CURSOR_ALWAYS_ON, "Always" },
@@ -2269,6 +2274,17 @@ void SohMenu::AddMenuReDemake() {
             "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
+
+    AddWidget(path, "Tabbed Pause Menu Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("TabbedPauseStyle"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap(tabbedPauseStyleValues)
+                     .DefaultIndex(0)
+                     .Tooltip("Look of the Tabbed Pause Menu. ReDemake is the remake-style layout. Modern draws the header, "
+                              "tabs and item descriptions semi transparent over the game (work in progress: the page "
+                              "contents are still the game's own). Takes effect the next time you pause."))
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0; });
 
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
