@@ -1154,6 +1154,10 @@ static void* sPromptChoiceTexs[][2] = {
 
 static u8 sButtonStatusSave[ARRAY_COUNT(gSaveContext.buttonStatus)];
 static PreRender sPlayerPreRender;
+
+// Tabbed menu: frames the opening is held (state 5) before the menu becomes interactive
+#define TAB_OPEN_HOLD_FRAMES 6
+static s32 sTabOpenHold = 0;
 static void* sPreRenderCvg;
 
 void KaleidoScope_ProcessPlayerPreRender(void) {
@@ -7225,6 +7229,7 @@ void KaleidoScope_Update(PlayState* play) {
 
         case 4:
             if (pauseCtx->unk_1F4 == 160.0f) {
+                sTabOpenHold = 0;
                 KaleidoScope_SetDefaultCursor(play);
                 // OTRTODO - Player on pause
                 // KaleidoScope_ProcessPlayerPreRender();
@@ -7253,11 +7258,21 @@ void KaleidoScope_Update(PlayState* play) {
         case 5:
             pauseCtx->alpha += (u16)(255 / (WREG(6) + WREG(4)));
             if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
-                // Waits for the fade to finish and completes the cube rotation all at once
+                // Waits for the fade to finish and completes the cube rotation all at once. The menu is held in
+                // this state for a few extra frames first, so that Link's framebuffer, the font atlas and the
+                // detail panels have been drawn at least once before the menu is handed to the player (without
+                // this the first pause after starting the game shows empty panels and no Link in the oval).
                 if ((s32)pauseCtx->alpha + (s32)(255 / (WREG(6) + WREG(4))) >= 255) {
                     s32 spinGuard = 0;
-                    while (pauseCtx->state == 5 && spinGuard++ < 256) {
-                        func_808265BC(play);
+                    if (sTabOpenHold < TAB_OPEN_HOLD_FRAMES) {
+                        sTabOpenHold++;
+                        if (pauseCtx->alpha > 255) {
+                            pauseCtx->alpha = 255;
+                        }
+                    } else {
+                        while (pauseCtx->state == 5 && spinGuard++ < 256) {
+                            func_808265BC(play);
+                        }
                     }
                 }
             } else {
