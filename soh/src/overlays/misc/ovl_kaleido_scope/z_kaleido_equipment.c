@@ -1589,19 +1589,6 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     if (!KaleidoScope_LinkFBReady()) {
         // framebuffer missing: draw nothing for Link instead of sampling an invalid image
     } else if (tabbedLayout) {
-        // Prime the renderer with the vanilla Link image path (invisible, alpha 0) before the oval: after a fresh start
-        // the oval stayed black until this path had run once (toggling Tabbed off and on showed Link).
-        {
-            s16 y2 = pauseCtx->equipVtx[82].v.ob[1];
-            s16 y3 = pauseCtx->equipVtx[83].v.ob[1];
-            s16 savedAlpha = pauseCtx->alpha;
-            pauseCtx->alpha = 0;
-            KaleidoScope_DrawEquipmentImage(play, pauseCtx->playerSegment, PAUSE_EQUIP_PLAYER_WIDTH,
-                                            PAUSE_EQUIP_PLAYER_HEIGHT);
-            pauseCtx->alpha = savedAlpha;
-            pauseCtx->equipVtx[82].v.ob[1] = y2;
-            pauseCtx->equipVtx[83].v.ob[1] = y3;
-        }
         KaleidoScope_DrawEquipOvalImage(play);
     } else {
         KaleidoScope_DrawEquipmentImage(play, pauseCtx->playerSegment, PAUSE_EQUIP_PLAYER_WIDTH,
