@@ -265,6 +265,20 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
         sEquipFramingCur = sEquipFramings[EQUIP_FRAMING_DEFAULT];
     }
 
+    // Diagnostics for the "black Link oval" problem: a few lines in the log while the tabbed Equipment page is shown
+    if (KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
+        static u32 sLinkDiagLast = 0;
+        static s32 sLinkDiagCount = 0;
+        if (sLinkDiagCount < 10 && (u32)(play->state.frames - sLinkDiagLast) >= 90) {
+            sLinkDiagLast = play->state.frames;
+            sLinkDiagCount++;
+            LUSLOG_INFO("LinkOval diag #%d: fb=%d seg=%p alpha=%d state=%d page=%d scale=%.4f pos=(%.1f,%.1f,%.1f) frame=%u",
+                        sLinkDiagCount, gPauseLinkFrameBuffer, pauseCtx->playerSegment, (int)pauseCtx->alpha,
+                        (int)pauseCtx->state, (int)pauseCtx->pageIndex, scale, pos.x, pos.y, pos.z,
+                        (unsigned)play->state.frames);
+        }
+    }
+
     // SOH [Port] Draw the pause Link on a separate framebuffer starting in the work buffer
     if (!KaleidoScope_LinkFBReady() || pauseCtx->playerSegment == NULL) {
         return;
