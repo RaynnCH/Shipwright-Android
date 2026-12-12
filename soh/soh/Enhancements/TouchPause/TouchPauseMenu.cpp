@@ -20,7 +20,12 @@ extern "C" {
 #include "variables.h"
 #include "functions.h"
 extern PlayState* gPlayState;
+void func_80083108(PlayState* play);
 }
+
+#ifndef AGE_REQ_NONE
+#define AGE_REQ_NONE 9
+#endif
 
 namespace {
 
