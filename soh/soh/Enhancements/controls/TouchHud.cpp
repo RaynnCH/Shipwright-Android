@@ -1,3 +1,4 @@
+#include "soh/Enhancements/TouchPause/TouchPauseMenu.h"
 #include "TouchHud.h"
 #if defined(__ANDROID__) || (defined(__IOS__) && !defined(__TVOS__))
 #include "TouchHudGeometry.h"
@@ -80,7 +81,7 @@ extern "C" int TouchHud_GetState() {
         const auto context = Ship::Context::GetRawInstance();
         if (context && context->GetConsoleVariables() && RemakeControls_TouchQuickActive()) ring = 1 << 18;
     }
-    return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) | ring;
+    return state | (SohGui::PopupsQueued() > 0 || TouchPauseMenu_IsOpen() ? 1 : 0) | ring;
 }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;

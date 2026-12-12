@@ -2270,6 +2270,13 @@ void SohMenu::AddMenuReDemake() {
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
 
+    AddWidget(path, "Touch Pause Menu (Experimental)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("TouchPauseMenu"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "A touch-driven pause menu drawn over the game's: tap items and equip them to LB / Y / D-pad right. "
+            "Work in progress: only the Items page is done. Off by default."));
+
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Enabled"))
