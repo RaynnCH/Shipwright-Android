@@ -1249,7 +1249,7 @@ void KaleidoScope_SetDefaultCursor(PlayState* play) {
             if (gSaveContext.inventory.items[s] != ITEM_NONE) {
                 pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[s];
             } else {
-                i = s + 1;
+                i = (s + 1) % 24;
                 while (true) {
                     if (gSaveContext.inventory.items[i] != ITEM_NONE) {
                         break;
