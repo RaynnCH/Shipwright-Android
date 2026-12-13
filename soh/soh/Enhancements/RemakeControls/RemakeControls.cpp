@@ -133,7 +133,15 @@ bool RemakeControls_IsSortByType() {
 int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots) {
     int count = 0;
     for (int s = 0; s < (int)ARRAY_COUNT(gSaveContext.inventory.items) && count < maxSlots; s++) {
-        if (IsSlotUsableForCurrentAge(s)) {
+        // Pinned D-pad items stay out of the carousel: cycling focus onto one
+        // would swap it off its pinned slot.
+        bool pinned = false;
+        for (int target = 4; target <= 6; target++) {
+            if (gSaveContext.equips.cButtonSlots[target] == s) {
+                pinned = true;
+            }
+        }
+        if (!pinned && IsSlotUsableForCurrentAge(s)) {
             outSlots[count++] = s;
         }
     }

@@ -86,6 +86,11 @@ void Init() {
         const bool journal = QuestLog_IsOpen() != 0;
         const bool savePrompt = touchEnabled && pauseState == 7;
         next |= (pauseTouch ? 1 << 19 : 0) | (journal ? 1 << 20 : 0) | (savePrompt ? 1 << 21 : 0);
+        // Bit 22: Glass pause owns its own Back/OK bar; the touch chrome
+        // pills must not stack a second Back/OK pair on top of it.
+        if (pauseTouch && CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1) {
+            next |= 1 << 22;
+        }
         // Bit 17: Modern Item Switching is on, so the C carriers mean
         // prev / jump / next and the touch overlay draws those glyphs.
         if (RemakeControls_IsEnabled()) {
@@ -176,6 +181,8 @@ extern "C" int TouchMenu_PollAction() {
     return action;
 }
 extern "C" void SohGui_ToggleMenuFromPause(void);
+extern "C" int OcarinaSongMenu_IsOpen(void);
+extern "C" void OcarinaSongMenu_Close(void);
 extern "C" int TouchMenu_BackPressed() {
     const auto context = Ship::Context::GetRawInstance();
     const bool menu = context && context->GetWindow() && context->GetWindow()->GetGui() &&
@@ -191,8 +198,6 @@ extern "C" int TouchMenu_BackPressed() {
     // Contextual Back for the ocarina: close the song menu first, otherwise
     // put the ocarina away (B) - never require playing a song to exit.
     {
-        extern "C" int OcarinaSongMenu_IsOpen(void);
-        extern "C" void OcarinaSongMenu_Close(void);
         if (OcarinaSongMenu_IsOpen()) {
             OcarinaSongMenu_Close();
             return 1;

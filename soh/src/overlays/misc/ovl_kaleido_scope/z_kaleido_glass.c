@@ -60,6 +60,7 @@ static s32 sPanelSlot = 0;
 static s32 sStickPrevX = 0;
 static s32 sStickPrevY = 0;
 static s32 sCollectionTab = 0; // 0 collection, 1 ocarina songs
+static s32 sPrevPauseState = 0;
 static bool sTouchGestureActive = false;
 static s32 sTouchGestureId = -1;
 static f32 sTouchDownX = 0.0f;
@@ -1160,6 +1161,18 @@ void KaleidoScope_GlassDraw(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = GlassAlpha(play);
 
+    if (pauseCtx->state != sPrevPauseState) {
+        if ((pauseCtx->state == 4 || pauseCtx->state == 5) && sPrevPauseState == 0) {
+            // Fresh open: no stale zone/panel/picker from the last session.
+            sZone = GLASS_ZONE_CONTENT;
+            sPanelView = GLASS_PANEL_NONE;
+            sPendingPage = -1;
+            sDeferredAction = 0;
+            sCollectionTab = 0;
+            GlassClosePicker();
+        }
+        sPrevPauseState = pauseCtx->state;
+    }
     if (pauseCtx->pageIndex != sLastPage) {
         if (sLastPage >= 0 && pauseCtx->state == 6) {
             sSlideOffset = 16; // content slides in on a tab change
@@ -1414,7 +1427,14 @@ static void GlassOk(PlayState* play) {
 static void GlassBarActivate(PlayState* play, s32 index) {
     switch (index) {
         case 0:
-            GlassBack(play);
+            // Bar Back closes the pause (like Start); only an open panel or
+            // picker steps back first. Returning focus to content here made
+            // the bar Back button look broken.
+            if (sPanelView != GLASS_PANEL_NONE || sZone == GLASS_ZONE_PICKER) {
+                GlassBack(play);
+            } else {
+                GlassInject(play, BTN_START);
+            }
             break;
         case 1:
             KaleidoScope_MapSidebarOpenSavePrompt(play);
@@ -1560,6 +1580,12 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
     }
 
     press = input->press.button;
+    if (CHECK_BTN_ALL(press, BTN_B)) {
+        // Glass owns B in pause: consume it so the vanilla update does not
+        // also open the save prompt on the same press (double action).
+        input->press.button &= ~BTN_B;
+        input->cur.button &= ~BTN_B;
+    }
     stickX = (pauseCtx->stickRelX > 30) ? 1 : (pauseCtx->stickRelX < -30) ? -1 : 0;
     stickY = (pauseCtx->stickRelY > 30) ? -1 : (pauseCtx->stickRelY < -30) ? 1 : 0; // stick up = menu up
     if (stickX != 0 && sStickPrevX == 0) {
