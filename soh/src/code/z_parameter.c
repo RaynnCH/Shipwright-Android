@@ -5264,7 +5264,9 @@ const char* digitTextures[] = { gCounterDigit0Tex, gCounterDigit1Tex, gCounterDi
 
 void Interface_Draw(PlayState* play) {
     s16 pauseHudOffsetY = Interface_GetTabbedPauseHudOffsetY(play);
-    bool hideHudForMapTab = Interface_HideHudForMapTab(play);
+    // Native touch pause replaces the gameplay HUD with direct taps + Back/OK chrome, so hide the
+    // whole HUD there too (hearts, magic, action buttons/labels, D-pad equips), like the Map tab.
+    bool hideHudForMapTab = Interface_HideHudForMapTab(play) || TouchMenu_PauseActive();
     // Remake controls: the item in focus (screen corner) is hidden while paused, or per tab with the tabbed pause menu.
     bool hideCButtons = play->pauseCtx.state != 0;
     if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
@@ -5759,7 +5761,7 @@ void Interface_Draw(PlayState* play) {
             Interface_DrawAmmoCount(play, 3, interfaceCtx->cRightAlpha);
         }
 
-        if (RemakeControls_DpadEquipsActive() != 0) {
+        if (!hideHudForMapTab && RemakeControls_DpadEquipsActive() != 0) {
             // DPad is only greyed-out when all 4 DPad directions are too
             uint16_t dpadAlpha =
                 MAX(MAX(MAX(interfaceCtx->dpadUpAlpha, interfaceCtx->dpadDownAlpha), interfaceCtx->dpadLeftAlpha),

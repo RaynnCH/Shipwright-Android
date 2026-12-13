@@ -93,7 +93,7 @@ final class IntegratedTouchView extends View {
         try {
             iconTypeface = Typeface.createFromAsset(host.getAssets(), "fonts/MaterialSymbolsRounded-Regular.ttf");
         } catch (RuntimeException missingFont) { iconTypeface = null; }
-        setFocusable(false); setContentDescription("Integrated touch controller");
+        setFocusable(false); setClickable(true); setContentDescription("Integrated touch controller");
         setVisibility(GONE);
     }
 
@@ -104,7 +104,9 @@ final class IntegratedTouchView extends View {
             placement = TouchLayout.decode(preferences.getString("preset" + mode, ""));
             shown = true;
         }
-        this.enabled = enabled && mode > 0;
+        boolean nextEnabled = enabled && nextMode > 0;
+        if (nextEnabled != this.enabled && mode == nextMode) cancelInputs();
+        this.enabled = nextEnabled;
         bindings = host.integratedTouchBindings(mode);
         this.floatingLeft = floatingLeft;
         this.floatingRight = floatingRight;
@@ -115,7 +117,9 @@ final class IntegratedTouchView extends View {
         this.scale = Math.max(.75f, Math.min(1.5f, scale));
         this.opacity = Math.max(.15f, Math.min(1, opacity));
         setVisibility(this.enabled ? VISIBLE : GONE);
-        cancelInputs(); layoutControls(); invalidate();
+        // No cancelInputs() here: configure() also runs on unrelated settings callbacks, and
+        // cancelling wipes queued menu taps. Mode/enabled changes above already cancelled.
+        layoutControls(); invalidate();
     }
 
     void resume() { suspended = false; invalidate(); }
@@ -244,10 +248,11 @@ final class IntegratedTouchView extends View {
     private boolean chromeActive() {
         return (state & MENU_CHROME_MASK) != 0 && (state & 1) == 0 && !editing;
     }
-    // Back/OK pills in the bottom corners, inside the same safe insets as the controls.
+    // Compact Back/OK pills in the bottom corners, inside the safe insets. Kept small so they
+    // never cover the equip chips or menu content (the old 96x64 pills did).
     private void layoutChrome() {
-        float width = Math.min(96*unit, Math.max(48*unit, (getWidth()-left-right-16*unit)/2));
-        float height = 64*unit, bottomEdge = getHeight()-bottom;
+        float width = Math.min(62*unit, Math.max(44*unit, (getWidth()-left-right-16*unit)/2));
+        float height = 38*unit, bottomEdge = getHeight()-bottom;
         chromeBack.set(left, bottomEdge-height, left+width, bottomEdge);
         chromeOk.set(getWidth()-right-width, bottomEdge-height, getWidth()-right, bottomEdge);
     }
@@ -264,7 +269,7 @@ final class IntegratedTouchView extends View {
         paint.setColor(pressed ? 0xffffcf64 : ((Math.round(opacity*255) << 24) | 0xe6c97a));
         canvas.drawRoundRect(bounds, radius, radius, paint);
         paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
-        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(18*unit);
+        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(14*unit);
         canvas.drawText(label, bounds.centerX(), bounds.centerY()-(paint.ascent()+paint.descent())/2, paint);
     }
     private void sendChromePointerNormalized(float x, float y, int phase, int pointerId) {
@@ -504,12 +509,13 @@ final class IntegratedTouchView extends View {
     private void cancelInputs() {
         for (int i=0;i<fingers.size();i++) release(fingers.valueAt(i));
         fingers.clear(); endSwipe();
-        // End a forwarded chrome gesture; the owner id stays so its release is swallowed.
+        host.integratedTouchReset();
+        // End a forwarded chrome gesture after the reset, so the cancel actually reaches native;
+        // the owner id stays so its release is swallowed.
         if (chromeForwarded) {
             chromeForwarded = false;
             sendChromePointerNormalized(chromeLastX, chromeLastY, 3, chromePointer);
         }
-        host.integratedTouchReset();
     }
     private void move(Control c, float x, float y) {
         float radius = Math.min(c.bounds.width(),c.bounds.height())*.34f;
@@ -552,7 +558,7 @@ final class IntegratedTouchView extends View {
             // Icon/action changes affect lettering, not pointer ownership or held input.
             // Menu chrome transitions (bits 19-21) are scene changes too: they cancel
             // held gameplay input and any forwarded chrome pointer.
-            boolean sceneChanged = ((next ^ state) & (255 | MENU_CHROME_MASK)) != 0;
+            boolean sceneChanged = ((next ^ state) & (1 | 2 | 64 | MENU_CHROME_MASK)) != 0;
             if (((next ^ state) & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }

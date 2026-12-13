@@ -27,6 +27,7 @@ void TouchHud_SetLayout(const float* values, int count, int visible, int useNavi
 #define TOUCH_MENU_ACTION_BACK 1
 #define TOUCH_MENU_ACTION_OK 2
 int TouchMenu_Enabled(void);
+int TouchMenu_PauseActive(void); // native touch pause is on screen (tabbed, state 6): hide gameplay HUD
 void TouchMenu_Pointer(float x, float y, int phase, int pointerId);
 int TouchMenu_PollPointer(float* x, float* y, int* phase, int* pointerId);
 void TouchMenu_ClearPointers(void);
