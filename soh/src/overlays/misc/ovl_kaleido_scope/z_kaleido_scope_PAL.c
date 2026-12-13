@@ -6215,6 +6215,8 @@ extern void SohGui_ToggleMenuFromPause(void);
 static s16 sMapSidebarView = MAP_SIDEBAR_VIEW_MAIN;
 static s16 sMapSidebarIndex = 0;
 static s16 sMapSidebarSlot = 0; // file chosen on the confirmation screen
+static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
+static s32 sTouchDeferredAction = 0; // Back/OK held until a pending tab jump arrives
 
 static void KaleidoScope_MapSidebarSfx(u16 sfxId) {
     Audio_PlaySfxGeneral(sfxId, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
@@ -6278,7 +6280,8 @@ static bool KaleidoScope_MapSidebarSlotUsable(s32 slot) {
 // The sidebar focus is the map's left "special point" (where the page arrow was). Entering and leaving it already
 // is handled by z_kaleido_map_PAL.c: left at the map edge enters, right returns to the map.
 static bool KaleidoScope_MapSidebarHasFocus(PauseContext* pauseCtx) {
-    return pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT;
+    return pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && sTouchPendingPage < 0 &&
+           pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT;
 }
 
 // Same as pressing B on the page: opens the "Save?" prompt
@@ -6584,7 +6587,6 @@ enum {
     TOUCH_HIT_MAP_AREA,
 };
 
-static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
 static bool sTouchGestureActive = false;
 static s32 sTouchGestureId = -1;
 static f32 sTouchDownX = 0.0f;
@@ -7065,12 +7067,14 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
     if (!TouchMenu_Enabled()) {
         sTouchGestureActive = false;
         sTouchPendingPage = -1;
+        sTouchDeferredAction = 0;
         return;
     }
     if (QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) {
         // The journal / SoH menu owns touch input while open; leave its pointer queue alone
         sTouchGestureActive = false;
         sTouchPendingPage = -1;
+        sTouchDeferredAction = 0;
         return;
     }
 
@@ -7156,8 +7160,19 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
     }
 
     if (pauseCtx->state == 6 || pauseCtx->state == 7) {
-        while ((action = TouchMenu_PollAction()) != 0) {
-            sTouchPendingPage = -1;
+        // While a tapped tab is still being stepped to, the intermediate page (Map) must not consume
+        // Back/OK: its left special point is the page arrow, not sidebar focus. Hold the first action
+        // until arrival instead of cancelling the jump and injecting into the wrong page.
+        if (sTouchPendingPage >= 0) {
+            while ((action = TouchMenu_PollAction()) != 0) {
+                if (sTouchDeferredAction == 0) {
+                    sTouchDeferredAction = action;
+                }
+            }
+        }
+        while (sTouchPendingPage < 0 &&
+               ((action = (sTouchDeferredAction != 0) ? sTouchDeferredAction : TouchMenu_PollAction()) != 0)) {
+            sTouchDeferredAction = 0;
             if (action == TOUCH_MENU_ACTION_BACK) {
                 if (pauseCtx->state == 7) {
                     KaleidoScope_TouchInject(play, BTN_B);
@@ -7169,6 +7184,7 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             }
         }
     } else {
+        sTouchDeferredAction = 0;
         while (TouchMenu_PollAction() != 0) {
             // discard stale actions outside the interactive states
         }
