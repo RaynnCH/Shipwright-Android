@@ -50,7 +50,11 @@ void ClearMenuQueues() {
     std::lock_guard lock(menuMutex);
     pointerHead = pointerCount = actionHead = actionCount = 0;
 }
-void Reset() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; ClearMenuQueues(); }
+// Gameplay input only. The menu pointer/action queues must survive this: while the Back/OK chrome is
+// up the Java layout reports invisible, so `active` is false and TouchHud_Buttons() resets every
+// retrace -- clearing the queues there deleted every tap before kaleido/Journal could drain them.
+void ResetGameplay() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; }
+void Reset() { ResetGameplay(); ClearMenuQueues(); }
 bool ManualJumpActive() {
     return CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) &&
            !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0);
@@ -85,7 +89,7 @@ void Init() {
         const int touchCtxNow = journal ? 2 : (savePrompt ? 3 : (pauseTouch ? 1 : 0));
         if (touchCtxNow != touchContext) {
             touchContext = touchCtxNow;
-            TouchMenu_ClearPointers();
+            ClearMenuQueues(); // stale taps and Back/OK actions must not leak into the next context
         }
         const auto content = drawnContent.exchange(0);
         if (!menu && active && gPlayState != nullptr) next |= content << 8;
@@ -117,6 +121,11 @@ extern "C" int TouchMenu_Enabled() {
     const int setting = CVarGetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), -1);
     if (setting >= 0) return setting != 0;
     return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+}
+extern "C" int TouchMenu_PauseActive() {
+    // Same condition as state bit 19, evaluated at draw time so HUD guards have no frame lag.
+    return TouchMenu_Enabled() && gPlayState != nullptr && gPlayState->pauseCtx.state == 6 &&
+           CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
 }
 extern "C" void TouchMenu_Pointer(float x, float y, int phase, int pointerId) {
     std::lock_guard lock(menuMutex);
@@ -317,7 +326,7 @@ extern "C" int TouchHud_ItemRect(int slot, int16_t* x, int16_t* y, int16_t* size
     return true;
 }
 extern "C" uint32_t TouchHud_Buttons() {
-    if (!active || (state.load() & 1)) { Reset(); return 0; }
+    if (!active || (state.load() & 1)) { ResetGameplay(); return 0; }
     mapPressed = pendingMap.exchange(false);
     naviPressed = pendingNavi.exchange(false);
     return TouchHud::OcarinaButtons(held.load() | pending.exchange(0), (state.load() & 128) != 0,
@@ -348,6 +357,7 @@ extern "C" int TouchHud_SetRightStick(int, int) { return 0; }
 extern "C" uint32_t TouchHud_RightStick(int8_t*, int8_t*) { return 0; }
 extern "C" void TouchHud_Stick(int8_t*, int8_t*) { }
 extern "C" int TouchMenu_Enabled() { return 0; }
+extern "C" int TouchMenu_PauseActive() { return 0; }
 extern "C" void TouchMenu_Pointer(float, float, int, int) { }
 extern "C" int TouchMenu_PollPointer(float*, float*, int*, int*) { return 0; }
 extern "C" void TouchMenu_ClearPointers() { }

@@ -2564,9 +2564,9 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
             bool pauseAnyCursor =
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
                 (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
-            if (!pauseCtx->pageIndex &&
+            if (!pauseCtx->pageIndex && !TouchMenu_PauseActive() &&
                 (!pauseAnyCursor || (gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] !=
-                                     ITEM_NONE))) { // pageIndex == PAUSE_ITEM
+                                     ITEM_NONE))) { // pageIndex == PAUSE_ITEM; native touch uses equip chips, not "to Equip"
                 pauseCtx->infoPanelVtx[16].v.ob[0] = pauseCtx->infoPanelVtx[18].v.ob[0] = WREG(49 + languageOffset);
 
                 pauseCtx->infoPanelVtx[17].v.ob[0] = pauseCtx->infoPanelVtx[19].v.ob[0] =
@@ -7310,11 +7310,14 @@ void KaleidoScope_Draw(PlayState* play) {
                            pauseCtx->state == 0x12 || KaleidoScope_SaveLayoutActive(pauseCtx)) &&
             pauseCtx->pageIndex <= PAUSE_EQUIP) {
             KaleidoScope_DrawTabBar(play);
-            KaleidoScope_DrawTabBarRupees(play);
+            if (!TouchMenu_PauseActive()) {
+                KaleidoScope_DrawTabBarRupees(play);
 
-            // Footer hints on the item page (the HUD buttons are hidden there, see z_parameter.c)
-            if (pauseCtx->pageIndex == PAUSE_ITEM) {
-                KaleidoScope_DrawFooterHints(play);
+                // Footer hints on the item page (the HUD buttons are hidden there, see z_parameter.c).
+                // Native touch has Back/OK chrome and equip chips instead.
+                if (pauseCtx->pageIndex == PAUSE_ITEM) {
+                    KaleidoScope_DrawFooterHints(play);
+                }
             }
         }
 

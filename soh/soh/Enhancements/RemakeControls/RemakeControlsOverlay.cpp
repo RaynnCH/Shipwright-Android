@@ -2,6 +2,7 @@
 // larger and gold, arrows, item name, position bar and a "Select" hint. Drawn with the foreground draw list,
 // same as OcarinaSongMenu.
 #include "RemakeControls.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
@@ -1087,6 +1088,9 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
 void DrawHudButtons() {
     const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     sHudFrame++;
+    if (TouchMenu_PauseActive()) {
+        return; // native touch pause: Back/OK chrome replaces the pause HUD badges
+    }
     if (style <= 0 || sMenuOpen || !RemakeControls_IsEnabled() || gPlayState == nullptr) {
         return;
     }
