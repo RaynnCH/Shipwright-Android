@@ -188,6 +188,20 @@ extern "C" int TouchMenu_BackPressed() {
         QuestLog_Close();
         return 1;
     }
+    // Contextual Back for the ocarina: close the song menu first, otherwise
+    // put the ocarina away (B) - never require playing a song to exit.
+    {
+        extern "C" int OcarinaSongMenu_IsOpen(void);
+        extern "C" void OcarinaSongMenu_Close(void);
+        if (OcarinaSongMenu_IsOpen()) {
+            OcarinaSongMenu_Close();
+            return 1;
+        }
+        if (OcarinaPlaying()) {
+            pending.fetch_or(0x4000); // one-frame B press
+            return 1;
+        }
+    }
     if (TouchMenu_Enabled() && gPlayState &&
         (gPlayState->pauseCtx.state == 6 || gPlayState->pauseCtx.state == 7)) {
         TouchMenu_QueueAction(TOUCH_MENU_ACTION_BACK);

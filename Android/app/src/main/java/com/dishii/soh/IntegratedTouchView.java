@@ -418,8 +418,8 @@ final class IntegratedTouchView extends View {
                 face("dl","◀",0x200,6,gray,.075f,.51f,28);
                 face("dr","▶",0x100,7,gray,.165f,.51f,28);
             }
-            add("start","Start",0x1000,-1,gray,.54f,.91f,66,28,-1);
-            add("settings","Settings",0,-1,gray,.42f,.91f,72,28,-1);
+            add("start","Start",0x1000,-1,gray,.54f,.925f,54,22,-1);
+            add("settings","Settings",0,-1,gray,.43f,.925f,58,22,-1);
             if (mode >= 2 || (mode == 1 && (state & 32) != 0)) {
                 Control start = find("start"), settings = find("settings");
                 float gap = start != null && settings != null
@@ -619,7 +619,9 @@ final class IntegratedTouchView extends View {
             paint.setStyle(Paint.Style.FILL);
             // Item-bearing centers remain transparent so native HD icon textures show through.
             boolean hasContent = !editing && c.slot >= 0 && (state & (1 << (8+c.slot))) != 0;
-            int alpha = editing ? (visible ? 190 : 45) : Math.round(255 * opacity * (hasContent ? .12f : .70f));
+            boolean footer = c.key.equals("settings") || c.key.equals("start") || c.key.equals("map");
+            int alpha = editing ? (visible ? 190 : 45)
+                    : Math.round(255 * opacity * (hasContent ? .12f : footer ? .38f : .70f));
             boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing;
             if (transparentBase) alpha = 0;
             paint.setColor((c.color&0xffffff)|(alpha<<24));

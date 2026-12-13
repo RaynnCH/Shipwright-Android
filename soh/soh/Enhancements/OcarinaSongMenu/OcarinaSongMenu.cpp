@@ -37,7 +37,7 @@ namespace {
 #define CVAR_OCA_MENU_NAME CVAR_ENHANCEMENT("OcarinaSongMenu")
 
 // Botões de controle usados pelo menu (mude aqui se quiser outro mapeamento)
-constexpr int kBtnToggle = BTN_DDOWN; // abre/fecha o menu
+constexpr int kBtnToggle = BTN_DUP; // abre/fecha o menu (D-Up: not an item/note slot; D-Down is a pinned item)
 constexpr int kBtnPrev = BTN_DLEFT;
 constexpr int kBtnNext = BTN_DRIGHT;
 constexpr int kBtnListen = BTN_Z; // ouvir a melodia
@@ -424,7 +424,7 @@ void DrawClef(ImDrawList* dl, float left, float staffTop, float gap) {
 void DrawOpenHint() {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const char* text = "D-Pad Down: Song Menu";
+    const char* text = "D-Pad Up: Song Menu   |   Back / B: put ocarina away";
     ImVec2 ts = ImGui::CalcTextSize(text);
     const float padX = 16.0f, padY = 8.0f;
     float cx = vp->Pos.x + vp->Size.x * 0.5f;
@@ -515,7 +515,7 @@ void DrawMenu() {
     }
 
     // ---- Dicas de botão ----
-    const char* hint = "D-Pad Left/Right: select      Z: listen to the melody      D-Pad Down: close";
+    const char* hint = "D-Pad Left/Right: select   Z: listen   B / Back: close (Kembali)";
     ImVec2 hsz = ImGui::CalcTextSize(hint);
     // Acima do pergaminho (embaixo ficam os botões de toque Settings/Start)
     float hx = (pMin.x + pMax.x - hsz.x) * 0.5f, hy = pMin.y - hsz.y - 14.0f;
@@ -595,6 +595,10 @@ void OcarinaSongMenuWindow::DrawElement() {
             OpenMenu();
         }
     }
+    if (sOpen && (pressed & BTN_B)) {
+        CloseMenu(); // B always exits the song menu, no song required
+        return;
+    }
     if (!sOpen) {
         if (!RemakeControlsOverlay_IsMenuOpen()) {
             DrawOpenHint();
@@ -613,4 +617,12 @@ void OcarinaSongMenuWindow::DrawElement() {
     }
 
     DrawMenu();
+}
+
+extern "C" int OcarinaSongMenu_IsOpen(void) {
+    return sOpen ? 1 : 0;
+}
+
+extern "C" void OcarinaSongMenu_Close(void) {
+    CloseMenu();
 }
