@@ -45,6 +45,15 @@ static bool KaleidoScope_LinkFBReady(void) {
     return gPauseLinkFrameBuffer >= 0;
 }
 
+static u8 sPauseEquipSegmentDummy[64] __attribute__((aligned(16)));
+
+static void* KaleidoScope_EquipSegmentBaseOrDummy(void* segment) {
+    uintptr_t address = (uintptr_t)segment;
+
+    // Odd segment bases would make every segmented texture address resolve through the wrong place.
+    return ((address >= 0x10000) && ((address & 1) == 0)) ? segment : (void*)sPauseEquipSegmentDummy;
+}
+
 // Set when a Link render into the framebuffer has been queued; the oval only samples after that.
 static bool sLinkFBRendered = false;
 
@@ -1601,15 +1610,15 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     }
 
     // gSPInvalidateTexCache(POLY_OPA_DISP++, 0);
-    gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->iconItemSegment);
+    gSPInvalidateTexCache(POLY_OPA_DISP++, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItemSegment));
     // gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->iconItem24Segment);
-    gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->nameSegment);
+    gSPInvalidateTexCache(POLY_OPA_DISP++, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->nameSegment));
 
     // gSPSegment(POLY_OPA_DISP++, 0x07, pauseCtx->playerSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x08, pauseCtx->iconItemSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x09, pauseCtx->iconItem24Segment);
-    gSPSegment(POLY_OPA_DISP++, 0x0A, pauseCtx->nameSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x0B, play->interfaceCtx.mapSegment);
+    gSPSegment(POLY_OPA_DISP++, 0x08, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItemSegment));
+    gSPSegment(POLY_OPA_DISP++, 0x09, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItem24Segment));
+    gSPSegment(POLY_OPA_DISP++, 0x0A, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->nameSegment));
+    gSPSegment(POLY_OPA_DISP++, 0x0B, KaleidoScope_EquipSegmentBaseOrDummy(play->interfaceCtx.mapSegment));
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
 
     Gfx_SetupDL_42Opa(play->state.gfxCtx);
