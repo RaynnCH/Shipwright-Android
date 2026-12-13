@@ -38,6 +38,8 @@ int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 
+extern u8 gIndonesianText;
+
 static void* sEquipmentFRATexs[] = {
     gPauseEquipment00FRATex, gPauseEquipment01Tex, gPauseEquipment02Tex, gPauseEquipment03Tex, gPauseEquipment04Tex,
     gPauseEquipment10FRATex, gPauseEquipment11Tex, gPauseEquipment12Tex, gPauseEquipment13Tex, gPauseEquipment14Tex,
@@ -6528,12 +6530,56 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+
+// Targeted diagnostics for the intermittent first-open pause crash. The display list is built before the
+// renderer executes it, so these queue-time markers cannot by themselves prove which command crashed; they
+// pin down the exact state, language setting, segment bases, name paths, and raw label/font texture
+// addresses that were queued immediately before the tab bar, sidebar, and Map page draws.
+static void KaleidoScope_LogPauseDiag(PlayState* play, const char* phase) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    void** mapTexs = (void**)sMapTexs[KaleidoScope_SafeLanguage()];
+
+    LUSLOG_INFO(
+        "Pause diag %s: frame=%u state=%d page=%d scene=%d worldMapArea=%d lang=%d langSetting=%d indonesian=%d "
+        "cursorSlot=%d cursorSpecial=%d namedItem=%d alpha=%d",
+        phase, play->state.frames, (int)pauseCtx->state, (int)pauseCtx->pageIndex, (int)play->sceneNum,
+        (int)gSaveContext.worldMapArea, (int)gSaveContext.language,
+        CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG), (int)gIndonesianText,
+        (int)pauseCtx->cursorSlot[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
+        (int)pauseCtx->cursorSpecialPos, (int)pauseCtx->namedItem, (int)pauseCtx->alpha);
+    LUSLOG_INFO(
+        "Pause diag %s ptrs: nameSeg=%p name0=%.48s name400=%.48s playerSeg=%p iconSeg=%p icon24Seg=%p "
+        "mapSeg=%p mapPageVtx=%p mapTex0=%p tabMap=%p sidebarSave=%p sidebarSettings=%p font=%p fontReady=%d",
+        phase, pauseCtx->nameSegment,
+        KaleidoScope_NameTextureReady(pauseCtx->nameSegment) ? (const char*)pauseCtx->nameSegment : "(empty/invalid)",
+        (pauseCtx->nameSegment != NULL && KaleidoScope_NameTextureReady(pauseCtx->nameSegment + 0x400))
+            ? (const char*)(pauseCtx->nameSegment + 0x400)
+            : "(empty/invalid)",
+        pauseCtx->playerSegment, pauseCtx->iconItemSegment, pauseCtx->iconItem24Segment,
+        play->interfaceCtx.mapSegment, pauseCtx->mapPageVtx,
+        (mapTexs != NULL) ? mapTexs[0] : NULL, sTabTexMap, sSidebarTexSave, sSidebarTexSettings, sTabFontTex,
+        (int)sTabFontReady);
+}
+
 void KaleidoScope_Draw(PlayState* play) {
     Input* input = &play->state.input[0];
     PauseContext* pauseCtx = &play->pauseCtx;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
 
     OPEN_DISPS(play->state.gfxCtx);
+
+    {
+        static u16 sDiagLastState = 0xFFFF;
+        static u16 sDiagLastPage = 0xFFFF;
+        static u32 sDiagLastFrame = 0;
+        if ((pauseCtx->state != sDiagLastState) || (pauseCtx->pageIndex != sDiagLastPage) ||
+            ((u32)(play->state.frames - sDiagLastFrame) >= 180)) {
+            sDiagLastState = pauseCtx->state;
+            sDiagLastPage = pauseCtx->pageIndex;
+            sDiagLastFrame = play->state.frames;
+            KaleidoScope_LogPauseDiag(play, "draw");
+        }
+    }
 
     pauseCtx->stickRelX = input->rel.stick_x;
     pauseCtx->stickRelY = input->rel.stick_y;
@@ -7137,6 +7183,7 @@ void KaleidoScope_Update(PlayState* play) {
                     mapNameTextures[offsets[KaleidoScope_SafeLanguage()] + gSaveContext.worldMapArea];
                 KaleidoScope_CopyNameTexture(pauseCtx->nameSegment + 0x400, textureName);
             }
+            KaleidoScope_LogPauseDiag(play, "open");
 // OTRTODO - player on pause
 #if 1
             // HDTODO: Remove sPreRenderCvg stuff?
