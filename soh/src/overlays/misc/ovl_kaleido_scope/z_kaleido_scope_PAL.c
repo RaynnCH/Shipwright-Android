@@ -4856,16 +4856,34 @@ static void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 righ
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Draws an IA8 texture (4 texels per unit) with color 'r,g,b' and alpha 'a'
+// Draws an IA8 texture (4 texels per unit) with color 'r,g,b' and alpha 'a'.
+// Uploaded in horizontal strips: the widest labels exceed the 4 KB TMEM limit of a single load.
 static void KaleidoScope_TabBarText(PlayState* play, u8* tex, s32 texW, s32 x, s32 y, u8 r, u8 g, u8 b, u8 a) {
+    s32 row;
+
+    if (tex == NULL || texW <= 0) {
+        return;
+    }
+
     OPEN_DISPS(play->state.gfxCtx);
 
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, a);
-    gDPLoadTextureBlock(POLY_OPA_DISP++, tex, G_IM_FMT_IA, G_IM_SIZ_8b, texW, TAB_TEX_H, 0, G_TX_NOMIRROR | G_TX_CLAMP,
-                        G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gSPWideTextureRectangle(POLY_OPA_DISP++, x << 2, y << 2, (x + texW / 4) << 2, (y + TAB_TEX_H / 4) << 2,
-                            G_TX_RENDERTILE, 0, 0, (4 << 10), (4 << 10));
-    gDPPipeSync(POLY_OPA_DISP++);
+    for (row = 0; row < TAB_TEX_H;) {
+        s32 stripH = 4096 / texW;
+        if (stripH > TAB_TEX_H - row) {
+            stripH = TAB_TEX_H - row;
+        }
+        if (stripH < 1) {
+            stripH = 1;
+        }
+        gDPLoadTextureBlock(POLY_OPA_DISP++, tex + row * texW, G_IM_FMT_IA, G_IM_SIZ_8b, texW, stripH, 0,
+                            G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK,
+                            G_TX_NOLOD, G_TX_NOLOD);
+        gSPWideTextureRectangle(POLY_OPA_DISP++, x << 2, (y << 2) + row, (x + texW / 4) << 2, (y << 2) + row + stripH,
+                                G_TX_RENDERTILE, 0, 0, (4 << 10), (4 << 10));
+        gDPPipeSync(POLY_OPA_DISP++);
+        row += stripH;
+    }
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -5129,7 +5147,7 @@ static void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32
         if (gl == NULL) {
             continue;
         }
-        if (cp != ' ') {
+        if (cp != ' ' && gl->cw > 0 && gl->off + (u32)gl->cw * TABFONT_GH <= TABFONT_TEXEL_COUNT) {
             s32 ulx = xq - (TABFONT_PAD * sc) / 100;
             s32 uly = y * 4;
             s32 lrx = ulx + (gl->cw * sc) / 100;
