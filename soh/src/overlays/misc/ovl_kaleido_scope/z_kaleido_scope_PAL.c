@@ -5288,6 +5288,17 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
         gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0,
                           TEXEL0, 0, PRIMITIVE, 0);
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 244, 214, alpha);
+        {
+            static u32 sNameDiagLast = 0;
+            static s32 sNameDiagCount = 0;
+            if (sNameDiagCount < 12 && (u32)(play->state.frames - sNameDiagLast) >= 120) {
+                const char* np = (const char*)pauseCtx->nameSegment;
+                sNameDiagLast = play->state.frames;
+                sNameDiagCount++;
+                LUSLOG_INFO("NameTex diag #%d: seg=%p first=%.24s", sNameDiagCount, pauseCtx->nameSegment,
+                            (np != NULL && np[0] != '\0') ? np : "(empty)");
+            }
+        }
         gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
                                G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                                G_TX_NOLOD, G_TX_NOLOD);
@@ -6976,7 +6987,17 @@ void KaleidoScope_Update(PlayState* play) {
 #endif
 
             // pauseCtx->nameSegment = (void*)(((uintptr_t)pauseCtx->iconItemLangSegment + size + 0xF) & ~0xF);
-            pauseCtx->nameSegment = malloc(0x400 + 0xA00); // OTRTODO: GET RID OF THIS
+            // The name textures are selected by copying an OTR resource path into this buffer, so its content must always
+            // be a valid (or empty) string. It used to be a fresh, uninitialized malloc on every pause open (never freed):
+            // the renderer could then read garbage as the texture path before the first path was copied in.
+            // A single static, zeroed buffer (with room for the pre-render coverage area placed after it) is used instead.
+            {
+                static u8 sNameSegmentBuffer[0x400 + 0xA00 + 0x4000] __attribute__((aligned(16)));
+                memset(sNameSegmentBuffer, 0, sizeof(sNameSegmentBuffer));
+                pauseCtx->nameSegment = sNameSegmentBuffer;
+                LUSLOG_INFO("Pause open: nameSegment=%p (static, zeroed) page=%d lang=%d", pauseCtx->nameSegment,
+                            (int)pauseCtx->pageIndex, (int)gSaveContext.language);
+            }
 
             osSyncPrintf("サイズ＝%x\n", size2 + size1 + size0 + size);
             osSyncPrintf("item_name I_N_PT=%x\n", 0x800);
