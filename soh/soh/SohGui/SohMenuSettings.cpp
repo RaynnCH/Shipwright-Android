@@ -857,6 +857,55 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Touch Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", path.sidebarName, 2);
+    AddWidget(path, "ReDemake Profile", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "ReDemake Profile", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo&) {
+            // One package, re-appliable and undoable: touch style 4 + Glass
+            // pause + Journal + ReDemake icon style + Modern Item Switching.
+            // Applying first snapshots the current values; Undo restores them.
+            struct ProfileValue {
+                const char* cvar;
+                int applied;
+                int fallback;
+            };
+            static const ProfileValue kProfile[] = {
+                { CVAR_SETTING("TouchControls.Style"), 4, 0 },
+                { CVAR_SETTING("TouchControls.NativeTouchMenus"), -1, -1 },
+                { CVAR_ENHANCEMENT("TabbedPauseMenu"), 1, 0 },
+                { CVAR_ENHANCEMENT("PauseMenuStyle"), 1, 0 },
+                { CVAR_ENHANCEMENT("QuestLog.Enabled"), 1, 0 },
+                { CVAR_ENHANCEMENT("RemakeHudStyle"), 4, 0 },
+                { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
+            };
+            const bool applied = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) != 0;
+            ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Glass pause, Quest "
+                               "Journal, ReDemake button icons and Modern Item Switching. Your current settings "
+                               "are saved first, so Undo restores them exactly.");
+            if (ImGui::Button(applied ? "Re-apply ReDemake Profile" : "Apply ReDemake Profile")) {
+                for (const auto& value : kProfile) {
+                    const std::string backup = std::string(value.cvar) + ".ProfileBackup";
+                    CVarSetInteger(backup.c_str(), CVarGetInteger(value.cvar, value.fallback));
+                    CVarSetInteger(value.cvar, value.applied);
+                }
+                CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 1);
+                SetMobileIntegratedTouch();
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (applied) {
+                ImGui::SameLine();
+                if (ImGui::Button("Undo Profile")) {
+                    for (const auto& value : kProfile) {
+                        const std::string backup = std::string(value.cvar) + ".ProfileBackup";
+                        CVarSetInteger(value.cvar, CVarGetInteger(backup.c_str(), value.fallback));
+                    }
+                    CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0);
+                    SetMobileIntegratedTouch();
+                    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                }
+            }
+        })
+        .HideInSearch(true);
     AddWidget(path, "Touch Controller Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.Style"))
         .RaceDisable(false)
@@ -894,6 +943,15 @@ void SohMenu::AddMenuSettings() {
             "cursor, with on-screen Back/OK buttons. The system Back button also becomes contextual: it closes "
             "the SoH menu or the Quest Journal, or steps back in the pause menu, instead of opening the SoH "
             "menu. On by default with the ReDemake touch style; turn it off to keep cursor-style pause controls."));
+    AddWidget(path, "Native Touch Menus: Follow Touch Style", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVarSetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), -1);
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Clears the explicit Native Touch Menus choice: it follows the touch style again "
+            "(on for ReDemake, off for the others)."));
     AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); });

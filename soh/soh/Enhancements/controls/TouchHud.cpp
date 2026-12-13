@@ -63,6 +63,7 @@ bool OcarinaPlaying() {
     return gPlayState && GET_PLAYER(gPlayState) &&
            (GET_PLAYER(gPlayState)->stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING);
 }
+extern "C" int RemakeControls_IsEnabled(void);
 void Init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>([] {
         const auto context = Ship::Context::GetRawInstance();
@@ -85,6 +86,11 @@ void Init() {
         const bool journal = QuestLog_IsOpen() != 0;
         const bool savePrompt = touchEnabled && pauseState == 7;
         next |= (pauseTouch ? 1 << 19 : 0) | (journal ? 1 << 20 : 0) | (savePrompt ? 1 << 21 : 0);
+        // Bit 17: Modern Item Switching is on, so the C carriers mean
+        // prev / jump / next and the touch overlay draws those glyphs.
+        if (RemakeControls_IsEnabled()) {
+            next |= 1 << 17;
+        }
         // A tap must not leak into the next context (pause -> journal -> save prompt -> game).
         const int touchCtxNow = journal ? 2 : (savePrompt ? 3 : (pauseTouch ? 1 : 0));
         if (touchCtxNow != touchContext) {
@@ -99,7 +105,6 @@ void Init() {
 }
 RegisterShipInitFunc init(Init);
 }
-extern "C" int RemakeControls_IsEnabled(void);
 // A modal popup (e.g. "No O2R Files", ROM prompts) can be open before the game loop runs, when nothing updates
 // `state`. Report it as a menu so the Android touch overlay stops claiming taps and they reach the popup.
 // Bit 18: the touch quick-select ring is open (LB held, ReDemake touch style), so the Android overlay routes taps to it.

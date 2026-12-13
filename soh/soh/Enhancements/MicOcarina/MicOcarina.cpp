@@ -29,7 +29,7 @@ constexpr int kMaxTau = 1024;  // ~43 Hz
 constexpr int kMinTau = 20;    // ~2200 Hz (cobre flauta doce aguda)
 constexpr float kYinThresh = 0.15f;
 constexpr int kHopMs = 12;
-constexpr int kNeedSilence = 7;     // ~84 ms de silêncio para soltar a nota
+constexpr int kNeedSilence = 4;     // ~48 ms de silêncio para soltar a nota (re-articulação da mesma nota)
 constexpr Uint32 kIdleTimeoutMs = 3000;
 
 // --- Estabilizador de notas (votação) ---
@@ -63,8 +63,11 @@ std::atomic<bool> gTolerant{ false };
 std::atomic<float> gDebugHz{ 0.0f };
 std::atomic<float> gDebugMidi{ 0.0f };
 std::atomic<float> gLevel{ 0.0f }; // 0 = silêncio; 0.25..1 = som acima do limiar (indicador visual)
+std::atomic<int> gState{ 0 };      // 0 off, 1 waiting, 2 denied, 3 open failed, 4 listening, 5 hearing
+std::atomic<Uint32> gLastCapture{ 0 };
 
 void SDLCALL CaptureCb(void*, Uint8* stream, int len) {
+    gLastCapture.store(SDL_GetTicks());
     const float* in = reinterpret_cast<const float*>(stream);
     int n = len / static_cast<int>(sizeof(float));
     std::lock_guard<std::mutex> lk(gMutex);
@@ -195,6 +198,7 @@ void Worker() {
                 window[i] = gRing[(start + i) % gRing.size()];
             }
         }
+        const bool stale = SDL_GetTicks() - gLastCapture.load() > 250;
         float rms = 0.0f;
         for (float v : window) {
             rms += v * v;
@@ -207,6 +211,11 @@ void Worker() {
 
         int now = -1;
         float hz = 0.0f;
+        if (stale) {
+            rms = 0.0f;
+            gLevel.store(0.0f);
+        }
+        gState.store(rms > gRmsThreshold.load() ? 5 : 4);
         if (rms > gRmsThreshold.load()) {
             hz = DetectPitch(window, static_cast<float>(kSampleRate));
             now = FreqToNote(hz, stable);
@@ -257,6 +266,9 @@ void Worker() {
 
     gNote.store(-1);
     gLevel.store(0.0f);
+    if (gState.load() >= 4) {
+        gState.store(0);
+    }
     if (gDev) {
         SDL_CloseAudioDevice(gDev);
         gDev = 0;
@@ -270,6 +282,7 @@ void Worker() {
 bool AndroidMicPermissionReady() {
     static Uint32 sLastCheck = 0;
     static bool sGranted = false;
+    static bool sRequested = false; // ask at most once per session
     const Uint32 now = SDL_GetTicks();
     if (sGranted) {
         return true;
@@ -288,13 +301,22 @@ bool AndroidMicPermissionReady() {
     if (has != nullptr) {
         sGranted = env->CallBooleanMethod(activity, has) == JNI_TRUE;
         if (!sGranted) {
-            jmethodID req = env->GetMethodID(cls, "requestMicPermission", "()V");
-            if (req != nullptr) {
-                env->CallVoidMethod(activity, req);
+            jmethodID denied = env->GetMethodID(cls, "micPermissionDenied", "()Z");
+            const bool wasDenied = denied != nullptr && env->CallBooleanMethod(activity, denied) == JNI_TRUE;
+            gState.store(wasDenied ? 2 : 1);
+            if (!sRequested && !wasDenied) {
+                sRequested = true;
+                jmethodID req = env->GetMethodID(cls, "requestMicPermission", "()V");
+                if (req != nullptr) {
+                    env->CallVoidMethod(activity, req);
+                }
             }
         }
     } else {
         sGranted = true;
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
     }
     env->DeleteLocalRef(cls);
     env->DeleteLocalRef(activity);
@@ -323,8 +345,18 @@ void StartInternal() {
     // Sem SDL_AUDIO_ALLOW_*_CHANGE: o SDL converte para o formato pedido.
     gDev = SDL_OpenAudioDevice(nullptr, 1 /*captura*/, &want, &have, 0);
     if (!gDev) {
-        return; // sem microfone: o jogo segue normal com os botões
+        gState.store(3); // device failed: pill/settings say so, game keeps buttons
+        return;
     }
+    {
+        // Never replay a stale note from playback/menu: start from silence.
+        std::lock_guard<std::mutex> lk(gMutex);
+        std::fill(gRing.begin(), gRing.end(), 0.0f);
+        gWrite = 0;
+    }
+    gNote.store(-1);
+    gLastCapture.store(SDL_GetTicks());
+    gState.store(4);
     SDL_PauseAudioDevice(gDev, 0);
     gRun = true;
     gThread = std::thread(Worker);
@@ -366,6 +398,9 @@ extern "C" float MicOcarina_GetDebugMidi(void) {
 extern "C" float MicOcarina_GetLevel(void) {
     return gLevel.load();
 }
+extern "C" int MicOcarina_GetState(void) {
+    return gState.load();
+}
 
 extern "C" void MicOcarina_Stop(void) {
     gLastPoll.store(0);
@@ -381,4 +416,5 @@ extern "C" void MicOcarina_Stop(void) {
     gDebugHz.store(0.0f);
     gDebugMidi.store(0.0f);
     gLevel.store(0.0f);
+    gState.store(0);
 }

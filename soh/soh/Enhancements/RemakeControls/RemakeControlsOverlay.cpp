@@ -3,6 +3,7 @@
 // same as OcarinaSongMenu.
 #include "RemakeControls.h"
 #include "soh/Enhancements/controls/TouchHud.h"
+#include "soh/Enhancements/controls/TouchHudBindings.h"
 
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
@@ -786,7 +787,25 @@ void RemakeControlsOverlay_Draw() {
         x += hintW + gap;
         const ImVec2 kc(x + r, y);
         dl->AddCircleFilled(kc, r, IM_COL32(255, 255, 255, (int)(235.0f * sFade)), 24);
-        DrawTextCentered(dl, "X", kc, r * 1.45f,
+        // Sort key name follows the active binding: on touch it is whichever
+        // button carries ItemDown (Y by default in ReDemake), not a static X.
+        const char* sortKey = "X";
+        if (TouchHud_IsActive()) {
+            const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+            static const char* names[TouchHud::BindingCount] = { "A", "X", "LB", "Y", "D-Right", "C-Up", "LT", "B",
+                                                                 "RB", "D-Up", "D-Down", "D-Left", "D-Right",
+                                                                 "Start", "RT", "Map" };
+            if (touchStyle == 4) {
+                for (int i = 0; i < TouchHud::BindingCount; i++) {
+                    if (CVarGetInteger(TouchHud::BindingCvar(touchStyle, i),
+                                       TouchHud::DefaultAction(touchStyle, i)) == TouchHud::ItemDown) {
+                        sortKey = names[i];
+                        break;
+                    }
+                }
+            }
+        }
+        DrawTextCentered(dl, sortKey, kc, r * (sortKey[1] != '\0' ? 0.95f : 1.45f),
                          IM_COL32(30, 30, 30, fadeA));
     }
 }

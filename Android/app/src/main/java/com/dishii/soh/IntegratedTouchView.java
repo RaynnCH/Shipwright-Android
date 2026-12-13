@@ -71,6 +71,7 @@ final class IntegratedTouchView extends View {
     private static final class Control {
         final String key, label;
         final int mask, slot, color, stick;
+        int action = -1; // bound game action (TouchBindings), -1 = fixed control
         final RectF bounds;
         int pointer = -1;
         float cx, cy, dx, dy;
@@ -141,8 +142,10 @@ final class IntegratedTouchView extends View {
     private void add(String key, String label, int mask, int slot, int color,
                      float x, float y, float width, float height, int stick) {
         int bindingIndex = TouchBindings.index(key);
+        int boundAction = -1;
         if (bindingIndex >= 0 && bindings != null && bindings.length == TouchBindings.KEYS.length) {
             int action = bindings[bindingIndex];
+            boundAction = action;
             if (action == 0 && !editing) return;
             if (key.equals("fairy") && action != TouchBindings.NAVI) label = "Item";
             mask = TouchBindings.mask(action, (state & 4) != 0, (state & 64) != 0);
@@ -162,7 +165,9 @@ final class IntegratedTouchView extends View {
         float cy = p == null ? y * getHeight() : p[1] * getHeight();
         cx = Math.max(insetLeft + w/2, Math.min(getWidth() - insetRight - w/2, cx));
         cy = Math.max(insetTop + h/2, Math.min(getHeight() - insetBottom - h/2, cy));
-        controls.add(new Control(key, label, mask, slot, color, stick, new RectF(cx-w/2,cy-h/2,cx+w/2,cy+h/2)));
+        Control control = new Control(key, label, mask, slot, color, stick, new RectF(cx-w/2,cy-h/2,cx+w/2,cy+h/2));
+        control.action = boundAction;
+        controls.add(control);
     }
     private void face(String key, String label, int mask, int slot, int color, float x, float y, float size) {
         add(key, label, mask, slot, color, x, y, size, size, -1);
@@ -465,7 +470,35 @@ final class IntegratedTouchView extends View {
         canvas.drawText(text,bx,by-(paint.ascent()+paint.descent())/2,paint);
     }
     // Simple original vector glyphs for actions that have no game item icon.
+    // The glyph follows the bound action, not the physical key: with Modern
+    // Item Switching on (state bit 17) the C carriers are prev / jump / next.
     private void drawGlyph(Canvas canvas, Control c) {
+        boolean quickSwitch = (state & (1 << 17)) != 0;
+        if (quickSwitch && (c.action == 6 || c.action == 8 || c.action == 7)) {
+            float cx = c.bounds.centerX(), cy = c.bounds.centerY();
+            float u = Math.min(c.bounds.width(), c.bounds.height()) * .24f;
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.6f*unit,u*.20f));
+            paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(0xfff2ead0);
+            android.graphics.Path path = new android.graphics.Path();
+            if (c.action == 7) { // jump: arc with an up chevron
+                path.moveTo(cx-u*1.1f,cy+u*.9f); path.quadTo(cx,cy-u*1.5f,cx+u*1.1f,cy+u*.9f);
+                canvas.drawPath(path,paint);
+                path.reset();
+                path.moveTo(cx-u*.55f,cy-u*.35f); path.lineTo(cx,cy-u*1.05f); path.lineTo(cx+u*.55f,cy-u*.35f);
+                canvas.drawPath(path,paint);
+            } else { // prev / next: double chevron
+                float d = c.action == 6 ? -1f : 1f;
+                for (int i = 0; i < 2; i++) {
+                    float ox = d * (i == 0 ? -.45f : .35f) * u;
+                    path.reset();
+                    path.moveTo(cx+ox-d*u*.55f,cy-u*.95f); path.lineTo(cx+ox+d*u*.55f,cy);
+                    path.lineTo(cx+ox-d*u*.55f,cy+u*.95f);
+                    canvas.drawPath(path,paint);
+                }
+            }
+            paint.setStyle(Paint.Style.FILL); paint.setStrokeCap(Paint.Cap.BUTT);
+            return;
+        }
         float cx = c.bounds.centerX(), cy = c.bounds.centerY(), u = Math.min(c.bounds.width(), c.bounds.height()) * .24f;
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.6f*unit,u*.16f));
         paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(0xfff2ead0);
@@ -495,7 +528,7 @@ final class IntegratedTouchView extends View {
             anchors[c.slot*3] = c.bounds.centerX()/getWidth();
             anchors[c.slot*3+1] = c.bounds.centerY()/getHeight();
             anchors[c.slot*3+2] = Math.min(c.bounds.width(), c.bounds.height())*.76f/getHeight();
-            if (c.slot == 8) naviUtilityIcon = c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"));
+            if (c.slot == 8) naviUtilityIcon = true; // icon anchors to the button bound to Navi, wherever it is
         }
         host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !chromeActive(), naviUtilityIcon);
     }

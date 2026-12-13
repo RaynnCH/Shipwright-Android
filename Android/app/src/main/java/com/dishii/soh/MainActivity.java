@@ -579,9 +579,19 @@ public class MainActivity extends SDLActivity{
                         == PackageManager.PERMISSION_GRANTED;
     }
 
+    // Permission is asked at most once per session: a denial must never turn
+    // into a dialog every second while the ocarina is out.
+    private boolean micPermissionRequested = false;
+    private boolean micPermissionDenied = false;
+
+    public boolean micPermissionDenied() {
+        return micPermissionDenied && !hasMicPermission();
+    }
+
     public void requestMicPermission() {
         runOnUiThread(() -> {
-            if (!hasMicPermission()) {
+            if (!hasMicPermission() && !micPermissionRequested) {
+                micPermissionRequested = true;
                 ActivityCompat.requestPermissions(this, new String[]{ Manifest.permission.RECORD_AUDIO },
                         MIC_PERMISSION_REQUEST_CODE);
             }
@@ -898,7 +908,9 @@ public class MainActivity extends SDLActivity{
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
+        if (requestCode == MIC_PERMISSION_REQUEST_CODE) {
+            micPermissionDenied = !hasMicPermission();
+        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
             if (hasStoragePermission()) {
                 beginSetupOrChooseDataRoot();
             } else {
