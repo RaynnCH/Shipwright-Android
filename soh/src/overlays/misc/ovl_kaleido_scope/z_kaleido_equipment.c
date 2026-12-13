@@ -45,8 +45,15 @@ static bool KaleidoScope_LinkFBReady(void) {
     return gPauseLinkFrameBuffer >= 0;
 }
 
+// Set when a Link render into the framebuffer has been queued; the oval only samples after that.
+static bool sLinkFBRendered = false;
+
 void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u32 height) {
     PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered) {
+        return;
+    }
     u8* curTexture;
     s32 vtxIndex;
     s32 textureCount;
@@ -281,6 +288,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 
     // SOH [Port] Draw the pause Link on a separate framebuffer starting in the work buffer
     if (!KaleidoScope_LinkFBReady() || pauseCtx->playerSegment == NULL) {
+        sLinkFBRendered = false;
         return;
     }
 
@@ -297,6 +305,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
 
     gsSPResetFB(WORK_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
+    sLinkFBRendered = true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -823,6 +832,10 @@ static void KaleidoScope_EquipDrawOvalRing(PlayState* play, s16 cx, s16 cy, s16 
 // Link oval frame (tabbed menu): the Link framebuffer texture clipped to the ellipse + gold/brown ring.
 static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered || pauseCtx->playerSegment == NULL) {
+        return;
+    }
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     s16 cx = EQUIP_OVAL_CX;
     s16 cy = EQUIP_OVAL_CY + pauseCtx->offsetY;
@@ -1600,8 +1613,8 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
 
     Gfx_SetupDL_42Opa(play->state.gfxCtx);
-    if (!KaleidoScope_LinkFBReady()) {
-        // framebuffer missing: draw nothing for Link instead of sampling an invalid image
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered || pauseCtx->playerSegment == NULL) {
+        // framebuffer missing or not rendered yet: draw nothing for Link instead of sampling an invalid image
     } else if (tabbedLayout) {
         KaleidoScope_DrawEquipOvalImage(play);
     } else {

@@ -1243,7 +1243,12 @@ void KaleidoScope_SetDefaultCursor(PlayState* play) {
     switch (pauseCtx->pageIndex) {
         case PAUSE_ITEM:
             s = pauseCtx->cursorSlot[PAUSE_ITEM];
-            if (gSaveContext.inventory.items[s] == ITEM_NONE) {
+            if (s < 0 || s >= 24) {
+                s = pauseCtx->cursorSlot[PAUSE_ITEM] = 0;
+            }
+            if (gSaveContext.inventory.items[s] != ITEM_NONE) {
+                pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[s];
+            } else {
                 i = s + 1;
                 while (true) {
                     if (gSaveContext.inventory.items[i] != ITEM_NONE) {
@@ -3358,7 +3363,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
     }
 
     for (phi_t3 = 1; phi_t3 < ARRAY_COUNT(gSaveContext.equips.buttonItems); phi_t3++, phi_t2 += 4) {
-        if (gSaveContext.equips.cButtonSlots[phi_t3 - 1] != ITEM_NONE &&
+        if (gSaveContext.equips.cButtonSlots[phi_t3 - 1] < 24 &&
             ((phi_t3 < 4) || RemakeControls_DpadEquipsActive())) {
             phi_t4 = gSaveContext.equips.cButtonSlots[phi_t3 - 1] * 4;
 
@@ -5245,8 +5250,8 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     s32 centerX = (panelL + panelR) / 2;
     s32 availW = panelW - 12;
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
-    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (pauseCtx->namedItem != PAUSE_ITEM_NONE) &&
-                   (item != PAUSE_ITEM_NONE) && (item < 0xBF);
+    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) &&
+                   (item < ARRAY_COUNT(gItemIcons));
     s32 iconSize = (panelW - 16 < 100) ? (panelW - 16) : 100;
     s32 iconX = centerX - iconSize / 2;
     s32 iconY = TAB_BAR_H + 8;
@@ -5299,11 +5304,13 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
                             (np != NULL && np[0] != '\0') ? np : "(empty)");
             }
         }
-        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
-                               G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
-                               G_TX_NOLOD, G_TX_NOLOD);
-        gSPWideTextureRectangle(POLY_OPA_DISP++, nameX << 2, nameY << 2, (nameX + nameW) << 2, (nameY + nameH) << 2,
-                                G_TX_RENDERTILE, 0, 0, (1 << 10) * 128 / nameW, (1 << 10) * 16 / nameH);
+        if (pauseCtx->nameSegment != NULL && pauseCtx->nameSegment[0] != '\0') {
+            gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
+                                   G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                   G_TX_NOLOD, G_TX_NOLOD);
+            gSPWideTextureRectangle(POLY_OPA_DISP++, nameX << 2, nameY << 2, (nameX + nameW) << 2, (nameY + nameH) << 2,
+                                    G_TX_RENDERTILE, 0, 0, (1 << 10) * 128 / nameW, (1 << 10) * 16 / nameH);
+        }
         gDPPipeSync(POLY_OPA_DISP++);
 
         if (hasQty) {
@@ -5425,8 +5432,8 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
     s16 ocx, ocy, ohw, ohh;
     f32 cxs, cys, hws, hhs;
     u16 item = pauseCtx->cursorItem[PAUSE_EQUIP];
-    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (pauseCtx->namedItem != PAUSE_ITEM_NONE) &&
-                   (item != PAUSE_ITEM_NONE) && (item < 0xBF);
+    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) &&
+                   (item < ARRAY_COUNT(gItemIcons));
     const TabItemText* text = NULL;
     bool hasDesc;
     s32 centerX;
@@ -5495,12 +5502,14 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
             gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE,
                               0, TEXEL0, 0, PRIMITIVE, 0);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 244, 214, alpha);
-            gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
-                                   G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
-                                   G_TX_NOLOD, G_TX_NOLOD);
-            gSPWideTextureRectangle(POLY_OPA_DISP++, nameX << 2, nameY << 2, (nameX + nameW) << 2,
-                                    (nameY + nameH) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10) * 128 / nameW,
-                                    (1 << 10) * 16 / nameH);
+            if (pauseCtx->nameSegment != NULL && pauseCtx->nameSegment[0] != '\0') {
+                gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
+                                       G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
+                                       G_TX_NOLOD, G_TX_NOLOD);
+                gSPWideTextureRectangle(POLY_OPA_DISP++, nameX << 2, nameY << 2, (nameX + nameW) << 2,
+                                        (nameY + nameH) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10) * 128 / nameW,
+                                        (1 << 10) * 16 / nameH);
+            }
             gDPPipeSync(POLY_OPA_DISP++);
             dividerY = nameY + nameH + 3;
         }
@@ -6517,12 +6526,12 @@ void KaleidoScope_Draw(PlayState* play) {
         }
 
         // Item detail panel (item page with menu open)
-        if (tabbedMenu && pauseCtx->state == 6 && pauseCtx->pageIndex == PAUSE_ITEM) {
+        if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_ITEM) {
             KaleidoScope_DrawItemDetailPanel(play);
         }
 
         // Collection tab detail panel (menu open)
-        if (tabbedMenu && pauseCtx->state == 6 && KaleidoScope_IsTabbedQuestPage(pauseCtx)) {
+        if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && KaleidoScope_IsTabbedQuestPage(pauseCtx)) {
             KaleidoScope_DrawQuestDetailPanel(play);
         }
 
@@ -6533,7 +6542,7 @@ void KaleidoScope_Draw(PlayState* play) {
         }
 
         // Equipment name inside the oval (equipment page with menu open)
-        if (tabbedMenu && pauseCtx->state == 6 && pauseCtx->pageIndex == PAUSE_EQUIP &&
+        if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_EQUIP &&
             KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
             KaleidoScope_DrawEquipDetailPanel(play);
         }
@@ -6566,11 +6575,15 @@ uint32_t _bswap32(uint32_t a) {
 void func_808265BC(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
 
+    if (pauseCtx->mode > 7) {
+        return;
+    }
+
     pauseCtx->eye.x += D_8082ABAC[pauseCtx->mode] * ZREG(46);
     pauseCtx->eye.z += D_8082ABCC[pauseCtx->mode] * ZREG(46);
     pauseCtx->unk_1EA += 4 * ZREG(46);
 
-    if (pauseCtx->unk_1EA == (64 * ZREG(47))) {
+    if ((ZREG(47) > 0) && (pauseCtx->unk_1EA >= (64 * ZREG(47)))) {
         func_80084BF4(play, 1);
 
         for (int buttonIndex = 0; buttonIndex < ARRAY_COUNT(gSaveContext.buttonStatus); buttonIndex++) {
@@ -6595,7 +6608,7 @@ void func_808265BC(PlayState* play) {
         pauseCtx->state++;
         pauseCtx->alpha = 255;
         Interface_LoadActionLabelB(play, DO_ACTION_SAVE);
-    } else if (pauseCtx->unk_1EA == 64) {
+    } else if ((pauseCtx->unk_1EA >= 64) && (pauseCtx->unk_1EA < (64 * ZREG(47)))) {
         pauseCtx->pageIndex = D_8082ABEC[pauseCtx->mode];
         pauseCtx->mode = (u16)(pauseCtx->pageIndex * 2) + 1;
     }
@@ -6995,6 +7008,10 @@ void KaleidoScope_Update(PlayState* play) {
                 static u8 sNameSegmentBuffer[0x400 + 0xA00 + 0x4000] __attribute__((aligned(16)));
                 memset(sNameSegmentBuffer, 0, sizeof(sNameSegmentBuffer));
                 pauseCtx->nameSegment = sNameSegmentBuffer;
+                pauseCtx->namedItem = PAUSE_ITEM_NONE;
+                if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
+                    KaleidoScope_FontInit();
+                }
                 LUSLOG_INFO("Pause open: nameSegment=%p (static, zeroed) page=%d lang=%d", pauseCtx->nameSegment,
                             (int)pauseCtx->pageIndex, (int)gSaveContext.language);
             }
@@ -7278,6 +7295,9 @@ void KaleidoScope_Update(PlayState* play) {
 
         case 5:
             pauseCtx->alpha += (u16)(255 / (WREG(6) + WREG(4)));
+            if (pauseCtx->alpha > 255) {
+                pauseCtx->alpha = 255;
+            }
             if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
                 // Waits for the fade to finish and completes the cube rotation all at once. The menu is held in
                 // this state for a few extra frames first, so that Link's framebuffer, the font atlas and the
