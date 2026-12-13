@@ -160,6 +160,11 @@ static u16 KaleidoScope_QuestSlotCursorItem(s16 slot) {
     return (slot < 6) ? (slot + 0x66) : (slot + 0x5A);
 }
 
+// Used by the touch hit-zones in z_kaleido_scope_PAL.c
+u16 KaleidoScope_GetQuestSlotCursorItem(s16 slot) {
+    return KaleidoScope_QuestSlotCursorItem(slot);
+}
+
 void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx) {
     static s16 sHeartPulse[][4] = {
         { 255, 0, 0, 255 },

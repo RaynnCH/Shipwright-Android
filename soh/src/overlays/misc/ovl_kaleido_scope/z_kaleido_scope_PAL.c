@@ -26,6 +26,7 @@
 #include "soh/ResourceManagerHelpers.h"
 #include "soh/SaveManager.h"
 #include "soh/Enhancements/kaleido.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #include <soh_assets.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "z_kaleido_map_sidebar_tex.h"
@@ -37,6 +38,10 @@ int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 // Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
+
+// Defined in soh/soh/Enhancements/QuestLog/QuestLog.cpp (C linkage)
+int QuestLog_IsOpen(void);
+void QuestLog_OpenFromPause(void);
 
 static void* sEquipmentFRATexs[] = {
     gPauseEquipment00FRATex, gPauseEquipment01Tex, gPauseEquipment02Tex, gPauseEquipment03Tex, gPauseEquipment04Tex,
@@ -1474,6 +1479,7 @@ extern bool KaleidoScope_IsTabbedEquipPage(PauseContext* pauseCtx);
 extern bool KaleidoScope_IsTabbedQuestPage(PauseContext* pauseCtx);
 extern bool KaleidoScope_GetQuestSlotCenterQ(s16 slot, s32* xq, s32* yq, s16* ring);
 extern bool KaleidoScope_IsQuestSlotOwned(s16 slot);
+extern u16 KaleidoScope_GetQuestSlotCursorItem(s16 slot);
 extern void KaleidoScope_SetQuestTabbedVertices(PauseContext* pauseCtx);
 extern void KaleidoScope_GetEquipSlotCenter(s16 slot, s16* x, s16* y);
 extern s16 KaleidoScope_GetEquipIconSize(void);
@@ -6096,7 +6102,7 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
 #define MAP_SIDEBAR_BTN_STEP 38
 
 typedef enum {
-    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Settings
+    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Journal / Settings
     MAP_SIDEBAR_VIEW_SLOTS,   // File 1..3 / Back
     MAP_SIDEBAR_VIEW_CONFIRM, // warning + Load / Cancel
 } MapSidebarView;
@@ -6104,6 +6110,7 @@ typedef enum {
 typedef enum {
     MAP_SIDEBAR_SAVE,
     MAP_SIDEBAR_LOAD,
+    MAP_SIDEBAR_JOURNAL,
     MAP_SIDEBAR_SETTINGS,
 } MapSidebarMainButton;
 
@@ -6131,7 +6138,7 @@ static s32 KaleidoScope_MapSidebarButtonCount(void) {
         case MAP_SIDEBAR_VIEW_CONFIRM:
             return 2;
         default:
-            return 3;
+            return 4;
     }
 }
 
@@ -6151,8 +6158,9 @@ static s32 KaleidoScope_MapSidebarGetLabels(u8** texs, s32* widths) {
         default:
             texs[0] = sSidebarTexSave, widths[0] = SIDEBAR_TEX_SAVE_W;
             texs[1] = sSidebarTexLoad, widths[1] = SIDEBAR_TEX_LOAD_W;
-            texs[2] = sSidebarTexSettings, widths[2] = SIDEBAR_TEX_SETTINGS_W;
-            return 3;
+            texs[2] = NULL, widths[2] = 0; // Journal: drawn with KaleidoScope_FontDraw
+            texs[3] = sSidebarTexSettings, widths[3] = SIDEBAR_TEX_SETTINGS_W;
+            return 4;
     }
 }
 
@@ -6315,6 +6323,10 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
                                                        ? gSaveContext.fileNum
                                                        : 0);
                     break;
+                case MAP_SIDEBAR_JOURNAL:
+                    KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                    QuestLog_OpenFromPause();
+                    break;
                 case MAP_SIDEBAR_SETTINGS:
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                     SohGui_ToggleMenuFromPause();
@@ -6417,7 +6429,16 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     for (i = 0; i < count; i++) {
         s32 x = MAP_SIDEBAR_BTN_X + 10;
         s32 y = y0Base + i * MAP_SIDEBAR_BTN_STEP + (MAP_SIDEBAR_BTN_H - TAB_TEX_H / 4) / 2;
-        if (i == selected) {
+        if (texs[i] == NULL) { // Journal
+            const char* label = (gSaveContext.language == LANGUAGE_INDONESIAN_SETTING) ? "Jurnal" : "Journal";
+            s32 labelY = y0Base + i * MAP_SIDEBAR_BTN_STEP + 8;
+
+            if (i == selected) {
+                KaleidoScope_FontDraw(play, label, -1, x * 4, labelY, 110, 255, 244, 214, alpha);
+            } else {
+                KaleidoScope_FontDraw(play, label, -1, x * 4, labelY, 110, 190, 176, 146, alpha);
+            }
+        } else if (i == selected) {
             KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 255, 244, 214, alpha);
         } else if (disabled[i]) {
             KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 100, 88, 72, alpha);
@@ -6435,6 +6456,625 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// ---- Native touch hit-zones (TouchMenu bridge in TouchHud.h) ----
+// Pointer coordinates arrive normalized (0..1) and are converted to screen units here. Taps move the
+// existing cursor or inject the same button press the gamepad would produce, so all equip/sidebar logic
+// stays in its current place. Nothing here runs while native touch is disabled.
+#define TOUCH_TAP_SLOP 14.0f
+#define TOUCH_SWIPE_MIN_DX 40.0f
+#define TOUCH_CHIP_Y0 190
+#define TOUCH_CHIP_Y1 216
+#define TOUCH_CHIP_GAP 4
+#define TOUCH_PAGE_TO_SCREEN 1.03f
+
+enum { TOUCH_PHASE_DOWN, TOUCH_PHASE_MOVE, TOUCH_PHASE_UP, TOUCH_PHASE_CANCEL };
+enum {
+    TOUCH_HIT_NONE,
+    TOUCH_HIT_TAB,
+    TOUCH_HIT_ITEM_SLOT,
+    TOUCH_HIT_EQUIP_CHIP,
+    TOUCH_HIT_EQUIP_SLOT,
+    TOUCH_HIT_QUEST_SLOT,
+    TOUCH_HIT_SIDEBAR_BTN,
+    TOUCH_HIT_MAP_AREA,
+};
+
+static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
+static bool sTouchGestureActive = false;
+static s32 sTouchGestureId = -1;
+static f32 sTouchDownX = 0.0f;
+static f32 sTouchDownY = 0.0f;
+static f32 sTouchMaxDevX = 0.0f;
+static f32 sTouchMaxDevY = 0.0f;
+
+static const char* sTouchChipLabels[3] = { "LB", "Y", "D>" };
+static const u16 sTouchChipButtons[3] = { BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT };
+
+static void KaleidoScope_TouchCursorSfx(void) {
+    Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+}
+
+static void KaleidoScope_TouchInject(PlayState* play, u16 button) {
+    play->state.input[0].press.button |= button;
+}
+
+static bool KaleidoScope_TouchPauseAnyCursor(void) {
+    return (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
+           (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
+}
+
+// Same "selected item" rule as the detail panel, plus a slot the chips can compare against cButtonSlots
+static bool KaleidoScope_TouchChipItemValid(PauseContext* pauseCtx) {
+    u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
+    s16 slot = pauseCtx->cursorSlot[PAUSE_ITEM];
+
+    return (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item < ARRAY_COUNT(gItemIcons)) &&
+           (slot >= 0) && (slot < 24);
+}
+
+// Single source of chip geometry for drawing and hit-testing (screen units)
+static bool KaleidoScope_TouchChipRect(s32 chip, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 panelL = ITEM_DETAIL_X;
+    s32 panelR = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - 8;
+    s32 avail = panelR - panelL - 8;
+    s32 chipW;
+    s32 total;
+    s32 start;
+
+    if (chip < 0 || chip >= 3 || avail < 50) {
+        return false;
+    }
+    chipW = (avail - 2 * TOUCH_CHIP_GAP) / 3;
+    if (chipW > 40) {
+        chipW = 40;
+    }
+    total = 3 * chipW + 2 * TOUCH_CHIP_GAP;
+    start = (panelL + panelR - total) / 2;
+    *x0 = start + chip * (chipW + TOUCH_CHIP_GAP);
+    *x1 = *x0 + chipW;
+    *y0 = TOUCH_CHIP_Y0;
+    *y1 = TOUCH_CHIP_Y1;
+    return true;
+}
+
+static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 chip;
+
+    if (!TouchMenu_Enabled() || !KaleidoScope_TouchChipItemValid(pauseCtx)) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    KaleidoScope_SetupFillState(play);
+    for (chip = 0; chip < 3; chip++) {
+        s32 x0, y0, x1, y1;
+        bool held = gSaveContext.equips.cButtonSlots[chip] == pauseCtx->cursorSlot[PAUSE_ITEM];
+
+        if (!KaleidoScope_TouchChipRect(chip, &x0, &y0, &x1, &y1)) {
+            continue;
+        }
+        if (held) {
+            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 92, 68, 40, alpha);
+        } else {
+            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 46, 34, 24, alpha);
+        }
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 120, 92, 52, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 120, 92, 52, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 120, 92, 52, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 120, 92, 52, alpha);
+        if (held) {
+            KaleidoScope_TabBarFill(play, x0, y1 - 3, x1, y1 - 1, 236, 200, 116, alpha);
+        }
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+
+    for (chip = 0; chip < 3; chip++) {
+        s32 x0, y0, x1, y1;
+        bool held = gSaveContext.equips.cButtonSlots[chip] == pauseCtx->cursorSlot[PAUSE_ITEM];
+
+        if (!KaleidoScope_TouchChipRect(chip, &x0, &y0, &x1, &y1)) {
+            continue;
+        }
+        if (held) {
+            KaleidoScope_FontDrawCentered(play, sTouchChipLabels[chip], (x0 + x1) * 2, y0 + 7, 100, 255, 244, 214,
+                                          alpha);
+        } else {
+            KaleidoScope_FontDrawCentered(play, sTouchChipLabels[chip], (x0 + x1) * 2, y0 + 7, 100, 190, 176, 146,
+                                          alpha);
+        }
+    }
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static void KaleidoScope_TouchSidebarBtnRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 y0Base = (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM) ? MAP_SIDEBAR_BTN_Y0_CONFIRM : MAP_SIDEBAR_BTN_Y0;
+
+    *x0 = MAP_SIDEBAR_BTN_X;
+    *x1 = *x0 + MAP_SIDEBAR_BTN_W;
+    *y0 = y0Base + index * MAP_SIDEBAR_BTN_STEP;
+    *y1 = *y0 + MAP_SIDEBAR_BTN_H;
+}
+
+static void KaleidoScope_TouchItemSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
+    f32 cx = 160.0f + (gKaleidoItemSlotLayout[slot][0] - ITEM_PAGE_SHIFT_X) * TOUCH_PAGE_TO_SCREEN;
+    f32 cy = 120.0f - gKaleidoItemSlotLayout[slot][1] * TOUCH_PAGE_TO_SCREEN;
+    f32 hw = (KaleidoScope_GetItemSlotFrameRight(slot) - gKaleidoItemSlotLayout[slot][0]) * TOUCH_PAGE_TO_SCREEN + 1.0f;
+    f32 hh =
+        (gKaleidoItemSlotLayout[slot][1] - KaleidoScope_GetItemSlotFrameBottom(slot)) * TOUCH_PAGE_TO_SCREEN + 1.0f;
+
+    *x0 = cx - hw;
+    *x1 = cx + hw;
+    *y0 = cy - hh;
+    *y1 = cy + hh;
+}
+
+static void KaleidoScope_TouchEquipSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
+    s16 px;
+    s16 py;
+    f32 cx;
+    f32 cy;
+    f32 half;
+
+    KaleidoScope_GetEquipSlotCenter(slot, &px, &py);
+    cx = 160.0f + px * TOUCH_PAGE_TO_SCREEN;
+    cy = 120.0f - py * TOUCH_PAGE_TO_SCREEN;
+    half = KaleidoScope_GetEquipSlotIconSize(slot) * 0.5f * TOUCH_PAGE_TO_SCREEN + 3.0f;
+    *x0 = cx - half;
+    *x1 = cx + half;
+    *y0 = cy - half;
+    *y1 = cy + half;
+}
+
+static bool KaleidoScope_TouchQuestSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
+    s32 xq;
+    s32 yq;
+    s16 ring;
+    f32 cx;
+    f32 cy;
+    f32 half;
+
+    if (!KaleidoScope_GetQuestSlotCenterQ(slot, &xq, &yq, &ring)) {
+        return false;
+    }
+    cx = xq / 4.0f;
+    cy = yq / 4.0f;
+    half = ring + 2.0f;
+    *x0 = cx - half;
+    *x1 = cx + half;
+    *y0 = cy - half;
+    *y1 = cy + half;
+    return true;
+}
+
+// Classifies a screen-unit point; *index is the tab/chip/slot/button inside the hit kind
+static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    s32 i;
+    s32 best;
+    f32 bestDist;
+
+    *index = -1;
+    if (y >= 0.0f && y < TAB_BAR_H) {
+        for (i = 0; i < 4; i++) {
+            s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
+
+            if (x >= x0 && x < x0 + TAB_WIDTH) {
+                *index = i;
+                return TOUCH_HIT_TAB;
+            }
+        }
+    }
+
+    switch (pauseCtx->pageIndex) {
+        case PAUSE_ITEM:
+            if (KaleidoScope_TouchChipItemValid(pauseCtx)) {
+                for (i = 0; i < 3; i++) {
+                    s32 x0, y0, x1, y1;
+
+                    if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1) && x >= x0 && x < x1 && y >= y0 && y < y1) {
+                        *index = i;
+                        return TOUCH_HIT_EQUIP_CHIP;
+                    }
+                }
+            }
+            best = -1;
+            bestDist = 0.0f;
+            for (i = 0; i < 24; i++) {
+                f32 x0, y0, x1, y1, dx, dy, dist;
+
+                if (gSaveContext.inventory.items[i] == ITEM_NONE && !KaleidoScope_TouchPauseAnyCursor()) {
+                    continue;
+                }
+                KaleidoScope_TouchItemSlotRect(i, &x0, &y0, &x1, &y1);
+                if (x < x0 || x >= x1 || y < y0 || y >= y1) {
+                    continue;
+                }
+                dx = x - (x0 + x1) * 0.5f;
+                dy = y - (y0 + y1) * 0.5f;
+                dist = dx * dx + dy * dy;
+                if (best < 0 || dist < bestDist) {
+                    best = i;
+                    bestDist = dist;
+                }
+            }
+            if (best >= 0) {
+                *index = best;
+                return TOUCH_HIT_ITEM_SLOT;
+            }
+            break;
+
+        case PAUSE_EQUIP:
+            best = -1;
+            bestDist = 0.0f;
+            for (i = 0; i < 16; i++) {
+                f32 x0, y0, x1, y1, dx, dy, dist;
+
+                KaleidoScope_TouchEquipSlotRect(i, &x0, &y0, &x1, &y1);
+                if (x < x0 || x >= x1 || y < y0 || y >= y1) {
+                    continue;
+                }
+                dx = x - (x0 + x1) * 0.5f;
+                dy = y - (y0 + y1) * 0.5f;
+                dist = dx * dx + dy * dy;
+                if (best < 0 || dist < bestDist) {
+                    best = i;
+                    bestDist = dist;
+                }
+            }
+            if (best >= 0) {
+                *index = best;
+                return TOUCH_HIT_EQUIP_SLOT;
+            }
+            break;
+
+        case PAUSE_QUEST:
+            best = -1;
+            bestDist = 0.0f;
+            for (i = 0; i < 25; i++) {
+                f32 x0, y0, x1, y1, dx, dy, dist;
+
+                if (!KaleidoScope_TouchQuestSlotRect(i, &x0, &y0, &x1, &y1)) {
+                    continue;
+                }
+                if (x < x0 || x >= x1 || y < y0 || y >= y1) {
+                    continue;
+                }
+                dx = x - (x0 + x1) * 0.5f;
+                dy = y - (y0 + y1) * 0.5f;
+                dist = dx * dx + dy * dy;
+                if (best < 0 || dist < bestDist) {
+                    best = i;
+                    bestDist = dist;
+                }
+            }
+            if (best >= 0) {
+                *index = best;
+                return TOUCH_HIT_QUEST_SLOT;
+            }
+            break;
+
+        case PAUSE_MAP:
+            for (i = 0; i < KaleidoScope_MapSidebarButtonCount(); i++) {
+                s32 x0, y0, x1, y1;
+
+                KaleidoScope_TouchSidebarBtnRect(i, &x0, &y0, &x1, &y1);
+                if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+                    *index = i;
+                    return TOUCH_HIT_SIDEBAR_BTN;
+                }
+            }
+            if (x >= MAP_SIDEBAR_X + MAP_SIDEBAR_W && y >= TAB_BAR_H) {
+                return TOUCH_HIT_MAP_AREA;
+            }
+            break;
+
+        default:
+            break;
+    }
+    return TOUCH_HIT_NONE;
+}
+
+static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    bool changed;
+
+    if (hit != TOUCH_HIT_TAB) {
+        sTouchPendingPage = -1; // any other tap cancels a pending tab jump
+    }
+    switch (hit) {
+        case TOUCH_HIT_TAB:
+            sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
+            break;
+
+        case TOUCH_HIT_ITEM_SLOT:
+            changed = (pauseCtx->cursorSpecialPos != 0) || (pauseCtx->cursorPoint[PAUSE_ITEM] != index);
+            pauseCtx->cursorSpecialPos = 0;
+            pauseCtx->cursorPoint[PAUSE_ITEM] = index;
+            pauseCtx->cursorSlot[PAUSE_ITEM] = index;
+            pauseCtx->cursorX[PAUSE_ITEM] = index % 6;
+            pauseCtx->cursorY[PAUSE_ITEM] = index / 6;
+            pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[index];
+            pauseCtx->nameDisplayTimer = 0;
+            if (changed) {
+                KaleidoScope_TouchCursorSfx();
+            }
+            break;
+
+        case TOUCH_HIT_EQUIP_CHIP: // the item page draw path turns this press into the equip
+            KaleidoScope_TouchInject(play, sTouchChipButtons[index]);
+            break;
+
+        case TOUCH_HIT_EQUIP_SLOT:
+            if (pauseCtx->cursorSpecialPos == 0 && pauseCtx->cursorPoint[PAUSE_EQUIP] == index) {
+                KaleidoScope_TouchInject(play, BTN_A);
+            } else {
+                pauseCtx->cursorSpecialPos = 0;
+                pauseCtx->cursorPoint[PAUSE_EQUIP] = index;
+                pauseCtx->cursorSlot[PAUSE_EQUIP] = index;
+                pauseCtx->cursorX[PAUSE_EQUIP] = index & 3;
+                pauseCtx->cursorY[PAUSE_EQUIP] = index >> 2;
+                pauseCtx->nameDisplayTimer = 0;
+                KaleidoScope_TouchCursorSfx();
+            }
+            break;
+
+        case TOUCH_HIT_QUEST_SLOT:
+            changed = (pauseCtx->cursorSpecialPos != 0) || (pauseCtx->cursorPoint[PAUSE_QUEST] != index);
+            pauseCtx->cursorSpecialPos = 0;
+            pauseCtx->cursorPoint[PAUSE_QUEST] = index;
+            pauseCtx->cursorSlot[PAUSE_QUEST] = index;
+            pauseCtx->cursorItem[PAUSE_QUEST] = KaleidoScope_GetQuestSlotCursorItem(index);
+            pauseCtx->nameDisplayTimer = 0;
+            if (changed) {
+                KaleidoScope_TouchCursorSfx();
+            }
+            break;
+
+        case TOUCH_HIT_SIDEBAR_BTN: // focus + A: the sidebar handler in the draw path runs it
+            pauseCtx->cursorSpecialPos = PAUSE_CURSOR_PAGE_LEFT;
+            sMapSidebarIndex = index;
+            KaleidoScope_TouchInject(play, BTN_A);
+            break;
+
+        case TOUCH_HIT_MAP_AREA: // back to the map cursor, without touching its position
+            if (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT) {
+                pauseCtx->cursorSpecialPos = 0;
+                KaleidoScope_TouchCursorSfx();
+            }
+            break;
+
+        default:
+            break;
+    }
+}
+
+static void KaleidoScope_TouchOutline(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha) {
+    KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 255, 64, 255, alpha);
+    KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 255, 64, 255, alpha);
+    KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 255, 64, 255, alpha);
+    KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 255, 64, 255, alpha);
+}
+
+// Debug outlines of every hit-zone (gDeveloperTools.TouchHitboxes)
+static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 170) ? 170 : (u8)pauseCtx->alpha;
+    s32 i;
+
+    if (!TouchMenu_Enabled() || CVarGetInteger(CVAR_DEVELOPER_TOOLS("TouchHitboxes"), 0) == 0) {
+        return;
+    }
+
+    OPEN_DISPS(play->state.gfxCtx);
+
+    KaleidoScope_SetupFillState(play);
+    for (i = 0; i < 4; i++) {
+        s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
+
+        KaleidoScope_TouchOutline(play, x0, 0, x0 + TAB_WIDTH, TAB_BAR_H, alpha);
+    }
+    switch (pauseCtx->pageIndex) {
+        case PAUSE_ITEM:
+            for (i = 0; i < 24; i++) {
+                f32 x0, y0, x1, y1;
+
+                if (gSaveContext.inventory.items[i] == ITEM_NONE && !KaleidoScope_TouchPauseAnyCursor()) {
+                    continue;
+                }
+                KaleidoScope_TouchItemSlotRect(i, &x0, &y0, &x1, &y1);
+                KaleidoScope_TouchOutline(play, (s32)x0, (s32)y0, (s32)x1, (s32)y1, alpha);
+            }
+            if (KaleidoScope_TouchChipItemValid(pauseCtx)) {
+                for (i = 0; i < 3; i++) {
+                    s32 x0, y0, x1, y1;
+
+                    if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1)) {
+                        KaleidoScope_TouchOutline(play, x0, y0, x1, y1, alpha);
+                    }
+                }
+            }
+            break;
+
+        case PAUSE_EQUIP:
+            for (i = 0; i < 16; i++) {
+                f32 x0, y0, x1, y1;
+
+                KaleidoScope_TouchEquipSlotRect(i, &x0, &y0, &x1, &y1);
+                KaleidoScope_TouchOutline(play, (s32)x0, (s32)y0, (s32)x1, (s32)y1, alpha);
+            }
+            break;
+
+        case PAUSE_QUEST:
+            for (i = 0; i < 25; i++) {
+                f32 x0, y0, x1, y1;
+
+                if (KaleidoScope_TouchQuestSlotRect(i, &x0, &y0, &x1, &y1)) {
+                    KaleidoScope_TouchOutline(play, (s32)x0, (s32)y0, (s32)x1, (s32)y1, alpha);
+                }
+            }
+            break;
+
+        case PAUSE_MAP:
+            for (i = 0; i < KaleidoScope_MapSidebarButtonCount(); i++) {
+                s32 x0, y0, x1, y1;
+
+                KaleidoScope_TouchSidebarBtnRect(i, &x0, &y0, &x1, &y1);
+                KaleidoScope_TouchOutline(play, x0, y0, x1, y1, alpha);
+            }
+            break;
+
+        default:
+            break;
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// Called at the top of KaleidoScope_Update so injected presses are seen by the update and draw paths
+static void KaleidoScope_TouchUpdate(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+    s32 action;
+
+    if (!TouchMenu_Enabled()) {
+        sTouchGestureActive = false;
+        sTouchPendingPage = -1;
+        return;
+    }
+    if (QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) {
+        // The journal / SoH menu owns touch input while open; leave its pointer queue alone
+        sTouchGestureActive = false;
+        sTouchPendingPage = -1;
+        return;
+    }
+
+    if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
+        s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
+        s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+        float nx;
+        float ny;
+        int phase;
+        int pointerId;
+
+        while (TouchMenu_PollPointer(&nx, &ny, &phase, &pointerId)) {
+            f32 x;
+            f32 y;
+
+            if (pauseCtx->unk_1E4 != 0) { // a swipe just started a page switch; drop the rest of the queue
+                TouchMenu_ClearPointers();
+                sTouchGestureActive = false;
+                break;
+            }
+            if (nx < 0.0f) {
+                nx = 0.0f;
+            } else if (nx > 1.0f) {
+                nx = 1.0f;
+            }
+            if (ny < 0.0f) {
+                ny = 0.0f;
+            } else if (ny > 1.0f) {
+                ny = 1.0f;
+            }
+            x = leftEdge + nx * (rightEdge - leftEdge);
+            y = ny * SCREEN_HEIGHT;
+
+            if (phase == TOUCH_PHASE_DOWN) {
+                if (!sTouchGestureActive) { // first pointer owns the gesture
+                    sTouchGestureActive = true;
+                    sTouchGestureId = pointerId;
+                    sTouchDownX = x;
+                    sTouchDownY = y;
+                    sTouchMaxDevX = 0.0f;
+                    sTouchMaxDevY = 0.0f;
+                }
+            } else if (sTouchGestureActive && pointerId == sTouchGestureId) {
+                f32 devX = fabsf(x - sTouchDownX);
+                f32 devY = fabsf(y - sTouchDownY);
+
+                if (devX > sTouchMaxDevX) {
+                    sTouchMaxDevX = devX;
+                }
+                if (devY > sTouchMaxDevY) {
+                    sTouchMaxDevY = devY;
+                }
+                if (phase == TOUCH_PHASE_UP) {
+                    f32 dx = x - sTouchDownX;
+                    f32 dy = y - sTouchDownY;
+
+                    sTouchGestureActive = false;
+                    if (fabsf(dx) >= TOUCH_SWIPE_MIN_DX && fabsf(dx) >= 2.0f * fabsf(dy)) {
+                        // swipe left = next tab; pending marks the destination so arrival can focus the grid
+                        sTouchPendingPage = (pauseCtx->pageIndex + ((dx < 0.0f) ? 1 : 3)) % 4;
+                        KaleidoScope_SwitchPage(pauseCtx, (dx < 0.0f) ? 2 : 0);
+                    } else if (sTouchMaxDevX <= TOUCH_TAP_SLOP && sTouchMaxDevY <= TOUCH_TAP_SLOP) {
+                        s32 downIndex;
+                        s32 upIndex;
+                        s32 downHit = KaleidoScope_TouchHitTest(play, sTouchDownX, sTouchDownY, &downIndex);
+                        s32 upHit = KaleidoScope_TouchHitTest(play, x, y, &upIndex);
+
+                        if (downHit == upHit && downIndex == upIndex) { // down and up in the same zone
+                            KaleidoScope_TouchHandleTap(play, downHit, downIndex);
+                        }
+                    }
+                } else if (phase == TOUCH_PHASE_CANCEL) {
+                    sTouchGestureActive = false;
+                }
+            }
+        }
+    } else { // taps must not leak through opening/page/equip animations or the save prompt
+        TouchMenu_ClearPointers();
+        sTouchGestureActive = false;
+        if (pauseCtx->state != 6) {
+            sTouchPendingPage = -1;
+        }
+    }
+
+    if (pauseCtx->state == 6 || pauseCtx->state == 7) {
+        while ((action = TouchMenu_PollAction()) != 0) {
+            sTouchPendingPage = -1;
+            if (action == TOUCH_MENU_ACTION_BACK) {
+                if (pauseCtx->state == 7) {
+                    KaleidoScope_TouchInject(play, BTN_B);
+                } else if (!KaleidoScope_MapSidebarHandleBack(play)) {
+                    KaleidoScope_TouchInject(play, BTN_START); // close like Start
+                }
+            } else if (action == TOUCH_MENU_ACTION_OK) {
+                KaleidoScope_TouchInject(play, BTN_A);
+            }
+        }
+    } else {
+        while (TouchMenu_PollAction() != 0) {
+            // discard stale actions outside the interactive states
+        }
+    }
+
+    // One ring step per frame towards a tapped tab (shortest direction)
+    if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && sTouchPendingPage >= 0) {
+        if (sTouchPendingPage == pauseCtx->pageIndex) {
+            // Arrived: SwitchPage leaves the cursor on a page arrow, so focus the grid (sidebar on Map)
+            sTouchPendingPage = -1;
+            pauseCtx->cursorSpecialPos = (pauseCtx->pageIndex == PAUSE_MAP) ? PAUSE_CURSOR_PAGE_LEFT : 0;
+            if (pauseCtx->pageIndex == PAUSE_ITEM && pauseCtx->cursorPoint[PAUSE_ITEM] >= 0 &&
+                pauseCtx->cursorPoint[PAUSE_ITEM] < 24) {
+                pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
+            } else if (pauseCtx->pageIndex == PAUSE_QUEST) {
+                pauseCtx->cursorItem[PAUSE_QUEST] =
+                    KaleidoScope_GetQuestSlotCursorItem(pauseCtx->cursorSlot[PAUSE_QUEST]);
+            }
+        } else {
+            s32 diff = (sTouchPendingPage - pauseCtx->pageIndex + 4) % 4;
+
+            KaleidoScope_SwitchPage(pauseCtx, (diff == 3) ? 0 : 2);
+        }
+    }
 }
 
 void KaleidoScope_Draw(PlayState* play) {
@@ -6546,6 +7186,7 @@ void KaleidoScope_Draw(PlayState* play) {
         // Item detail panel (item page with menu open)
         if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_ITEM) {
             KaleidoScope_DrawItemDetailPanel(play);
+            KaleidoScope_DrawTouchEquipChips(play);
         }
 
         // Collection tab detail panel (menu open)
@@ -6563,6 +7204,10 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_EQUIP &&
             KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
             KaleidoScope_DrawEquipDetailPanel(play);
+        }
+
+        if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6)) {
+            KaleidoScope_DrawTouchHitboxes(play);
         }
     }
 
@@ -6892,6 +7537,8 @@ void KaleidoScope_Update(PlayState* play) {
     s16 stepB;
     s16 stepA;
     s32 pad;
+
+    KaleidoScope_TouchUpdate(play);
 
     if ((R_PAUSE_MENU_MODE >= 3) && (((pauseCtx->state >= 4) && (pauseCtx->state <= 7)) ||
                                      ((pauseCtx->state >= 0xA) && (pauseCtx->state <= 0x12)))) {
