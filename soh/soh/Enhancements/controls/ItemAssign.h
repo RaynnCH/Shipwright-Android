@@ -18,12 +18,12 @@
 //   Vanilla           : C x3 (targets 0..2).
 //
 // Invariants enforced by ItemAssign_Assign:
-//   - Focus assignment overwrites without swap and may duplicate a pinned item.
-//   - Pinned targets are unique among themselves: assigning an item that is
-//     pinned elsewhere moves it (the other pinned target is cleared, no swap).
-//     The focus slot is never cleared by a pinned assignment.
-//   - With RemakeControls off the classic swap behaviour is kept, so vanilla
-//     and DpadEquips play exactly as before.
+//   - One item lives on one target: assigning an item that is already on
+//     another active target swaps the two targets automatically (focus and
+//     pinned included, in every scheme).
+//   - The focused item is never empty while a valid item exists: if a swap
+//     or clear would empty it, ItemAssign_EnsureFocus immediately focuses
+//     another valid item (preferring one that is not pinned) and logs it.
 //   - Age requirement, sold-out and magic-arrow variant normalisation are
 //     validated here, not at the call sites.
 
@@ -71,8 +71,15 @@ int ItemAssign_IsAssigned(int target, int slot, int item);
 // rejects the assignment (nothing is written then).
 int ItemAssign_Assign(struct PlayState* play, int target, int item, int slot);
 
-// Clears a target (used by the carousel when no focus item is valid).
+// Clears a target. Clearing the focus re-focuses another valid item at once
+// (the focused item is never empty while one exists).
 void ItemAssign_Clear(struct PlayState* play, int target);
+
+// Guarantees a valid focused item in RemakeControls: keeps the current focus
+// when valid, otherwise focuses the first valid inventory item (preferring
+// one that is not pinned) and logs the automatic change. Returns 1 when a
+// focused item exists afterwards.
+int ItemAssign_EnsureFocus(struct PlayState* play);
 
 #ifdef __cplusplus
 }

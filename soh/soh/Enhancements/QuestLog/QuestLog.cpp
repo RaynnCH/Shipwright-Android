@@ -428,31 +428,69 @@ int BuildRows(Row* rows) {
         }
     } else if (sTab == 2) {
         // Ocarina songs: unlocked ones show their note glyphs, locked ones stay a silhouette.
+        // Notes are generated from the game's own song table (the same source
+        // the Song Menu and the matcher read), with the microphone note name
+        // beside each button, so this list can never drift from the game.
         struct SongRow {
             const char* name;
             int questItem;
-            const char* notes;
+            int songId;
         };
         static const SongRow kSongRows[12] = {
-            { "Minuet of Forest", QUEST_SONG_MINUET, "A  C-Up  C-Left  C-Right  C-Left  C-Right" },
-            { "Bolero of Fire", QUEST_SONG_BOLERO, "C-Down  A  C-Down  A  C-Right  C-Down  C-Right  C-Down" },
-            { "Serenade of Water", QUEST_SONG_SERENADE, "A  C-Down  C-Right  C-Right  C-Left" },
-            { "Requiem of Spirit", QUEST_SONG_REQUIEM, "A  C-Down  A  C-Right  C-Down  A" },
-            { "Nocturne of Shadow", QUEST_SONG_NOCTURNE, "C-Left  C-Right  C-Right  A  C-Left  C-Right  C-Down" },
-            { "Prelude of Light", QUEST_SONG_PRELUDE, "C-Up  C-Right  C-Up  C-Right  C-Left  C-Up" },
-            { "Zelda's Lullaby", QUEST_SONG_LULLABY, "C-Left  C-Up  C-Right  C-Left  C-Up  C-Right" },
-            { "Epona's Song", QUEST_SONG_EPONA, "C-Up  C-Left  C-Right  C-Up  C-Left  C-Right" },
-            { "Saria's Song", QUEST_SONG_SARIA, "C-Down  C-Right  C-Left  C-Down  C-Right  C-Left" },
-            { "Sun's Song", QUEST_SONG_SUN, "C-Right  C-Down  C-Up  C-Right  C-Down  C-Up" },
-            { "Song of Time", QUEST_SONG_TIME, "C-Right  A  C-Down  C-Right  A  C-Down" },
-            { "Song of Storms", QUEST_SONG_STORMS, "A  C-Down  C-Up  A  C-Down  C-Up" },
+            { "Minuet of Forest", QUEST_SONG_MINUET, OCARINA_SONG_MINUET },
+            { "Bolero of Fire", QUEST_SONG_BOLERO, OCARINA_SONG_BOLERO },
+            { "Serenade of Water", QUEST_SONG_SERENADE, OCARINA_SONG_SERENADE },
+            { "Requiem of Spirit", QUEST_SONG_REQUIEM, OCARINA_SONG_REQUIEM },
+            { "Nocturne of Shadow", QUEST_SONG_NOCTURNE, OCARINA_SONG_NOCTURNE },
+            { "Prelude of Light", QUEST_SONG_PRELUDE, OCARINA_SONG_PRELUDE },
+            { "Zelda's Lullaby", QUEST_SONG_LULLABY, OCARINA_SONG_LULLABY },
+            { "Epona's Song", QUEST_SONG_EPONA, OCARINA_SONG_EPONAS },
+            { "Saria's Song", QUEST_SONG_SARIA, OCARINA_SONG_SARIAS },
+            { "Sun's Song", QUEST_SONG_SUN, OCARINA_SONG_SUNS },
+            { "Song of Time", QUEST_SONG_TIME, OCARINA_SONG_TIME },
+            { "Song of Storms", QUEST_SONG_STORMS, OCARINA_SONG_STORMS },
         };
+        static char sSongHints[12][192];
         for (int i = 0; i < 12; i++) {
             Row& r = rows[n++];
             const bool learned = CHECK_QUEST_ITEM(kSongRows[i].questItem);
             r.title = learned ? kSongRows[i].name : "???";
-            r.hint = learned ? kSongRows[i].notes
-                             : (Indonesian() ? "Lagu ini belum dipelajari." : "This song has not been learned yet.");
+            if (learned) {
+                char* out = sSongHints[i];
+                size_t left = sizeof(sSongHints[i]);
+                out[0] = '\0';
+                for (int note = 0; note < 20; note++) {
+                    const int pitch = sOcarinaSongNotes[kSongRows[i].songId][note].pitch;
+                    const char* glyph = nullptr;
+                    if (pitch == OCARINA_PITCH_D4) {
+                        glyph = "A (D4)";
+                    } else if (pitch == OCARINA_PITCH_F4) {
+                        glyph = "C-Down (F4)";
+                    } else if (pitch == OCARINA_PITCH_A4) {
+                        glyph = "C-Right (A4)";
+                    } else if (pitch == OCARINA_PITCH_B4) {
+                        glyph = "C-Left (B4)";
+                    } else if (pitch == OCARINA_PITCH_D5) {
+                        glyph = "C-Up (D5)";
+                    }
+                    if (glyph == nullptr) {
+                        if (note > 0 && pitch == OCARINA_PITCH_NONE &&
+                            sOcarinaSongNotes[kSongRows[i].songId][note].length > 20) {
+                            break; // end of song (short NONE entries are pauses)
+                        }
+                        continue;
+                    }
+                    const int written = snprintf(out, left, "%s%s", out[0] != '\0' ? "  " : "", glyph);
+                    if (written < 0 || static_cast<size_t>(written) >= left) {
+                        break;
+                    }
+                    out += written;
+                    left -= static_cast<size_t>(written);
+                }
+                r.hint = sSongHints[i];
+            } else {
+                r.hint = Indonesian() ? "Lagu ini belum dipelajari." : "This song has not been learned yet.";
+            }
             r.state = learned ? 2 : 0;
             r.prog[0] = 0;
         }

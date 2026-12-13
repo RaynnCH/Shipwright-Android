@@ -15,6 +15,7 @@
 #include <soh/ResourceManagerHelpers.h>
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/controls/SohInputEditorWindow.h"
+#include "soh/Enhancements/MicOcarina/MicOcarina.h"
 
 extern "C" {
 #include "functions.h"
@@ -256,6 +257,38 @@ static void DrawItemSwitchGuide() {
         "them by hand with Button Names On The HUD. A different controller layout than the preset still works, "
         "because the game only cares about which N64 button each of your buttons is bound to.");
 }
+
+namespace {
+// Live microphone calibration: level meter + detected note while this page is
+// open, so sensitivity can be set without taking the ocarina out in game.
+void MicCalibrationWidget(WidgetInfo& info) {
+    (void)info;
+    if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0)) {
+        ImGui::TextDisabled("Turn on Microphone Ocarina Playback to calibrate.");
+        return;
+    }
+    MicOcarina_SetTolerant(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTolerant"), 0));
+    MicOcarina_Poll(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicOctave"), 0),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTuning"), 0));
+    const int state = MicOcarina_GetState();
+    const char* stateText = state == 2   ? "Permission denied - allow the microphone in Android Settings"
+                            : state == 3 ? "Microphone failed to open"
+                            : state == 1 ? "Waiting for microphone permission"
+                            : state == 5 ? "Hearing sound"
+                                         : "Listening (quiet)";
+    ImGui::Text("Microphone: %s", stateText);
+    ImGui::ProgressBar(MicOcarina_GetLevel(), ImVec2(-1.0f, 0.0f), "level");
+    static const char* kButtons[5] = { "A (D4)", "C-Down (F4)", "C-Right (A4)", "C-Left (B4)", "C-Up (D5)" };
+    const int note = MicOcarina_GetNote();
+    const float hz = MicOcarina_GetDebugHz();
+    if (hz > 0.0f) {
+        ImGui::Text("Detected: %.1f Hz -> %s", hz, (note >= 0 && note <= 4) ? kButtons[note] : "-");
+    } else {
+        ImGui::TextDisabled("Hum D, F, A or B to test.");
+    }
+}
+} // namespace
 
 void SohMenu::AddMenuEnhancements() {
     // Add Enhancements Menu
@@ -963,15 +996,7 @@ void SohMenu::AddMenuEnhancements() {
     path.column = SECTION_COLUMN_1;
 
     AddWidget(path, "Equipment", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Equip Items on Dpad", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DpadEquips"))
-        .Options(CheckboxOptions().Tooltip(
-            "Equip items and equipment on the D-pad. If used with \"D-pad on Pause Screen\", you must "
-            "hold C-Up to equip instead of navigate."));
-    AddWidget(path, "Allow unequipping Items", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ItemUnequip"))
-        .Options(CheckboxOptions().Tooltip("Allows unequipping items from C-Buttons/D-pad by hovering over an equipped "
-                                           "item and pressing the button it's equipped to."));
+    // DpadEquips / ItemUnequip live in one place only: Settings > Touch Controls.
     AddWidget(path, "Assignable Shields, Tunics and Boots", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"))
         .Options(CheckboxOptions().Tooltip("Allows equipping Shields, Tunics and Boots to C-Buttons/D-pad."));
@@ -2483,7 +2508,12 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_SETTING("CustomOcarina.MicMute"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
-        .Options(CheckboxOptions().Tooltip("Keeps the game's ocarina silent for notes you play with the microphone."));
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Keeps the game's ocarina silent for notes you play with the microphone, so the speaker cannot feed "
+            "back into the mic and hold the note. On by default."));
+    AddWidget(path, "Mic Calibration", WIDGET_CUSTOM)
+        .CustomFunction(MicCalibrationWidget)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); });
     AddWidget(path, "Show Microphone Indicator", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("CustomOcarina.MicVisual"))
         .RaceDisable(false)

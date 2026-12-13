@@ -2,6 +2,7 @@
 
 #include "soh/cvar_prefixes.h"
 #include "ItemAssign.h"
+#include "TouchHudBindings.h"
 
 extern "C" {
 #include "z64.h"
@@ -95,7 +96,64 @@ extern "C" int ItemAssign_IsPinnedTarget(int target) {
     return (RemakeOn() && target >= 4 && target <= 6) ? 1 : 0;
 }
 
+namespace {
+
+// Physical touch-button names per style, indexed like TouchHud::Keys. Used so
+// chip labels follow the active binding instead of a static name.
+const char* TouchButtonName(int style, int index) {
+    static const char* names[5][TouchHud::BindingCount] = {
+        { "A", "B", "C-Left", "C-Down", "C-Right", "C-Up", "Z", "L", "R", "D-Up", "D-Down", "D-Left", "D-Right",
+          "Start", "Fairy", "Map" },
+        { "A", "B", "C-Left", "C-Down", "C-Right", "C-Up", "Z", "L", "R", "D-Up", "D-Down", "D-Left", "D-Right",
+          "Start", "Fairy", "Map" },
+        { "A", "B", "Y", "Z", "X", "C-Up", "L", "Extra", "R", "D-Up", "D-Down", "D-Left", "D-Right", "Start",
+          "Fairy", "Map" },
+        { "A", "B", "X", "Y", "ZR", "C-Up", "ZL", "L", "R", "D-Up", "D-Down", "D-Left", "D-Right", "Start", "Fairy",
+          "Map" },
+        { "A", "X", "LB", "Y", "D-Right", "C-Up", "LT", "B", "RB", "D-Up", "D-Down", "D-Left", "D-Right", "Start",
+          "RT", "Map" },
+    };
+    if (style < 0 || style > 4 || index < 0 || index >= TouchHud::BindingCount) {
+        return nullptr;
+    }
+    return names[style][index];
+}
+
+// Name of the touch button currently bound to an action, or nullptr when touch
+// controls are not in an integrated style or the action is unbound.
+const char* TouchBindingLabel(int action) {
+    const int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+    if (style < 1 || style > 4) {
+        return nullptr;
+    }
+    for (int i = 0; i < TouchHud::BindingCount; i++) {
+        const int bound = CVarGetInteger(TouchHud::BindingCvar(style, i), TouchHud::DefaultAction(style, i));
+        if (bound == action) {
+            return TouchButtonName(style, i);
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 extern "C" const char* ItemAssign_TargetLabel(int target) {
+    // Pinned D-pad targets and the focus follow the active touch binding.
+    int action = -1;
+    if (ItemAssign_IsFocusTarget(target)) {
+        action = TouchHud::FirstPerson; // RT carrier: use focused item
+    } else if (target == 4) {
+        action = TouchHud::DpadDown;
+    } else if (target == 5) {
+        action = TouchHud::DpadLeft;
+    } else if (target == 6) {
+        action = TouchHud::DpadRight;
+    }
+    if (action >= 0) {
+        if (const char* label = TouchBindingLabel(action)) {
+            return label;
+        }
+    }
     if (ItemAssign_IsFocusTarget(target)) {
         // The focus item is used with the right trigger of the chosen family.
         switch (RemakeHud_ButtonFamily()) {
@@ -250,45 +308,26 @@ extern "C" int ItemAssign_Assign(PlayState* play, int target, int item, int slot
                                                               &commitSlot) != 0;
 
     if (!bombArrowCommit) {
-        if (ItemAssign_IsFocusTarget(target)) {
-            // Focus overwrites without swap; a pinned copy of the same item stays.
-        } else if (ItemAssign_IsPinnedTarget(target)) {
-            // Pinned targets are unique among themselves: move, never swap, and
-            // never touch the focus slot.
-            for (int other = 4; other <= 6; other++) {
-                if (other != target && gSaveContext.equips.cButtonSlots[other] == commitSlot) {
+        // One item, one target: a duplicate on another active target swaps.
+        int count = 0;
+        const int* targets = SchemeTargets(&count);
+        for (int i = 0; i < count; i++) {
+            const int other = targets[i];
+            if (other == target) {
+                continue;
+            }
+            const bool sameSlot = gSaveContext.equips.cButtonSlots[other] == commitSlot;
+            const bool bowDupe = commitItem == ITEM_BOW &&
+                                 gSaveContext.equips.buttonItems[other + 1] >= ITEM_BOW_ARROW_FIRE &&
+                                 gSaveContext.equips.buttonItems[other + 1] <= ITEM_BOW_ARROW_LIGHT &&
+                                 CVarGetInteger(CVAR_ENHANCEMENT("SeparateArrows"), 0) == 0;
+            if (sameSlot || bowDupe) {
+                if (gSaveContext.equips.buttonItems[targetButton] != ITEM_NONE) {
+                    gSaveContext.equips.buttonItems[other + 1] = gSaveContext.equips.buttonItems[targetButton];
+                    gSaveContext.equips.cButtonSlots[other] = gSaveContext.equips.cButtonSlots[target];
+                    Interface_LoadItemIcon2(play, (unsigned short)(other + 1));
+                } else {
                     ClearTarget(play, other);
-                }
-            }
-            // Plain bow replaces a pinned bow+magic-arrow of the same slot.
-            if (commitItem == ITEM_BOW) {
-                for (int other = 4; other <= 6; other++) {
-                    const int otherItem = gSaveContext.equips.buttonItems[other + 1];
-                    if (other != target && otherItem >= ITEM_BOW_ARROW_FIRE && otherItem <= ITEM_BOW_ARROW_LIGHT &&
-                        CVarGetInteger(CVAR_ENHANCEMENT("SeparateArrows"), 0) == 0) {
-                        ClearTarget(play, other);
-                    }
-                }
-            }
-        } else {
-            // Classic schemes keep the original swap with the other buttons.
-            for (int other = 0; other < 7; other++) {
-                if (other == target) {
-                    continue;
-                }
-                const bool sameSlot = gSaveContext.equips.cButtonSlots[other] == commitSlot;
-                const bool bowDupe = commitItem == ITEM_BOW &&
-                                     gSaveContext.equips.buttonItems[other + 1] >= ITEM_BOW_ARROW_FIRE &&
-                                     gSaveContext.equips.buttonItems[other + 1] <= ITEM_BOW_ARROW_LIGHT &&
-                                     CVarGetInteger(CVAR_ENHANCEMENT("SeparateArrows"), 0) == 0;
-                if (sameSlot || bowDupe) {
-                    if (gSaveContext.equips.buttonItems[targetButton] != ITEM_NONE) {
-                        gSaveContext.equips.buttonItems[other + 1] = gSaveContext.equips.buttonItems[targetButton];
-                        gSaveContext.equips.cButtonSlots[other] = gSaveContext.equips.cButtonSlots[target];
-                        Interface_LoadItemIcon2(play, (unsigned short)(other + 1));
-                    } else {
-                        ClearTarget(play, other);
-                    }
                 }
             }
         }
@@ -297,6 +336,8 @@ extern "C" int ItemAssign_Assign(PlayState* play, int target, int item, int slot
     gSaveContext.equips.buttonItems[targetButton] = (u8)commitItem;
     gSaveContext.equips.cButtonSlots[target] = (u8)commitSlot;
     Interface_LoadItemIcon1(play, (unsigned short)targetButton);
+    // A swap may have emptied the focus; it is never left empty.
+    ItemAssign_EnsureFocus(play);
     return 1;
 }
 
@@ -305,4 +346,50 @@ extern "C" void ItemAssign_Clear(PlayState* play, int target) {
         return;
     }
     ClearTarget(play, target);
+    ItemAssign_EnsureFocus(play);
+}
+
+extern "C" int ItemAssign_EnsureFocus(PlayState* play) {
+    if (!RemakeOn()) {
+        return 0;
+    }
+    const int focusSlot = gSaveContext.equips.cButtonSlots[0];
+    if (gSaveContext.equips.buttonItems[1] != ITEM_NONE &&
+        ((focusSlot < 24 && ItemAssign_Validate(focusSlot, gSaveContext.inventory.items[focusSlot])) ||
+         focusSlot >= 24)) {
+        return 1; // current focus is valid (assignable equipment counts)
+    }
+
+    // First valid item wins, preferring one that is not pinned to the D-pad.
+    int fallback = -1;
+    for (int slot = 0; slot < 24; slot++) {
+        if (!ItemAssign_Validate(slot, gSaveContext.inventory.items[slot])) {
+            continue;
+        }
+        bool pinned = false;
+        for (int other = 4; other <= 6; other++) {
+            if (gSaveContext.equips.cButtonSlots[other] == slot) {
+                pinned = true;
+            }
+        }
+        if (!pinned) {
+            fallback = slot;
+            break;
+        }
+        if (fallback < 0) {
+            fallback = slot;
+        }
+    }
+    if (fallback < 0) {
+        ClearTarget(play, 0);
+        return 0; // no valid item exists; focus stays empty
+    }
+    gSaveContext.equips.cButtonSlots[0] = (u8)fallback;
+    gSaveContext.equips.buttonItems[1] = gSaveContext.inventory.items[fallback];
+    if (play != nullptr) {
+        Interface_LoadItemIcon1(play, 1);
+    }
+    osSyncPrintf("ItemAssign: auto-focus slot %d item %d (focused item is never empty)\n", fallback,
+                 gSaveContext.inventory.items[fallback]);
+    return 1;
 }

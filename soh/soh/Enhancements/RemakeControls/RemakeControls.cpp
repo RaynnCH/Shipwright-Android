@@ -204,18 +204,9 @@ static bool FocusCarouselIndex(PlayState* play, int idx) {
 //  - nothing focused: focuses the first item in the list by itself (if there are no items, stays empty);
 //  - focused item no longer usable (changed age, old save): moves to the next valid one.
 static void ValidateFocusedItem(PlayState* play) {
-    const int slot = gSaveContext.equips.cButtonSlots[0];
-    if (slot >= (int)ARRAY_COUNT(gSaveContext.inventory.items)) {
-        // Automatic focus. With no items at all, CycleFocusedItem returns false without changing anything.
-        CycleFocusedItem(play, 1);
-        return;
-    }
-    if (IsSlotUsableForCurrentAge(slot)) {
-        return; // the focused item is valid
-    }
-    if (!CycleFocusedItem(play, 1)) {
-        // No valid item: clears focus (no icon loaded, the HUD hides the slot)
-        ItemAssign_Clear(play, 0);
+    // The focused item is never empty while a valid item exists; the single
+    // assignment model owns that rule (and logs automatic re-focus).
+    if (!ItemAssign_EnsureFocus(play)) {
         func_80083108(play);
     }
 }
