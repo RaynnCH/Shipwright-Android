@@ -401,7 +401,7 @@ constexpr int kSideCount = static_cast<int>(sizeof(kSide) / sizeof(kSide[0]));
 
 // ---- Journal (pause screen, Map page) ----
 bool sJournalOpen = false;
-int sTab = 0;      // 0 main quest, 1 side quests
+int sTab = 0;      // 0 main quest, 1 side quests, 2 ocarina songs
 int sSel = 0;
 float sScroll = 0.0f; // first visible row (fractional while dragging)
 int sPrevPad = 0;
@@ -424,6 +424,36 @@ int BuildRows(Row* rows) {
             const bool avail = !done && sCurrent >= 0 &&
                                (i == sCurrent || (kSteps[sCurrent].group > 0 && kSteps[i].group == kSteps[sCurrent].group));
             r.state = done ? 2 : (avail ? 1 : 0);
+            r.prog[0] = 0;
+        }
+    } else if (sTab == 2) {
+        // Ocarina songs: unlocked ones show their note glyphs, locked ones stay a silhouette.
+        struct SongRow {
+            const char* name;
+            int questItem;
+            const char* notes;
+        };
+        static const SongRow kSongRows[12] = {
+            { "Minuet of Forest", QUEST_SONG_MINUET, "A  C-Up  C-Left  C-Right  C-Left  C-Right" },
+            { "Bolero of Fire", QUEST_SONG_BOLERO, "C-Down  A  C-Down  A  C-Right  C-Down  C-Right  C-Down" },
+            { "Serenade of Water", QUEST_SONG_SERENADE, "A  C-Down  C-Right  C-Right  C-Left" },
+            { "Requiem of Spirit", QUEST_SONG_REQUIEM, "A  C-Down  A  C-Right  C-Down  A" },
+            { "Nocturne of Shadow", QUEST_SONG_NOCTURNE, "C-Left  C-Right  C-Right  A  C-Left  C-Right  C-Down" },
+            { "Prelude of Light", QUEST_SONG_PRELUDE, "C-Up  C-Right  C-Up  C-Right  C-Left  C-Up" },
+            { "Zelda's Lullaby", QUEST_SONG_LULLABY, "C-Left  C-Up  C-Right  C-Left  C-Up  C-Right" },
+            { "Epona's Song", QUEST_SONG_EPONA, "C-Up  C-Left  C-Right  C-Up  C-Left  C-Right" },
+            { "Saria's Song", QUEST_SONG_SARIA, "C-Down  C-Right  C-Left  C-Down  C-Right  C-Left" },
+            { "Sun's Song", QUEST_SONG_SUN, "C-Right  C-Down  C-Up  C-Right  C-Down  C-Up" },
+            { "Song of Time", QUEST_SONG_TIME, "C-Right  A  C-Down  C-Right  A  C-Down" },
+            { "Song of Storms", QUEST_SONG_STORMS, "A  C-Down  C-Up  A  C-Down  C-Up" },
+        };
+        for (int i = 0; i < 12; i++) {
+            Row& r = rows[n++];
+            const bool learned = CHECK_QUEST_ITEM(kSongRows[i].questItem);
+            r.title = learned ? kSongRows[i].name : "???";
+            r.hint = learned ? kSongRows[i].notes
+                             : (Indonesian() ? "Lagu ini belum dipelajari." : "This song has not been learned yet.");
+            r.state = learned ? 2 : 0;
             r.prog[0] = 0;
         }
     } else {
@@ -521,7 +551,7 @@ void HandleJournalTouch(ImVec2 origin, float W, float H, const ImVec2* tabMn, co
                         QuestLog_Close();
                     } else {
                         bool handled = false;
-                        for (int t = 0; t < 2; t++) {
+                        for (int t = 0; t < 3; t++) {
                             if (InRect(sTouch.down, tabMn[t], tabMx[t]) && InRect(p, tabMn[t], tabMx[t])) {
                                 if (sTab != t) {
                                     sTab = t;
@@ -558,12 +588,12 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     const ImVec2 pMax(origin.x + W * 0.92f, origin.y + H * 0.90f);
     const float pad = fs * 0.9f;
     // Tabs + close geometry first, so touch taps can be resolved before drawing.
-    const char* tabs[2] = { Indonesian() ? "Misi Utama" : "Main Quest", Indonesian() ? "Misi Sampingan" : "Side Quests" };
+    const char* tabs[3] = { Indonesian() ? "Misi Utama" : "Main Quest", Indonesian() ? "Misi Sampingan" : "Side Quests", Indonesian() ? "Lagu Ocarina" : "Ocarina Songs" };
     const char* closeText = Indonesian() ? "Tutup" : "Close";
     const float ty = pMin.y + pad * 0.7f;
-    ImVec2 tabMn[2], tabMx[2];
+    ImVec2 tabMn[3], tabMx[3];
     float x = pMin.x + pad;
-    for (int t = 0; t < 2; t++) {
+    for (int t = 0; t < 3; t++) {
         const ImVec2 ts = font->CalcTextSizeA(fs * 1.1f, 100000.0f, 0.0f, tabs[t]);
         tabMn[t] = ImVec2(x, ty);
         tabMx[t] = ImVec2(x + ts.x + pad * 1.4f, ty + ts.y + pad * 0.8f);
@@ -594,7 +624,7 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     dl->AddRectFilled(origin, ImVec2(origin.x + W, origin.y + H), IM_COL32(0, 0, 0, 150));
     dl->AddRectFilled(pMin, pMax, IM_COL32(12, 14, 20, 238), fs * 0.8f);
     dl->AddRect(pMin, pMax, IM_COL32(255, 214, 120, 230), fs * 0.8f, 0, 3.0f);
-    for (int t = 0; t < 2; t++) {
+    for (int t = 0; t < 3; t++) {
         const ImVec2 mn = tabMn[t], mx = tabMx[t];
         const bool active = sTab == t;
         dl->AddRectFilled(mn, mx, active ? IM_COL32(255, 214, 120, 255) : IM_COL32(60, 64, 78, 255), fs * 0.5f);
@@ -705,7 +735,7 @@ void UpdateJournalInput(int count) {
             sSel = 0;
         }
         if (pressed & BTN_CRIGHT) {
-            sTab = 1;
+            sTab = (sTab + 1) % 3;
             sSel = 0;
         }
     }

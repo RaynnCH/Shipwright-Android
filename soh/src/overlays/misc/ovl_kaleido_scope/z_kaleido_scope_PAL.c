@@ -6971,6 +6971,62 @@ static bool KaleidoScope_TouchQuestSlotRect(s16 slot, f32* x0, f32* y0, f32* x1,
     return true;
 }
 
+
+// Gold-ring chips around the current page's slots, in the ReDemake touch-button language.
+// Ring centers come from the same rect functions the touch hit-test uses, so what is drawn
+// is exactly what is tapped.
+static void KaleidoScope_GlassDrawSlotRings(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 i;
+    s32 count;
+
+    if (!KaleidoScope_GlassEnabled() || pauseCtx->state != 6) {
+        return;
+    }
+    if (pauseCtx->pageIndex != PAUSE_ITEM && pauseCtx->pageIndex != PAUSE_EQUIP &&
+        pauseCtx->pageIndex != PAUSE_QUEST) {
+        return;
+    }
+    count = (pauseCtx->pageIndex == PAUSE_ITEM) ? 24 : (pauseCtx->pageIndex == PAUSE_EQUIP) ? 16 : 25;
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_QuestInitAATex();
+    KaleidoScope_QuestTexBind(play, QUEST_TEX_DISC);
+    for (i = 0; i < count; i++) {
+        f32 x0, y0, x1, y1;
+        bool ok = true;
+        bool selected;
+        s32 cxq;
+        s32 cyq;
+        s32 rq;
+
+        if (pauseCtx->pageIndex == PAUSE_ITEM) {
+            KaleidoScope_TouchItemSlotRect(i, &x0, &y0, &x1, &y1);
+        } else if (pauseCtx->pageIndex == PAUSE_EQUIP) {
+            KaleidoScope_TouchEquipSlotRect(i, &x0, &y0, &x1, &y1);
+        } else {
+            ok = KaleidoScope_TouchQuestSlotRect(i, &x0, &y0, &x1, &y1);
+        }
+        if (!ok) {
+            continue;
+        }
+        selected = (pauseCtx->cursorSpecialPos == 0) && (pauseCtx->cursorPoint[pauseCtx->pageIndex] == i);
+        cxq = (s32)((x0 + x1) * 2.0f);
+        cyq = (s32)((y0 + y1) * 2.0f);
+        rq = (s32)((x1 - x0) * 2.0f);
+        if (rq > 52) {
+            rq = 52;
+        }
+        // Ring only: gold disc, then a slightly smaller transparent-dark disc punched over the middle
+        // would cover the icon, so draw the gold disc first at low alpha and rely on the icon above it
+        // being drawn earlier only for the rim. Selected slots get a brighter, thicker-looking ring.
+        KaleidoScope_QuestDiscQ(play, cxq, cyq, rq, 236, 200, 116, selected ? alpha : (u8)(alpha * 110 / 255));
+        KaleidoScope_QuestDiscQ(play, cxq, cyq, rq - (selected ? 5 : 3), 12, 14, 20, (u8)(alpha * 60 / 255));
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 // Classifies a screen-unit point; *index is the tab/chip/slot/button inside the hit kind
 static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) {
     PauseContext* pauseCtx = &play->pauseCtx;
@@ -7618,6 +7674,7 @@ void KaleidoScope_Draw(PlayState* play) {
             pauseCtx->pageIndex <= PAUSE_EQUIP) {
             if (KaleidoScope_GlassEnabled()) {
                 KaleidoScope_GlassDrawChrome(play);
+                KaleidoScope_GlassDrawSlotRings(play);
             } else {
                 KaleidoScope_DrawTabBar(play);
             }
