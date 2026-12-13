@@ -6875,6 +6875,10 @@ void KaleidoScope_LoadDungeonMap(PlayState* play) {
         mapRightTexModifiedRaw = NULL;
     }
 
+    if ((R_MAP_TEX_INDEX < 0) || (R_MAP_TEX_INDEX + 1 >= ARRAY_COUNT(sDungeonMapTexs))) {
+        R_MAP_TEX_INDEX = 0;
+    }
+
     // Unload original textures to bypass cache result for lookups
     ResourceMgr_UnloadOriginalWhenAltExists(sDungeonMapTexs[R_MAP_TEX_INDEX]);
     ResourceMgr_UnloadOriginalWhenAltExists(sDungeonMapTexs[R_MAP_TEX_INDEX + 1]);

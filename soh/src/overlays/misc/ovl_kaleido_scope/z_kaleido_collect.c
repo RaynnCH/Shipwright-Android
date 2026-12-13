@@ -367,6 +367,11 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
         digits[0] = digits[1] = 0;
         digits[2] = gSaveContext.inventory.gsTokens;
+        if (digits[2] < 0) {
+            digits[2] = 0;
+        } else if (digits[2] > 999) {
+            digits[2] = 999;
+        }
 
         while (digits[2] >= 100) {
             digits[0]++;
@@ -1151,6 +1156,11 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
         sp208[0] = sp208[1] = 0;
         sp208[2] = gSaveContext.inventory.gsTokens;
+        if (sp208[2] < 0) {
+            sp208[2] = 0;
+        } else if (sp208[2] > 999) {
+            sp208[2] = 999;
+        }
 
         while (sp208[2] >= 100) {
             sp208[0]++;
