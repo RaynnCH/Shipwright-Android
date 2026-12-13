@@ -355,6 +355,10 @@ void GameState_Update(GameState* gameState) {
         gIndonesianText = (sIndMessageEntryTablePtr != NULL);
     }
 
+    if (gSaveContext.language >= LANGUAGE_MAX) {
+        gSaveContext.language = LANGUAGE_ENG;
+    }
+
     if (gSaveContext.language == LANGUAGE_JPN && sJpnMessageEntryTablePtr == NULL) {
         gSaveContext.language = LANGUAGE_ENG;
     } else if (gSaveContext.language == LANGUAGE_GER && sGerMessageEntryTablePtr == NULL) {

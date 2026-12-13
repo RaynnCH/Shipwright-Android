@@ -38,6 +38,12 @@ extern u8 BombArrows_IsBombSlotMode(void);
 extern void BombArrows_HandleSetupItemEquip(PlayState* play, u16* item, u16* slot);
 extern u8 BombArrows_HandleEquipCommit(PlayState* play, u16 targetButtonIndex, u16* item, u16* slot);
 
+
+static bool KaleidoScope_ItemIconUsable(s16 item) {
+    return (item >= 0) && (item < ARRAY_COUNT(gItemIcons)) && (gItemIcons[item] != NULL) &&
+           (((const char*)gItemIcons[item])[0] != '\0');
+}
+
 s8 ItemInSlotUsesAmmo(s16 slot) {
     s16 item = gSaveContext.inventory.items[slot];
     return GameInteractor_Should(VB_DRAW_AMMO_COUNT,
@@ -50,6 +56,11 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
     if (!GameInteractor_Should(VB_DRAW_AMMO_COUNT, true, &item)) {
         return;
     }
+    if ((item < 0) || (item >= ARRAY_COUNT(gItemSlots)) || (slot < 0) ||
+        (slot >= ARRAY_COUNT(sAllAmmoVtxOffset)) ||
+        (!CVarGetInteger(CVAR_ENHANCEMENT("BetterAmmoRendering"), 0) && (slot >= ARRAY_COUNT(sAmmoVtxOffset)))) {
+        return;
+    }
 
     s16 ammo;
     s16 i;
@@ -57,6 +68,11 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
     OPEN_DISPS(gfxCtx);
 
     ammo = AMMO(item);
+    if (ammo < 0) {
+        ammo = 0;
+    } else if (ammo > 99) {
+        ammo = 99;
+    }
 
     gDPPipeSync(POLY_OPA_DISP++);
 
@@ -188,8 +204,8 @@ void KaleidoScope_DrawItemCycleExtras(PlayState* play, u8 slot, u8 canCycle, u8 
     }
 
     u8 slotItem = gSaveContext.inventory.items[slot];
-    u8 showLeftItem = leftItem != ITEM_NONE && slotItem != leftItem;
-    u8 showRightItem = rightItem != ITEM_NONE && slotItem != rightItem && leftItem != rightItem;
+    u8 showLeftItem = KaleidoScope_ItemIconUsable(leftItem) && slotItem != leftItem;
+    u8 showRightItem = KaleidoScope_ItemIconUsable(rightItem) && slotItem != rightItem && leftItem != rightItem;
 
     // Render the extra cycle items if at least the left or right item are valid
     if (canCycle && slotItem != ITEM_NONE && (showLeftItem || showRightItem)) {
@@ -1000,12 +1016,14 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
             if (i == SLOT_BOMB && BombArrows_IsBombSlotMode()) {
                 itemId = ITEM_BOW;
             }
-            bool not_acquired = !CHECK_AGE_REQ_ITEM(itemId);
+            bool not_acquired = KaleidoScope_ItemIconUsable(itemId) && !CHECK_AGE_REQ_ITEM(itemId);
             if (not_acquired) {
                 gDPSetGrayscaleColor(POLY_OPA_DISP++, 109, 109, 109, 255);
                 gSPGrayscale(POLY_OPA_DISP++, true);
             }
-            KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, gItemIcons[itemId], 32, 32, 0);
+            if (KaleidoScope_ItemIconUsable(itemId)) {
+                KaleidoScope_DrawQuadTextureRGBA32(play->state.gfxCtx, gItemIcons[itemId], 32, 32, 0);
+            }
             if (i == SLOT_BOMB && BombArrows_IsBombSlotMode()) {
                 KaleidoScope_DrawBombArrowSlotOverlay(play, j);
             }
