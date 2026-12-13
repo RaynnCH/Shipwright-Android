@@ -6217,6 +6217,7 @@ static s16 sMapSidebarIndex = 0;
 static s16 sMapSidebarSlot = 0; // file chosen on the confirmation screen
 static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
 static s32 sTouchDeferredAction = 0; // Back/OK held until a pending tab jump arrives
+static s16 sGlassPendingSidebar = -1; // Glass bottom-bar action to run once the Map page arrives
 
 static void KaleidoScope_MapSidebarSfx(u16 sfxId) {
     Audio_PlaySfxGeneral(sfxId, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
@@ -6564,6 +6565,213 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// ReDemake Glass pause layout (CVar gEnhancements.PauseMenuStyle == 1): dark blurred-look backdrop,
+// vertical tab rail on the left, glass bottom bar, gold-ring chips in the ReDemake touch language.
+// The page contents (items/equipment/collection/map) keep their existing draw paths and cursor state;
+// only the chrome around them changes, so gamepad and native touch keep working unchanged.
+// ---------------------------------------------------------------------------------------------------------------
+#define GLASS_RAIL_W 58
+#define GLASS_RAIL_Y0 26
+#define GLASS_RAIL_STEP 36
+#define GLASS_RAIL_COUNT 5
+#define GLASS_BAR_Y 214
+#define GLASS_BAR_H 22
+#define GLASS_BAR_BTN_W 54
+#define GLASS_BAR_BTN_GAP 6
+
+static bool KaleidoScope_GlassEnabled(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
+           CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1;
+}
+
+static s32 KaleidoScope_GlassRailX(void) {
+    return OTRGetRectDimensionFromLeftEdge(0) + 4;
+}
+
+// Rail entries 0..3 are the pause pages (same order as sTabBarLabels); entry 4 opens the Journal.
+static void KaleidoScope_GlassRailRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
+    *x0 = KaleidoScope_GlassRailX();
+    *x1 = *x0 + GLASS_RAIL_W;
+    *y0 = GLASS_RAIL_Y0 + index * GLASS_RAIL_STEP;
+    *y1 = *y0 + GLASS_RAIL_STEP - 2;
+}
+
+// Bottom bar buttons: 0 Save, 1 Load, 2 Settings (Back/OK stay the touch chrome pills in the corners)
+static void KaleidoScope_GlassBarRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 total = 3 * GLASS_BAR_BTN_W + 2 * GLASS_BAR_BTN_GAP;
+    s32 start = (SCREEN_WIDTH - total) / 2;
+
+    *x0 = start + index * (GLASS_BAR_BTN_W + GLASS_BAR_BTN_GAP);
+    *x1 = *x0 + GLASS_BAR_BTN_W;
+    *y0 = GLASS_BAR_Y;
+    *y1 = *y0 + GLASS_BAR_H;
+}
+
+// Small gold Triforce emblem (three triangles) drawn with scanline fills; (cx, top) is the top vertex.
+static void KaleidoScope_GlassTriforce(PlayState* play, s32 cx, s32 top, s32 size, u8 alpha) {
+    s32 row;
+
+    for (row = 0; row < size; row++) {
+        s32 half = (row * size) / (2 * size) + 1;
+        s32 y = top + row;
+
+        // top triangle
+        KaleidoScope_TabBarFill(play, cx - half, y, cx + half, y + 1, 236, 200, 116, alpha);
+        // bottom-left and bottom-right triangles
+        KaleidoScope_TabBarFill(play, cx - size - half, y + size, cx - size + half, y + size + 1, 236, 200, 116,
+                                alpha);
+        KaleidoScope_TabBarFill(play, cx + size - half, y + size, cx + size + half, y + size + 1, 236, 200, 116,
+                                alpha);
+    }
+}
+
+// Dark glass backdrop: vertical gradient, vignette, gold frame with Triforce corners.
+// This replaces the brown page background in Glass style. True framebuffer blur is not available in
+// the kaleido draw path, so the strong dark gradient + vignette carries the blurred-look focus.
+static void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
+    s32 l = OTRGetRectDimensionFromLeftEdge(0);
+    s32 r = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 y;
+    s32 i;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+    for (y = 0; y < SCREEN_HEIGHT; y += 8) {
+        s32 t = (y * 18) / SCREEN_HEIGHT;
+
+        KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), alpha);
+    }
+    for (i = 0; i < 8; i++) {
+        u8 a = (u8)(alpha * ((8 - i) * 16) / 255);
+
+        KaleidoScope_TabBarFill(play, l, i * 3, r, i * 3 + 3, 0, 0, 0, a);
+        KaleidoScope_TabBarFill(play, l, SCREEN_HEIGHT - 3 - i * 3, r, SCREEN_HEIGHT - i * 3, 0, 0, 0, a);
+        KaleidoScope_TabBarFill(play, l + i * 3, 0, l + i * 3 + 3, SCREEN_HEIGHT, 0, 0, 0, a);
+        KaleidoScope_TabBarFill(play, r - 3 - i * 3, 0, r - i * 3, SCREEN_HEIGHT, 0, 0, 0, a);
+    }
+    // Gold frame
+    KaleidoScope_TabBarFill(play, l + 2, 2, r - 2, 3, 150, 118, 66, alpha);
+    KaleidoScope_TabBarFill(play, l + 2, SCREEN_HEIGHT - 3, r - 2, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
+    KaleidoScope_TabBarFill(play, l + 2, 2, l + 3, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
+    KaleidoScope_TabBarFill(play, r - 3, 2, r - 2, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
+    KaleidoScope_GlassTriforce(play, l + 12, 5, 4, alpha);
+    KaleidoScope_GlassTriforce(play, r - 12, 5, 4, alpha);
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+static const char* KaleidoScope_GlassLabel(s32 index) {
+    bool indonesian = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+    static const char* en[GLASS_RAIL_COUNT] = { "Collection", "Equipment", "Items", "Map", "Journal" };
+    static const char* id[GLASS_RAIL_COUNT] = { "Koleksi", "Perlengkapan", "Item", "Peta", "Jurnal" };
+
+    if (index < 0 || index >= GLASS_RAIL_COUNT) {
+        return "";
+    }
+    return indonesian ? id[index] : en[index];
+}
+
+// Vertical tab rail + bottom glass bar + hearts, drawn instead of the top tab bar in Glass style.
+static void KaleidoScope_GlassDrawChrome(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 slide = (255 - alpha) / 16; // rail slides in from the left while the menu fades open
+    s32 i;
+    s32 hearts;
+
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+
+    // Rail panel
+    KaleidoScope_TabBarFill(play, KaleidoScope_GlassRailX() - slide, GLASS_RAIL_Y0 - 4,
+                            KaleidoScope_GlassRailX() + GLASS_RAIL_W - slide,
+                            GLASS_RAIL_Y0 + GLASS_RAIL_COUNT * GLASS_RAIL_STEP + 2, 10, 12, 18,
+                            (u8)(alpha * 210 / 255));
+    KaleidoScope_TabBarFill(play, KaleidoScope_GlassRailX() + GLASS_RAIL_W - 1 - slide, GLASS_RAIL_Y0 - 4,
+                            KaleidoScope_GlassRailX() + GLASS_RAIL_W - slide,
+                            GLASS_RAIL_Y0 + GLASS_RAIL_COUNT * GLASS_RAIL_STEP + 2, 150, 118, 66, alpha);
+    for (i = 0; i < GLASS_RAIL_COUNT; i++) {
+        s32 x0, y0, x1, y1;
+        bool active = (i < 4) && (sTabBarLabels[i].page == pauseCtx->pageIndex);
+
+        KaleidoScope_GlassRailRect(i, &x0, &y0, &x1, &y1);
+        x0 -= slide;
+        x1 -= slide;
+        if (active) {
+            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 92, 68, 40, (u8)(alpha * 220 / 255));
+            KaleidoScope_TabBarFill(play, x0, y0, x0 + 3, y1, 236, 200, 116, alpha);
+        }
+    }
+    // Bottom glass bar
+    KaleidoScope_TabBarFill(play, OTRGetRectDimensionFromLeftEdge(0) + 4, GLASS_BAR_Y - 3,
+                            OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - 4, GLASS_BAR_Y + GLASS_BAR_H + 3, 10,
+                            12, 18, (u8)(alpha * 210 / 255));
+    for (i = 0; i < 3; i++) {
+        s32 x0, y0, x1, y1;
+
+        KaleidoScope_GlassBarRect(i, &x0, &y0, &x1, &y1);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 46, 40, 30, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 150, 118, 66, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 150, 118, 66, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 150, 118, 66, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 150, 118, 66, alpha);
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+
+    // Gold-ring discs for the rail entries (same visual language as the ReDemake touch buttons)
+    KaleidoScope_QuestInitAATex();
+    KaleidoScope_QuestTexBind(play, QUEST_TEX_DISC);
+    for (i = 0; i < GLASS_RAIL_COUNT; i++) {
+        s32 x0, y0, x1, y1;
+        bool active = (i < 4) && (sTabBarLabels[i].page == pauseCtx->pageIndex);
+        s32 cxq;
+        s32 cyq;
+
+        KaleidoScope_GlassRailRect(i, &x0, &y0, &x1, &y1);
+        cxq = ((x0 + x1) / 2 - slide) * 4;
+        cyq = (y0 + 12) * 4;
+        KaleidoScope_QuestDiscQ(play, cxq, cyq, 44, 236, 200, 116, alpha);
+        KaleidoScope_QuestDiscQ(play, cxq, cyq, 40, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
+    }
+    // Hearts row (small, top-left above the rail)
+    hearts = gSaveContext.healthCapacity / 16;
+    if (hearts > 10) {
+        hearts = 10;
+    }
+    for (i = 0; i < hearts; i++) {
+        bool full = gSaveContext.health >= (i + 1) * 16;
+
+        KaleidoScope_QuestDiscQ(play, (KaleidoScope_GlassRailX() + 8 + i * 9) * 4, 12 * 4, 14, full ? 220 : 90,
+                                full ? 48 : 40, full ? 56 : 44, alpha);
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+
+    for (i = 0; i < GLASS_RAIL_COUNT; i++) {
+        s32 x0, y0, x1, y1;
+        bool active = (i < 4) && (sTabBarLabels[i].page == pauseCtx->pageIndex);
+
+        KaleidoScope_GlassRailRect(i, &x0, &y0, &x1, &y1);
+        KaleidoScope_FontDrawCentered(play, KaleidoScope_GlassLabel(i), ((x0 + x1) / 2 - slide) * 4, y0 + 24, 62,
+                                      active ? 255 : 190, active ? 244 : 176, active ? 214 : 146, alpha);
+    }
+    {
+        static const char* barEn[3] = { "Save", "Load", "Settings" };
+        static const char* barId[3] = { "Simpan", "Muat", "Pengaturan" };
+        bool indonesian = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+
+        for (i = 0; i < 3; i++) {
+            s32 x0, y0, x1, y1;
+
+            KaleidoScope_GlassBarRect(i, &x0, &y0, &x1, &y1);
+            KaleidoScope_FontDrawCentered(play, indonesian ? barId[i] : barEn[i], ((x0 + x1) / 2) * 4, y0 + 7, 78,
+                                          236, 226, 196, alpha);
+        }
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
 // ---- Native touch hit-zones (TouchMenu bridge in TouchHud.h) ----
 // Pointer coordinates arrive normalized (0..1) and are converted to screen units here. Taps move the
 // existing cursor or inject the same button press the gamepad would produce, so all equip/sidebar logic
@@ -6585,6 +6793,8 @@ enum {
     TOUCH_HIT_QUEST_SLOT,
     TOUCH_HIT_SIDEBAR_BTN,
     TOUCH_HIT_MAP_AREA,
+    TOUCH_HIT_GLASS_TAB,
+    TOUCH_HIT_GLASS_BAR,
 };
 
 static bool sTouchGestureActive = false;
@@ -6769,7 +6979,26 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
     f32 bestDist;
 
     *index = -1;
-    if (y >= 0.0f && y < TAB_BAR_H + 4) {
+    if (KaleidoScope_GlassEnabled()) {
+        for (i = 0; i < GLASS_RAIL_COUNT; i++) {
+            s32 x0, y0, x1, y1;
+
+            KaleidoScope_GlassRailRect(i, &x0, &y0, &x1, &y1);
+            if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+                *index = i;
+                return TOUCH_HIT_GLASS_TAB;
+            }
+        }
+        for (i = 0; i < 3; i++) {
+            s32 x0, y0, x1, y1;
+
+            KaleidoScope_GlassBarRect(i, &x0, &y0, &x1, &y1);
+            if (x >= x0 && x < x1 && y >= y0 - 2 && y < y1 + 2) {
+                *index = i;
+                return TOUCH_HIT_GLASS_BAR;
+            }
+        }
+    } else if (y >= 0.0f && y < TAB_BAR_H + 4) {
         for (i = 0; i < 4; i++) {
             s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
 
@@ -6900,16 +7129,43 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= 3)) ||
         (hit == TOUCH_HIT_EQUIP_SLOT && (index < 0 || index >= 16)) ||
         (hit == TOUCH_HIT_QUEST_SLOT && (index < 0 || index >= 25)) ||
-        (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount()))) {
+        (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount())) ||
+        (hit == TOUCH_HIT_GLASS_TAB && (index < 0 || index >= GLASS_RAIL_COUNT)) ||
+        (hit == TOUCH_HIT_GLASS_BAR && (index < 0 || index >= 3))) {
         return;
     }
-    if (hit != TOUCH_HIT_TAB) {
+    if (hit != TOUCH_HIT_TAB && hit != TOUCH_HIT_GLASS_TAB && hit != TOUCH_HIT_GLASS_BAR) {
         sTouchPendingPage = -1; // any other tap cancels a pending tab jump
+        sGlassPendingSidebar = -1;
     }
     switch (hit) {
         case TOUCH_HIT_TAB:
             sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
             break;
+
+        case TOUCH_HIT_GLASS_TAB:
+            if (index == 4) { // Journal
+                sTouchPendingPage = -1;
+                QuestLog_OpenFromPause();
+            } else {
+                sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
+            }
+            break;
+
+        case TOUCH_HIT_GLASS_BAR: {
+            static const s16 sidebarForBar[3] = { MAP_SIDEBAR_SAVE, MAP_SIDEBAR_LOAD, MAP_SIDEBAR_SETTINGS };
+
+            sGlassPendingSidebar = sidebarForBar[index];
+            if (pauseCtx->pageIndex == PAUSE_MAP) {
+                pauseCtx->cursorSpecialPos = PAUSE_CURSOR_PAGE_LEFT;
+                sMapSidebarIndex = sGlassPendingSidebar;
+                sGlassPendingSidebar = -1;
+                KaleidoScope_TouchInject(play, BTN_A);
+            } else {
+                sTouchPendingPage = PAUSE_MAP;
+            }
+            break;
+        }
 
         case TOUCH_HIT_ITEM_SLOT:
             changed = (pauseCtx->cursorSpecialPos != 0) || (pauseCtx->cursorPoint[PAUSE_ITEM] != index);
@@ -7196,6 +7452,11 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             // Arrived: SwitchPage leaves the cursor on a page arrow, so focus the grid (sidebar on Map)
             sTouchPendingPage = -1;
             pauseCtx->cursorSpecialPos = (pauseCtx->pageIndex == PAUSE_MAP) ? PAUSE_CURSOR_PAGE_LEFT : 0;
+            if (pauseCtx->pageIndex == PAUSE_MAP && sGlassPendingSidebar >= 0) {
+                sMapSidebarIndex = sGlassPendingSidebar;
+                sGlassPendingSidebar = -1;
+                KaleidoScope_TouchInject(play, BTN_A);
+            }
             if (pauseCtx->pageIndex == PAUSE_ITEM && pauseCtx->cursorPoint[PAUSE_ITEM] >= 0 &&
                 pauseCtx->cursorPoint[PAUSE_ITEM] < 24) {
                 pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
@@ -7317,8 +7578,12 @@ void KaleidoScope_Draw(PlayState* play) {
                                  OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT);
             gDPPipeSync(POLY_OPA_DISP++);
 
-            // Item page: brown background and black right panel
-            if (pauseCtx->pageIndex == PAUSE_ITEM) {
+            if (KaleidoScope_GlassEnabled()) {
+                KaleidoScope_GlassDrawBackdrop(play, (u8)bgAlpha);
+                if (pauseCtx->pageIndex == PAUSE_QUEST) {
+                    KaleidoScope_DrawQuestFrames(play, (u8)bgAlpha);
+                }
+            } else if (pauseCtx->pageIndex == PAUSE_ITEM) {
                 KaleidoScope_DrawItemPageBackground(play, (u8)bgAlpha, true);
             } else if (KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
                 // Equipment page: the same brown background, without the right panel
@@ -7351,7 +7616,11 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && (pauseCtx->state == 4 || pauseCtx->state == 5 || pauseCtx->state == 6 ||
                            pauseCtx->state == 0x12 || KaleidoScope_SaveLayoutActive(pauseCtx)) &&
             pauseCtx->pageIndex <= PAUSE_EQUIP) {
-            KaleidoScope_DrawTabBar(play);
+            if (KaleidoScope_GlassEnabled()) {
+                KaleidoScope_GlassDrawChrome(play);
+            } else {
+                KaleidoScope_DrawTabBar(play);
+            }
             if (!TouchMenu_PauseActive()) {
                 KaleidoScope_DrawTabBarRupees(play);
 
