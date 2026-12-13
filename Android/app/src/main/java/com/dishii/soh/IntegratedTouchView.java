@@ -251,7 +251,8 @@ final class IntegratedTouchView extends View {
     private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
 
     private boolean chromeActive() {
-        return (state & MENU_CHROME_MASK) != 0 && (state & 1) == 0 && !editing;
+        // Glass pause (bit 22) draws its own Back/OK bar: no second pair.
+        return (state & MENU_CHROME_MASK) != 0 && (state & (1 << 22)) == 0 && (state & 1) == 0 && !editing;
     }
     // Compact Back/OK pills in the bottom corners, inside the safe insets. Kept small so they
     // never cover the equip chips or menu content (the old 96x64 pills did).
