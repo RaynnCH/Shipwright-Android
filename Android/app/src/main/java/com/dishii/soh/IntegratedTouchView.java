@@ -52,6 +52,12 @@ final class IntegratedTouchView extends View {
     private final float[] anchors = new float[30]; // B, three C items, four D-pad items, Navi/C-up, A action
     private TouchLayout placement = new TouchLayout(), saved;
     private int mode, dragPointer = -1, state;
+    // Native-touch menu chrome state bits: pause touch, journal, save prompt.
+    private static final int MENU_CHROME_MASK = (1 << 19) | (1 << 20) | (1 << 21);
+    private final RectF chromeBack = new RectF(), chromeOk = new RectF();
+    private int chromePointer = -1, chromeAction; // owner finger; action 1=Back, 2=OK, 0=forwarded pointer
+    private boolean chromeForwarded;
+    private float chromeLastX, chromeLastY;
     private int[] bindings;
     private boolean enabled, shown = true, editing, floatingLeft = true, floatingRight = true, suspended, transparentSticks;
     private float scale = 1, opacity = .55f, unit = 1, left, top, right, bottom;
@@ -235,6 +241,92 @@ final class IntegratedTouchView extends View {
     }
     private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
 
+    private boolean chromeActive() {
+        return (state & MENU_CHROME_MASK) != 0 && (state & 1) == 0 && !editing;
+    }
+    // Back/OK pills in the bottom corners, inside the same safe insets as the controls.
+    private void layoutChrome() {
+        float width = Math.min(96*unit, Math.max(48*unit, (getWidth()-left-right-16*unit)/2));
+        float height = 64*unit, bottomEdge = getHeight()-bottom;
+        chromeBack.set(left, bottomEdge-height, left+width, bottomEdge);
+        chromeOk.set(getWidth()-right-width, bottomEdge-height, getWidth()-right, bottomEdge);
+    }
+    private void drawChrome(Canvas canvas) {
+        drawChromeButton(canvas, chromeBack, "Back", chromeAction == 1);
+        drawChromeButton(canvas, chromeOk, "OK", chromeAction == 2);
+    }
+    private void drawChromeButton(Canvas canvas, RectF bounds, String label, boolean pressed) {
+        float radius = bounds.height()/2;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x2b3a4b | (Math.round(255*opacity*(pressed ? .95f : .70f)) << 24));
+        canvas.drawRoundRect(bounds, radius, radius, paint);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth((pressed ? 2.5f : 1.5f)*unit);
+        paint.setColor(pressed ? 0xffffcf64 : ((Math.round(opacity*255) << 24) | 0xe6c97a));
+        canvas.drawRoundRect(bounds, radius, radius, paint);
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
+        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(18*unit);
+        canvas.drawText(label, bounds.centerX(), bounds.centerY()-(paint.ascent()+paint.descent())/2, paint);
+    }
+    private void sendChromePointerNormalized(float x, float y, int phase, int pointerId) {
+        chromeLastX = x; chromeLastY = y;
+        try { host.integratedTouchPointer(x, y, phase, pointerId); }
+        catch (UnsatisfiedLinkError notYetImplemented) { }
+    }
+    private void sendChromePointer(float x, float y, int phase, int pointerId) {
+        sendChromePointerNormalized(
+                Math.max(0f, Math.min(1f, x/Math.max(1, getWidth()))),
+                Math.max(0f, Math.min(1f, y/Math.max(1, getHeight()))), phase, pointerId);
+    }
+    // One owner finger: chrome buttons fire their action, everything else is forwarded
+    // to native as a normalized pointer. Extra fingers are swallowed, and the owner's
+    // release stays swallowed even if the chrome ended mid-gesture.
+    private boolean chromeTouch(MotionEvent e) {
+        int action = e.getActionMasked(), index = e.getActionIndex(), id = e.getPointerId(index);
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (chromePointer >= 0 || !chromeActive()) return true;
+                float x = e.getX(index), y = e.getY(index);
+                chromePointer = id;
+                if (chromeBack.contains(x, y)) chromeAction = 1;
+                else if (chromeOk.contains(x, y)) chromeAction = 2;
+                if (chromeAction != 0) {
+                    try { host.integratedTouchMenuAction(chromeAction); }
+                    catch (UnsatisfiedLinkError notYetImplemented) { }
+                } else {
+                    chromeForwarded = true;
+                    sendChromePointer(x, y, 0, id);
+                }
+                invalidate();
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (chromeForwarded) {
+                    int owner = e.findPointerIndex(chromePointer);
+                    if (owner >= 0) sendChromePointer(e.getX(owner), e.getY(owner), 1, chromePointer);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: {
+                if (id == chromePointer) {
+                    if (chromeForwarded) sendChromePointer(e.getX(index), e.getY(index), 2, id);
+                    chromeForwarded = false; chromePointer = -1; chromeAction = 0;
+                    invalidate();
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                if (chromeForwarded) sendChromePointer(e.getX(index), e.getY(index), 3, chromePointer);
+                chromeForwarded = false; chromePointer = -1; chromeAction = 0;
+                invalidate();
+                return true;
+            }
+            default:
+                return true;
+        }
+    }
+
     private boolean modern() { return mode == 3 || mode == 4; }
 
     private void layoutControls() {
@@ -248,6 +340,7 @@ final class IntegratedTouchView extends View {
             android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             left += safe.left; right += safe.right; top += safe.top; bottom += safe.bottom;
         }
+        layoutChrome();
         final int gray = 0xff626b78, yellow = 0xffdfb52b;
         if (shown || editing) {
             if (mode == 1) {
@@ -399,7 +492,7 @@ final class IntegratedTouchView extends View {
             anchors[c.slot*3+2] = Math.min(c.bounds.width(), c.bounds.height())*.76f/getHeight();
             if (c.slot == 8) naviUtilityIcon = c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"));
         }
-        host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0, naviUtilityIcon);
+        host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !chromeActive(), naviUtilityIcon);
     }
 
     private void release(Control c) {
@@ -410,7 +503,13 @@ final class IntegratedTouchView extends View {
     }
     private void cancelInputs() {
         for (int i=0;i<fingers.size();i++) release(fingers.valueAt(i));
-        fingers.clear(); endSwipe(); host.integratedTouchReset();
+        fingers.clear(); endSwipe();
+        // End a forwarded chrome gesture; the owner id stays so its release is swallowed.
+        if (chromeForwarded) {
+            chromeForwarded = false;
+            sendChromePointerNormalized(chromeLastX, chromeLastY, 3, chromePointer);
+        }
+        host.integratedTouchReset();
     }
     private void move(Control c, float x, float y) {
         float radius = Math.min(c.bounds.width(),c.bounds.height())*.34f;
@@ -451,10 +550,17 @@ final class IntegratedTouchView extends View {
         int next = host.integratedTouchState();
         if (next != state) {
             // Icon/action changes affect lettering, not pointer ownership or held input.
-            boolean sceneChanged = ((next ^ state) & 255) != 0;
+            // Menu chrome transitions (bits 19-21) are scene changes too: they cancel
+            // held gameplay input and any forwarded chrome pointer.
+            boolean sceneChanged = ((next ^ state) & (255 | MENU_CHROME_MASK)) != 0;
             if (((next ^ state) & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }
+        }
+        if (chromeActive()) {
+            drawChrome(canvas);
+            publishLayout(); postInvalidateOnAnimation();
+            return;
         }
         if (editing) { paint.setColor(0xee080b12); canvas.drawRect(0,0,getWidth(),getHeight(),paint); }
         drawModernDpad(canvas);
@@ -637,7 +743,13 @@ final class IntegratedTouchView extends View {
     private Control find(String key){for(Control c:controls)if(c.key.equals(key))return c;return null;}
     @Override public boolean onTouchEvent(MotionEvent e) {
         if(!enabled||suspended)return false;
+        if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&chromePointer>=0){
+            // A fresh gesture means the previous chrome release was never delivered (e.g. suspend).
+            if(chromeForwarded){chromeForwarded=false;sendChromePointerNormalized(chromeLastX,chromeLastY,3,chromePointer);}
+            chromePointer=-1;chromeAction=0;
+        }
         if(editing)return editorTouch(e);
+        if(chromeActive()||chromePointer>=0)return chromeTouch(e);
         int action=e.getActionMasked(),index=e.getActionIndex(),id=e.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;

@@ -998,7 +998,13 @@ public class MainActivity extends SDLActivity{
 
     @Override
     public void onBackPressed() {
-        if (integratedTouchView == null || !integratedTouchView.cancelEditing()) super.onBackPressed();
+        if (integratedTouchView != null && integratedTouchView.cancelEditing()) return;
+        // A menu context (pause/journal/save prompt) consumes Back; otherwise the
+        // old path forwards it to SDL, which opens the SoH menu.
+        try {
+            if (integratedBackPressed()) return;
+        } catch (UnsatisfiedLinkError notYetImplemented) { }
+        super.onBackPressed();
     }
 
     @Override
@@ -1044,6 +1050,11 @@ public class MainActivity extends SDLActivity{
     native void integratedTouchStick(int x, int y);
     native void integratedTouchReset();
     native void integratedTouchLayout(float[] anchors, boolean active, boolean naviUtilityIcon);
+    // Native-touch menu: normalized pointer (phase 0 down, 1 move, 2 up, 3 cancel),
+    // chrome action (1 Back, 2 OK), and system Back routing (true = menu handled it).
+    native void integratedTouchPointer(float x, float y, int phase, int pointerId);
+    native void integratedTouchMenuAction(int action);
+    native boolean integratedBackPressed();
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {
         preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(4, mode)))
