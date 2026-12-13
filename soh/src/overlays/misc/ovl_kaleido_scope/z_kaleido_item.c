@@ -8,6 +8,7 @@
 #include "soh/OTRGlobals.h"
 
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+#include "soh/Enhancements/controls/ItemAssign.h"
 #include <libultraship/bridge/consolevariablebridge.h>
 
 // Defined in RemakeControls.cpp (C linkage)
@@ -928,23 +929,19 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
                 if ((pauseCtx->debugState == 0) && (pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0)) {
                     KaleidoScope_HandleItemCycles(play);
-                    u16 buttonsToCheck = BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
-                    if (RemakeControls_DpadEquipsActive() &&
-                        (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
-                         CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
-                        buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-                        // D-Pad up is reserved for Navi in modern mode
-                        if (!RemakeControls_IsEnabled()) {
-                            buttonsToCheck |= BTN_DUP;
-                        }
-                    }
-                    if (CHECK_BTN_ANY(input->press.button, buttonsToCheck)) {
-                        if (CHECK_AGE_REQ_SLOT(cursorSlot) && (cursorItem != ITEM_SOLD_OUT) &&
-                            (cursorItem != ITEM_NONE)) {
+                    // One assignment model for every scheme (ItemAssign.h): RemakeControls
+                    // assigns focus with RT (C-Up carrier) and pins with D-Down/Left/Right;
+                    // the carrier buttons C-Left/C-Down/C-Right never assign there.
+                    bool dpadAssign = RemakeControls_DpadEquipsActive() &&
+                                      (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
+                                       CHECK_BTN_ALL(input->cur.button, BTN_CUP));
+                    s32 assignTarget = ItemAssign_TargetForPress(input->press.button, dpadAssign);
+                    if (assignTarget >= 0) {
+                        if (ItemAssign_Validate(cursorSlot, cursorItem) && CHECK_AGE_REQ_SLOT(cursorSlot)) {
                             if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, cursorSlot, cursorItem)) {
-                                KaleidoScope_SetupItemEquip(play, cursorItem, cursorSlot,
-                                                            pauseCtx->itemVtx[index].v.ob[0] * 10,
-                                                            pauseCtx->itemVtx[index].v.ob[1] * 10);
+                                KaleidoScope_SetupItemEquipToTarget(play, assignTarget, cursorItem, cursorSlot,
+                                                                    pauseCtx->itemVtx[index].v.ob[0] * 10,
+                                                                    pauseCtx->itemVtx[index].v.ob[1] * 10);
                             }
                         } else {
                             Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -1055,27 +1052,24 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 }
 
 void KaleidoScope_SetupItemEquip(PlayState* play, u16 item, u16 slot, s16 animX, s16 animY) {
+    // Legacy entry: the target still comes from the pressed button, through the
+    // same logical-target mapping the chips and Glass use explicitly.
     Input* input = &play->state.input[0];
+    bool dpadAssign = RemakeControls_DpadEquipsActive() &&
+                      (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP));
+    s32 target = ItemAssign_TargetForPress(input->press.button, dpadAssign);
+
+    KaleidoScope_SetupItemEquipToTarget(play, (target >= 0) ? target : 0, item, slot, animX, animY);
+}
+
+void KaleidoScope_SetupItemEquipToTarget(PlayState* play, s32 target, u16 item, u16 slot, s16 animX, s16 animY) {
     PauseContext* pauseCtx = &play->pauseCtx;
     KaleidoScope_ResetItemCycling();
 
-    if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
-        pauseCtx->equipTargetCBtn = 0;
-    } else if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
-        pauseCtx->equipTargetCBtn = 1;
-    } else if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
-        pauseCtx->equipTargetCBtn = 2;
-    } else if (RemakeControls_DpadEquipsActive()) {
-        if (!RemakeControls_IsEnabled() && CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
-            pauseCtx->equipTargetCBtn = 3;
-        } else if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN)) {
-            pauseCtx->equipTargetCBtn = 4;
-        } else if (CHECK_BTN_ALL(input->press.button, BTN_DLEFT)) {
-            pauseCtx->equipTargetCBtn = 5;
-        } else if (CHECK_BTN_ALL(input->press.button, BTN_DRIGHT)) {
-            pauseCtx->equipTargetCBtn = 6;
-        }
+    if (target < 0 || target >= 7 || !ItemAssign_IsTargetActive(target)) {
+        return;
     }
+    pauseCtx->equipTargetCBtn = (u16)target;
 
     BombArrows_HandleSetupItemEquip(play, &item, &slot);
 
@@ -1438,52 +1432,9 @@ void KaleidoScope_UpdateItemEquip(PlayState* play) {
                 }
             }
 
-            // If the item is on another button already, swap the two
-            uint16_t targetButtonIndex = pauseCtx->equipTargetCBtn + 1;
-            u8 bombArrowCommit =
-                BombArrows_HandleEquipCommit(play, targetButtonIndex, &pauseCtx->equipTargetItem, &pauseCtx->equipTargetSlot);
-
-            if (!bombArrowCommit) {
-                for (uint16_t otherSlotIndex = 0; otherSlotIndex < ARRAY_COUNT(gSaveContext.equips.cButtonSlots);
-                     otherSlotIndex++) {
-                    uint16_t otherButtonIndex = otherSlotIndex + 1;
-                    if (otherSlotIndex == pauseCtx->equipTargetCBtn) {
-                        continue;
-                    }
-
-                    if (pauseCtx->equipTargetSlot == gSaveContext.equips.cButtonSlots[otherSlotIndex]) {
-                        // Assign the other button to the target's current item
-                        if (gSaveContext.equips.buttonItems[targetButtonIndex] != ITEM_NONE) {
-                            gSaveContext.equips.buttonItems[otherButtonIndex] =
-                                gSaveContext.equips.buttonItems[targetButtonIndex];
-                            gSaveContext.equips.cButtonSlots[otherSlotIndex] =
-                                gSaveContext.equips.cButtonSlots[pauseCtx->equipTargetCBtn];
-                            Interface_LoadItemIcon2(play, otherButtonIndex);
-                        } else {
-                            gSaveContext.equips.buttonItems[otherButtonIndex] = ITEM_NONE;
-                            gSaveContext.equips.cButtonSlots[otherSlotIndex] = SLOT_NONE;
-                        }
-                        // break; // 'Assume there is only one possible pre-existing equip'
-                    }
-
-                    // Fix for Equip Dupe
-                    if (pauseCtx->equipTargetItem == ITEM_BOW) {
-                        if (gSaveContext.equips.buttonItems[otherButtonIndex] >= ITEM_BOW_ARROW_FIRE &&
-                            gSaveContext.equips.buttonItems[otherButtonIndex] <= ITEM_BOW_ARROW_LIGHT &&
-                            !CVarGetInteger(CVAR_ENHANCEMENT("SeparateArrows"), 0)) {
-                            gSaveContext.equips.buttonItems[otherButtonIndex] =
-                                gSaveContext.equips.buttonItems[targetButtonIndex];
-                            gSaveContext.equips.cButtonSlots[otherSlotIndex] =
-                                gSaveContext.equips.cButtonSlots[pauseCtx->equipTargetCBtn];
-                            Interface_LoadItemIcon2(play, otherButtonIndex);
-                        }
-                    }
-                }
-            }
-
-            gSaveContext.equips.buttonItems[targetButtonIndex] = pauseCtx->equipTargetItem;
-            gSaveContext.equips.cButtonSlots[pauseCtx->equipTargetCBtn] = pauseCtx->equipTargetSlot;
-            Interface_LoadItemIcon1(play, targetButtonIndex);
+            // Single assignment model: focus overwrites, pinned targets stay unique,
+            // classic schemes swap (see ItemAssign.h). BombArrows commit runs inside.
+            ItemAssign_Assign(play, pauseCtx->equipTargetCBtn, pauseCtx->equipTargetItem, pauseCtx->equipTargetSlot);
 
             pauseCtx->unk_1E4 = 0;
             sEquipMoveTimer = 10;
