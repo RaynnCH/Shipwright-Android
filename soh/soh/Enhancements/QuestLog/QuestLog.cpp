@@ -401,7 +401,6 @@ constexpr int kSideCount = static_cast<int>(sizeof(kSide) / sizeof(kSide[0]));
 
 // ---- Journal (pause screen, Map page) ----
 bool sJournalOpen = false;
-bool sJournalFromPause = false; // opened from the pause sidebar instead of the Map page / C-Up
 int sTab = 0;      // 0 main quest, 1 side quests
 int sSel = 0;
 float sScroll = 0.0f; // first visible row (fractional while dragging)
@@ -692,7 +691,6 @@ void UpdateJournalInput(int count) {
     sPrevPad = cur;
     if (pressed & BTN_CUP) {
         sJournalOpen = !sJournalOpen;
-        sJournalFromPause = false;
         TouchMenu_ClearPointers();
     }
     if (sJournalOpen) {
@@ -723,7 +721,6 @@ extern "C" void QuestLog_OpenFromPause(void) {
         return;
     }
     sJournalOpen = true;
-    sJournalFromPause = true;
     sTouch.active = false;
     // Sync the pad snapshot so a held button does not toggle the Journal straight back off.
     sPrevPad = gPlayState->state.input[0].cur.button;
@@ -732,7 +729,6 @@ extern "C" void QuestLog_OpenFromPause(void) {
 
 extern "C" void QuestLog_Close(void) {
     sJournalOpen = false;
-    sJournalFromPause = false;
     sTouch.active = false;
     TouchMenu_ClearPointers();
 }
