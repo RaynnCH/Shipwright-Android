@@ -1526,6 +1526,9 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
 // ---------------------------------------------------------------------------------------------------------------
 #define ITEM_PAGE_SHIFT_X 64.0f
 #define ITEM_PAGE_SHIFT_INFO_X 84
+// Page model scale applied after the shift translate in DrawPages. The shift is therefore in world
+// units (not scaled by this), which the touch hit-test must account for separately.
+#define ITEM_PAGE_SCALE 0.78f
 
 // Table of item menu slot positions (defined in z_kaleido_item.c).
 extern s16 gKaleidoItemSlotLayout[24][2];
@@ -1897,7 +1900,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             case PAUSE_ITEM:
                 Matrix_Translate(KaleidoScope_GetItemPageShiftX(pauseCtx), (f32)WREG(2) / 100.0f,
                                  -(f32)WREG(3) / 100.0f, MTXMODE_NEW);
-                Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+                Matrix_Scale(ITEM_PAGE_SCALE, ITEM_PAGE_SCALE, ITEM_PAGE_SCALE, MTXMODE_APPLY);
                 Matrix_RotateX(-pauseCtx->unk_1F4 / 100.0f, MTXMODE_APPLY);
 
                 gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
@@ -6385,6 +6388,14 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
     }
 
     count = KaleidoScope_MapSidebarButtonCount();
+    if (sMapSidebarIndex < 0) {
+        sMapSidebarIndex = 0;
+    } else if (sMapSidebarIndex >= count) {
+        sMapSidebarIndex = count - 1;
+    }
+    if (sMapSidebarSlot < 0 || sMapSidebarSlot > 2) {
+        sMapSidebarSlot = 0;
+    }
 
     if ((pauseCtx->stickRelY > 30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DUP))) {
         if (sMapSidebarIndex > 0) {
@@ -6695,7 +6706,10 @@ static void KaleidoScope_TouchSidebarBtnRect(s32 index, s32* x0, s32* y0, s32* x
 }
 
 static void KaleidoScope_TouchItemSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
-    f32 cx = 160.0f + (gKaleidoItemSlotLayout[slot][0] - ITEM_PAGE_SHIFT_X) * TOUCH_PAGE_TO_SCREEN;
+    // The draw path translates by -ITEM_PAGE_SHIFT_X in world units before scaling the page by
+    // ITEM_PAGE_SCALE, so the shift reaches the screen unscaled by the page scale.
+    f32 cx = 160.0f + gKaleidoItemSlotLayout[slot][0] * TOUCH_PAGE_TO_SCREEN -
+             ITEM_PAGE_SHIFT_X * (TOUCH_PAGE_TO_SCREEN / ITEM_PAGE_SCALE);
     f32 cy = 120.0f - gKaleidoItemSlotLayout[slot][1] * TOUCH_PAGE_TO_SCREEN;
     f32 hw = (KaleidoScope_GetItemSlotFrameRight(slot) - gKaleidoItemSlotLayout[slot][0]) * TOUCH_PAGE_TO_SCREEN + 1.0f;
     f32 hh =
@@ -6753,7 +6767,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
     f32 bestDist;
 
     *index = -1;
-    if (y >= 0.0f && y < TAB_BAR_H) {
+    if (y >= 0.0f && y < TAB_BAR_H + 4) {
         for (i = 0; i < 4; i++) {
             s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
 
@@ -6770,7 +6784,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
                 for (i = 0; i < 3; i++) {
                     s32 x0, y0, x1, y1;
 
-                    if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1) && x >= x0 && x < x1 && y >= y0 && y < y1) {
+                    if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1) && x >= x0 && x < x1 && y >= y0 - 3 && y < y1 + 3) {
                         *index = i;
                         return TOUCH_HIT_EQUIP_CHIP;
                     }
@@ -6857,7 +6871,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
                 s32 x0, y0, x1, y1;
 
                 KaleidoScope_TouchSidebarBtnRect(i, &x0, &y0, &x1, &y1);
-                if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+                if (x >= x0 - 4 && x < x1 + 4 && y >= y0 - 4 && y < y0 + MAP_SIDEBAR_BTN_STEP - 2) {
                     *index = i;
                     return TOUCH_HIT_SIDEBAR_BTN;
                 }
@@ -6877,6 +6891,16 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
     PauseContext* pauseCtx = &play->pauseCtx;
     bool changed;
 
+    // The hit-test already bounds these, but never let a stale or mismatched index reach the
+    // cursor state or the sidebar/chip tables below.
+    if ((hit == TOUCH_HIT_TAB && (index < 0 || index >= 4)) ||
+        (hit == TOUCH_HIT_ITEM_SLOT && (index < 0 || index >= 24)) ||
+        (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= 3)) ||
+        (hit == TOUCH_HIT_EQUIP_SLOT && (index < 0 || index >= 16)) ||
+        (hit == TOUCH_HIT_QUEST_SLOT && (index < 0 || index >= 25)) ||
+        (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount()))) {
+        return;
+    }
     if (hit != TOUCH_HIT_TAB) {
         sTouchPendingPage = -1; // any other tap cancels a pending tab jump
     }
@@ -6945,6 +6969,8 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         default:
             break;
     }
+    LUSLOG_INFO("Pause touch tap: hit=%d index=%d page=%d state=%d cursorSpecial=%d", (int)hit, (int)index,
+                (int)pauseCtx->pageIndex, (int)pauseCtx->state, (int)pauseCtx->cursorSpecialPos);
 }
 
 static void KaleidoScope_TouchOutline(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha) {
