@@ -11,6 +11,7 @@
 #include <ship/Context.h>
 #include <algorithm>
 #include "soh/Enhancements/controls/TouchHudBindings.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #include <SDL2/SDL.h>
@@ -873,6 +874,26 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchStyleMap).Tooltip(
             "Classic preserves the existing controls and HUD. Integrated presets place live item icons on the touch buttons."));
+    // Tri-state: until the user toggles this, the CVar stays unset and TouchMenu_Enabled() decides
+    // (on for the ReDemake style). A plain CVar checkbox would show its static default instead, so the
+    // displayed value is synced from TouchMenu_Enabled() and only a toggle writes the CVar.
+    static bool nativeTouchMenus = false;
+    AddWidget(path, "Native Touch Menus", WIDGET_CHECKBOX)
+        .CVar(CVAR_SETTING("TouchControls.NativeTouchMenus"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            nativeTouchMenus = TouchMenu_Enabled() != 0;
+            info.valuePointer = &nativeTouchMenus;
+        })
+        .Callback([](WidgetInfo&) {
+            CVarSetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), nativeTouchMenus ? 1 : 0);
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(CheckboxOptions().Tooltip(
+            "Tap items, equipment, tabs and menu entries directly in the tabbed pause menu instead of moving a "
+            "cursor, with on-screen Back/OK buttons. The system Back button also becomes contextual: it closes "
+            "the SoH menu or the Quest Journal, or steps back in the pause menu, instead of opening the SoH "
+            "menu. On by default with the ReDemake touch style; turn it off to keep cursor-style pause controls."));
     AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); });

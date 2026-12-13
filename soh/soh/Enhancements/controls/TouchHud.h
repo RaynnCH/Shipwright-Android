@@ -21,6 +21,18 @@ void TouchHud_SetButton(uint32_t mask, int down);
 void TouchHud_SetStick(int x, int y);
 void TouchHud_Reset(void);
 void TouchHud_SetLayout(const float* values, int count, int visible, int useNaviIcon);
+// Native touch menus: direct taps in the tabbed pause menu / save prompt / Quest Journal.
+// Pointer coordinates are normalized to 0..1 across the screen; phase is 0=down, 1=move, 2=up, 3=cancel.
+// TouchHud_GetState bits: 1<<19 pause touch active, 1<<20 Quest Journal open, 1<<21 save prompt.
+#define TOUCH_MENU_ACTION_BACK 1
+#define TOUCH_MENU_ACTION_OK 2
+int TouchMenu_Enabled(void);
+void TouchMenu_Pointer(float x, float y, int phase, int pointerId);
+int TouchMenu_PollPointer(float* x, float* y, int* phase, int* pointerId);
+void TouchMenu_ClearPointers(void);
+void TouchMenu_QueueAction(int action);
+int TouchMenu_PollAction(void);
+int TouchMenu_BackPressed(void);
 #ifdef __cplusplus
 }
 #endif

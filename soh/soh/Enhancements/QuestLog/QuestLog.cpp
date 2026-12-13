@@ -4,6 +4,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/cvar_prefixes.h"
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #include "libultraship/libultra/controller.h"
 #include <algorithm>
 #include <cmath>
@@ -400,6 +401,7 @@ constexpr int kSideCount = static_cast<int>(sizeof(kSide) / sizeof(kSide[0]));
 
 // ---- Journal (pause screen, Map page) ----
 bool sJournalOpen = false;
+bool sJournalFromPause = false; // opened from the pause sidebar instead of the Map page / C-Up
 int sTab = 0;      // 0 main quest, 1 side quests
 int sSel = 0;
 float sScroll = 0.0f; // first visible row (fractional while dragging)
@@ -463,26 +465,138 @@ bool DrawChip(ImDrawList* dl, ImVec2 mn, ImVec2 mx, const char* text, float fs) 
     return hover && ImGui::IsMouseClicked(0);
 }
 
+bool InRect(ImVec2 p, ImVec2 mn, ImVec2 mx) {
+    return p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y;
+}
+
+// Native touch: while the Journal is open it owns the TouchMenu pointer/action queues (kaleido does not
+// consume them), so taps and list swipes are handled here. Mouse handling below is unchanged.
+struct JournalTouch {
+    bool active = false;
+    int id = -1;
+    ImVec2 down{ 0, 0 };
+    ImVec2 last{ 0, 0 };
+    bool inList = false;
+    bool dragged = false;
+};
+JournalTouch sTouch;
+
+void HandleJournalTouch(ImVec2 origin, float W, float H, const ImVec2* tabMn, const ImVec2* tabMx, ImVec2 closeMn,
+                        ImVec2 closeMx, ImVec2 lMin, ImVec2 lMax, float rowH, int visible, int count) {
+    int action;
+    while ((action = TouchMenu_PollAction()) != 0) {
+        if (action == TOUCH_MENU_ACTION_BACK) {
+            QuestLog_Close();
+        }
+    }
+    float nx, ny;
+    int phase, id;
+    while (TouchMenu_PollPointer(&nx, &ny, &phase, &id)) {
+        if (!sJournalOpen) {
+            continue; // drain only: the tap that closed the Journal must not leak into the pause menu
+        }
+        const ImVec2 p(origin.x + nx * W, origin.y + ny * H);
+        if (phase == 0) { // down
+            if (!sTouch.active) {
+                sTouch = { true, id, p, p, InRect(p, lMin, lMax), false };
+            }
+        } else if (phase == 1) { // move
+            if (sTouch.active && id == sTouch.id) {
+                if (sTouch.inList && std::fabs(p.y - sTouch.down.y) > H * 0.01f) {
+                    sTouch.dragged = true;
+                }
+                if (sTouch.dragged) {
+                    sScroll -= (p.y - sTouch.last.y) / rowH;
+                    sScroll = std::max(0.0f, std::min(static_cast<float>(std::max(0, count - visible)), sScroll));
+                    // Selection follows the swipe, like D-pad navigation keeps it in view.
+                    const int first = static_cast<int>(sScroll);
+                    sSel = std::max(first, std::min(first + visible - 1, sSel));
+                    sSel = std::max(0, std::min(count - 1, sSel));
+                }
+                sTouch.last = p;
+            }
+        } else if (phase == 2) { // up
+            if (sTouch.active && id == sTouch.id) {
+                if (!sTouch.dragged) {
+                    if (InRect(sTouch.down, closeMn, closeMx) && InRect(p, closeMn, closeMx)) {
+                        QuestLog_Close();
+                    } else {
+                        bool handled = false;
+                        for (int t = 0; t < 2; t++) {
+                            if (InRect(sTouch.down, tabMn[t], tabMx[t]) && InRect(p, tabMn[t], tabMx[t])) {
+                                if (sTab != t) {
+                                    sTab = t;
+                                    sSel = 0;
+                                    sScroll = 0.0f;
+                                }
+                                handled = true;
+                            }
+                        }
+                        if (!handled && sTouch.inList && InRect(p, lMin, lMax)) {
+                            const int row = static_cast<int>(std::floor(sScroll + (p.y - lMin.y) / rowH));
+                            if (row >= 0 && row < count) {
+                                sSel = row;
+                            }
+                        }
+                    }
+                }
+                sTouch.active = false;
+            }
+        } else { // cancel
+            if (sTouch.active && id == sTouch.id) {
+                sTouch.active = false;
+            }
+        }
+    }
+}
+
 void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     ImGuiIO& io = ImGui::GetIO();
     const float fs = std::max(13.0f, H * 0.032f);
     ImFont* font = ImGui::GetFont();
 
-    // Dim the page behind
-    dl->AddRectFilled(origin, ImVec2(origin.x + W, origin.y + H), IM_COL32(0, 0, 0, 150));
     const ImVec2 pMin(origin.x + W * 0.08f, origin.y + H * 0.08f);
     const ImVec2 pMax(origin.x + W * 0.92f, origin.y + H * 0.90f);
-    dl->AddRectFilled(pMin, pMax, IM_COL32(12, 14, 20, 238), fs * 0.8f);
-    dl->AddRect(pMin, pMax, IM_COL32(255, 214, 120, 230), fs * 0.8f, 0, 3.0f);
-
     const float pad = fs * 0.9f;
-    // Tabs + close
+    // Tabs + close geometry first, so touch taps can be resolved before drawing.
     const char* tabs[2] = { Indonesian() ? "Misi Utama" : "Main Quest", Indonesian() ? "Misi Sampingan" : "Side Quests" };
-    float x = pMin.x + pad;
+    const char* closeText = Indonesian() ? "Tutup" : "Close";
     const float ty = pMin.y + pad * 0.7f;
+    ImVec2 tabMn[2], tabMx[2];
+    float x = pMin.x + pad;
     for (int t = 0; t < 2; t++) {
         const ImVec2 ts = font->CalcTextSizeA(fs * 1.1f, 100000.0f, 0.0f, tabs[t]);
-        const ImVec2 mn(x, ty), mx(x + ts.x + pad * 1.4f, ty + ts.y + pad * 0.8f);
+        tabMn[t] = ImVec2(x, ty);
+        tabMx[t] = ImVec2(x + ts.x + pad * 1.4f, ty + ts.y + pad * 0.8f);
+        x = tabMx[t].x + pad * 0.5f;
+    }
+    const ImVec2 closeTs = font->CalcTextSizeA(fs, 100000.0f, 0.0f, closeText);
+    const ImVec2 closeMn(pMax.x - pad - closeTs.x - pad * 1.2f, ty);
+    const ImVec2 closeMx(pMax.x - pad, ty + closeTs.y + pad * 0.8f);
+
+    const float bodyTop = ty + fs * 1.1f + pad * 2.0f;
+    const float bodyBot = pMax.y - pad;
+    const float splitX = pMin.x + (pMax.x - pMin.x) * 0.42f;
+    const float rowH = fs * 2.1f;
+    const int visible = std::max(1, static_cast<int>((bodyBot - bodyTop) / rowH));
+    const ImVec2 lMin(pMin.x + pad, bodyTop), lMax(splitX - pad * 0.5f, bodyBot);
+
+    Row rows[32];
+    int count = BuildRows(rows);
+    sSel = std::max(0, std::min(count - 1, sSel));
+    HandleJournalTouch(origin, W, H, tabMn, tabMx, closeMn, closeMx, lMin, lMax, rowH, visible, count);
+    if (!sJournalOpen) {
+        return; // closed by a tap or the contextual Back action
+    }
+    count = BuildRows(rows); // the tab may have changed
+    sSel = std::max(0, std::min(count - 1, sSel));
+
+    // Dim the page behind
+    dl->AddRectFilled(origin, ImVec2(origin.x + W, origin.y + H), IM_COL32(0, 0, 0, 150));
+    dl->AddRectFilled(pMin, pMax, IM_COL32(12, 14, 20, 238), fs * 0.8f);
+    dl->AddRect(pMin, pMax, IM_COL32(255, 214, 120, 230), fs * 0.8f, 0, 3.0f);
+    for (int t = 0; t < 2; t++) {
+        const ImVec2 mn = tabMn[t], mx = tabMx[t];
         const bool active = sTab == t;
         dl->AddRectFilled(mn, mx, active ? IM_COL32(255, 214, 120, 255) : IM_COL32(60, 64, 78, 255), fs * 0.5f);
         dl->AddText(font, fs * 1.1f, ImVec2(mn.x + pad * 0.7f, mn.y + pad * 0.4f),
@@ -492,29 +606,12 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
             sSel = 0;
             sScroll = 0.0f;
         }
-        x = mx.x + pad * 0.5f;
     }
-    {
-        const char* closeText = Indonesian() ? "Tutup" : "Close";
-        const ImVec2 ts = font->CalcTextSizeA(fs, 100000.0f, 0.0f, closeText);
-        const ImVec2 mn(pMax.x - pad - ts.x - pad * 1.2f, ty), mx(pMax.x - pad, ty + ts.y + pad * 0.8f);
-        if (DrawChip(dl, mn, mx, closeText, fs)) {
-            sJournalOpen = false;
-        }
+    if (DrawChip(dl, closeMn, closeMx, closeText, fs)) {
+        sJournalOpen = false;
     }
-
-    const float bodyTop = ty + fs * 1.1f + pad * 2.0f;
-    const float bodyBot = pMax.y - pad;
-    const float splitX = pMin.x + (pMax.x - pMin.x) * 0.42f;
-
-    Row rows[32];
-    const int count = BuildRows(rows);
-    sSel = std::max(0, std::min(count - 1, sSel));
 
     // List (left)
-    const float rowH = fs * 2.1f;
-    const int visible = std::max(1, static_cast<int>((bodyBot - bodyTop) / rowH));
-    const ImVec2 lMin(pMin.x + pad, bodyTop), lMax(splitX - pad * 0.5f, bodyBot);
     if (Hit(lMin, lMax)) {
         sScroll -= io.MouseWheel;
         if (io.MouseDown[0] && !ImGui::IsMouseClicked(0)) {
@@ -595,6 +692,8 @@ void UpdateJournalInput(int count) {
     sPrevPad = cur;
     if (pressed & BTN_CUP) {
         sJournalOpen = !sJournalOpen;
+        sJournalFromPause = false;
+        TouchMenu_ClearPointers();
     }
     if (sJournalOpen) {
         if (pressed & BTN_DDOWN) {
@@ -615,6 +714,29 @@ void UpdateJournalInput(int count) {
 }
 } // namespace
 
+extern "C" int QuestLog_IsOpen(void) {
+    return sJournalOpen ? 1 : 0;
+}
+
+extern "C" void QuestLog_OpenFromPause(void) {
+    if (!Usable()) {
+        return;
+    }
+    sJournalOpen = true;
+    sJournalFromPause = true;
+    sTouch.active = false;
+    // Sync the pad snapshot so a held button does not toggle the Journal straight back off.
+    sPrevPad = gPlayState->state.input[0].cur.button;
+    TouchMenu_ClearPointers(); // the tap that opened it must not land inside the Journal
+}
+
+extern "C" void QuestLog_Close(void) {
+    sJournalOpen = false;
+    sJournalFromPause = false;
+    sTouch.active = false;
+    TouchMenu_ClearPointers();
+}
+
 extern "C" const char* QuestLog_GetTitle(void) {
     if (!Usable()) {
         return "";
@@ -632,6 +754,27 @@ extern "C" const char* QuestLog_GetHint(void) {
 }
 
 extern "C" void QuestLog_Draw(void) {
+    // Open Journal (from the Map page, C-Up, or the pause sidebar): draw it over any pause page.
+    if (sJournalOpen) {
+        if (!Usable() || gPlayState->pauseCtx.state != 6) {
+            QuestLog_Close();
+        } else if (RemakeControlsOverlay_IsMenuOpen()) {
+            TouchMenu_ClearPointers(); // menu on top owns the taps; do not replay them into the Journal later
+            return;
+        } else {
+            Refresh();
+            if (sCurrent < 0) {
+                QuestLog_Close();
+                return;
+            }
+            UpdateJournalInput(sTab == 0 ? kStepCount : kSideCount);
+            if (sJournalOpen) {
+                ImGuiViewport* vp = ImGui::GetMainViewport();
+                DrawJournal(ImGui::GetForegroundDrawList(), vp->Pos, vp->Size.x, vp->Size.y);
+            }
+            return;
+        }
+    }
     if (!Usable() || RemakeControlsOverlay_IsMenuOpen()) {
         return;
     }

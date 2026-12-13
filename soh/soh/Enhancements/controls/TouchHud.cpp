@@ -9,6 +9,7 @@
 #include "soh/OTRGlobals.h"
 #include "soh/SohGui/SohGui.hpp"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
+#include "soh/Enhancements/QuestLog/QuestLog.h"
 #include <ship/Context.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <ship/window/Window.h>
@@ -37,7 +38,19 @@ std::atomic<int> stickX{0}, stickY{0};
 std::atomic<int> rightX{0}, rightY{0};
 std::mutex layoutMutex;
 std::array<TouchHud::Anchor, 10> anchors;
-void Reset() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; }
+// Native touch menus: fixed-size queues filled from the platform UI thread, drained on the game thread.
+struct PointerEvent { float x, y; int phase, id; };
+std::mutex menuMutex;
+std::array<PointerEvent, 16> pointerQueue;
+int pointerHead = 0, pointerCount = 0;
+std::array<int, 4> actionQueue;
+int actionHead = 0, actionCount = 0;
+int touchContext = 0; // 0 none, 1 pause, 2 journal, 3 save prompt (game thread only)
+void ClearMenuQueues() {
+    std::lock_guard lock(menuMutex);
+    pointerHead = pointerCount = actionHead = actionCount = 0;
+}
+void Reset() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; ClearMenuQueues(); }
 bool ManualJumpActive() {
     return CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) &&
            !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0);
@@ -60,6 +73,20 @@ void Init() {
                    (CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"), 0) ? 32 : 0) |
                    (gPlayState && gPlayState->pauseCtx.state != 0 ? 64 : 0) |
                    (OcarinaPlaying() ? 128 : 0);
+        // Native touch menus. TouchMenu_Enabled() guards the CVar reads until the context is ready.
+        const int pauseState = gPlayState ? gPlayState->pauseCtx.state : 0;
+        const bool touchEnabled = TouchMenu_Enabled() != 0;
+        const bool pauseTouch = touchEnabled && gPlayState != nullptr && pauseState == 6 && !menu &&
+                                CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        const bool journal = QuestLog_IsOpen() != 0;
+        const bool savePrompt = touchEnabled && pauseState == 7;
+        next |= (pauseTouch ? 1 << 19 : 0) | (journal ? 1 << 20 : 0) | (savePrompt ? 1 << 21 : 0);
+        // A tap must not leak into the next context (pause -> journal -> save prompt -> game).
+        const int touchCtxNow = journal ? 2 : (savePrompt ? 3 : (pauseTouch ? 1 : 0));
+        if (touchCtxNow != touchContext) {
+            touchContext = touchCtxNow;
+            TouchMenu_ClearPointers();
+        }
         const auto content = drawnContent.exchange(0);
         if (!menu && active && gPlayState != nullptr) next |= content << 8;
         state = next;
@@ -81,6 +108,78 @@ extern "C" int TouchHud_GetState() {
         if (context && context->GetConsoleVariables() && RemakeControls_TouchQuickActive()) ring = 1 << 18;
     }
     return state | (SohGui::PopupsQueued() > 0 ? 1 : 0) | ring;
+}
+extern "C" int TouchMenu_Enabled() {
+    // Polled by the platform overlay from the first frame: never read a CVar before the context is ready.
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetConsoleVariables()) return 0;
+    // Tri-state: an explicit setting wins; unset (-1) follows the ReDemake touch style.
+    const int setting = CVarGetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), -1);
+    if (setting >= 0) return setting != 0;
+    return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+}
+extern "C" void TouchMenu_Pointer(float x, float y, int phase, int pointerId) {
+    std::lock_guard lock(menuMutex);
+    if (pointerCount == static_cast<int>(pointerQueue.size())) { // full: drop the oldest event
+        pointerHead = (pointerHead + 1) % static_cast<int>(pointerQueue.size());
+        pointerCount--;
+    }
+    pointerQueue[(pointerHead + pointerCount) % static_cast<int>(pointerQueue.size())] = {x, y, phase, pointerId};
+    pointerCount++;
+}
+extern "C" int TouchMenu_PollPointer(float* x, float* y, int* phase, int* pointerId) {
+    std::lock_guard lock(menuMutex);
+    if (pointerCount == 0) return 0;
+    const PointerEvent event = pointerQueue[pointerHead];
+    pointerHead = (pointerHead + 1) % static_cast<int>(pointerQueue.size());
+    pointerCount--;
+    if (x) *x = event.x;
+    if (y) *y = event.y;
+    if (phase) *phase = event.phase;
+    if (pointerId) *pointerId = event.id;
+    return 1;
+}
+extern "C" void TouchMenu_ClearPointers() {
+    std::lock_guard lock(menuMutex);
+    pointerHead = pointerCount = 0;
+}
+extern "C" void TouchMenu_QueueAction(int action) {
+    if (action != TOUCH_MENU_ACTION_BACK && action != TOUCH_MENU_ACTION_OK) return;
+    std::lock_guard lock(menuMutex);
+    if (actionCount == static_cast<int>(actionQueue.size())) {
+        actionHead = (actionHead + 1) % static_cast<int>(actionQueue.size());
+        actionCount--;
+    }
+    actionQueue[(actionHead + actionCount) % static_cast<int>(actionQueue.size())] = action;
+    actionCount++;
+}
+extern "C" int TouchMenu_PollAction() {
+    std::lock_guard lock(menuMutex);
+    if (actionCount == 0) return 0;
+    const int action = actionQueue[actionHead];
+    actionHead = (actionHead + 1) % static_cast<int>(actionQueue.size());
+    actionCount--;
+    return action;
+}
+extern "C" void SohGui_ToggleMenuFromPause(void);
+extern "C" int TouchMenu_BackPressed() {
+    const auto context = Ship::Context::GetRawInstance();
+    const bool menu = context && context->GetWindow() && context->GetWindow()->GetGui() &&
+                      context->GetWindow()->GetGui()->GetMenuOrMenubarVisible();
+    if (menu) {
+        SohGui_ToggleMenuFromPause();
+        return 1;
+    }
+    if (QuestLog_IsOpen()) {
+        QuestLog_Close();
+        return 1;
+    }
+    if (TouchMenu_Enabled() && gPlayState &&
+        (gPlayState->pauseCtx.state == 6 || gPlayState->pauseCtx.state == 7)) {
+        TouchMenu_QueueAction(TOUCH_MENU_ACTION_BACK);
+        return 1;
+    }
+    return 0;
 }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
@@ -179,6 +278,15 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
     TouchHud_SetStick(x, y);
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchReset(JNIEnv*, jobject) { TouchHud_Reset(); }
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchPointer(JNIEnv*, jobject, jfloat x, jfloat y, jint phase, jint pointerId) {
+    TouchMenu_Pointer(x, y, phase, pointerId);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchMenuAction(JNIEnv*, jobject, jint action) {
+    TouchMenu_QueueAction(action);
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integratedBackPressed(JNIEnv*, jobject) {
+    return TouchMenu_BackPressed() != 0;
+}
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchLayout(JNIEnv* env, jobject, jfloatArray values, jboolean visible, jboolean useNaviIcon) {
     if (!visible || !values || env->GetArrayLength(values) != 30) {
         TouchHud_SetLayout(nullptr, 0, false, false);
@@ -239,4 +347,11 @@ extern "C" uint32_t TouchHud_Buttons() { return 0; }
 extern "C" int TouchHud_SetRightStick(int, int) { return 0; }
 extern "C" uint32_t TouchHud_RightStick(int8_t*, int8_t*) { return 0; }
 extern "C" void TouchHud_Stick(int8_t*, int8_t*) { }
+extern "C" int TouchMenu_Enabled() { return 0; }
+extern "C" void TouchMenu_Pointer(float, float, int, int) { }
+extern "C" int TouchMenu_PollPointer(float*, float*, int*, int*) { return 0; }
+extern "C" void TouchMenu_ClearPointers() { }
+extern "C" void TouchMenu_QueueAction(int) { }
+extern "C" int TouchMenu_PollAction() { return 0; }
+extern "C" int TouchMenu_BackPressed() { return 0; }
 #endif
