@@ -28,6 +28,7 @@
 #include "soh/Enhancements/kaleido.h"
 #include "soh/Enhancements/controls/TouchHud.h"
 #include "soh/Enhancements/controls/ItemAssign.h"
+#include "soh/framebuffer_effects.h"
 #include <soh_assets.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "z_kaleido_map_sidebar_tex.h"
@@ -6691,21 +6692,50 @@ static void KaleidoScope_GlassTriforce(PlayState* play, s32 cx, s32 top, s32 siz
     }
 }
 
-// Dark glass backdrop: vertical gradient, vignette, gold frame with Triforce corners.
-// This replaces the brown page background in Glass style. True framebuffer blur is not available in
-// the kaleido draw path, so the strong dark gradient + vignette carries the blurred-look focus.
+// Glass backdrop: real gameplay blur (the captured pause framebuffer is
+// downsampled to 80x60 in the N64-res buffer and drawn back full-screen with
+// bilinear filtering, then darkened), with the dark gradient + vignette as
+// fallback when the framebuffers are unavailable or the setting is off.
 void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
     s32 l = OTRGetRectDimensionFromLeftEdge(0);
     s32 r = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
     s32 y;
     s32 i;
+    bool blur = CVarGetInteger(CVAR_ENHANCEMENT("PauseGlassBlur"), 1) != 0 && gPauseFrameBuffer >= 0 &&
+                gN64ResFrameBuffer >= 0;
 
     OPEN_DISPS(play->state.gfxCtx);
+    if (blur) {
+        // Downsample the captured gameplay frame, then upsample it blurred.
+        gDPSetOtherMode(POLY_OPA_DISP++,
+                        G_AD_DISABLE | G_CD_DISABLE | G_CK_NONE | G_TC_FILT | G_TF_BILERP | G_TT_NONE | G_TL_TILE |
+                            G_TD_CLAMP | G_TP_NONE | G_CYC_1CYCLE | G_PM_NPRIMITIVE,
+                        G_AC_NONE | G_ZS_PRIM | G_RM_CLD_SURF | G_RM_CLD_SURF2);
+        gSPClearGeometryMode(POLY_OPA_DISP++, G_FOG | G_LIGHTING | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
+        gSPSetGeometryMode(POLY_OPA_DISP++, G_ZBUFFER | G_SHADE | G_SHADING_SMOOTH);
+        gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, ENVIRONMENT, 0, 0, 0, 0, ENVIRONMENT, TEXEL0, 0, ENVIRONMENT,
+                          0, 0, 0, 0, ENVIRONMENT);
+        gDPSetEnvColor(POLY_OPA_DISP++, 255, 255, 255, 255);
+        gsSPSetFB(POLY_OPA_DISP++, gN64ResFrameBuffer);
+        gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+        gDPSetTextureImageFB(POLY_OPA_DISP++, 0, 0, 0, gPauseFrameBuffer);
+        gDPImageRectangle(POLY_OPA_DISP++, 0, 0, 0, 0, 80 << 2, 60 << 2, OTRGetGameRenderWidth(),
+                          OTRGetGameRenderHeight(), G_TX_RENDERTILE, OTRGetGameRenderWidth(),
+                          OTRGetGameRenderHeight());
+        gsSPResetFB(POLY_OPA_DISP++);
+        gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+        gDPSetEnvColor(POLY_OPA_DISP++, 255, 255, 255, alpha);
+        gDPSetTextureImageFB(POLY_OPA_DISP++, 0, 0, 0, gN64ResFrameBuffer);
+        gDPImageRectangle(POLY_OPA_DISP++, l << 2, 0, 0, 0, r << 2, SCREEN_HEIGHT << 2, 80, 60, G_TX_RENDERTILE,
+                          SCREEN_WIDTH, SCREEN_HEIGHT);
+        gDPPipeSync(POLY_OPA_DISP++);
+    }
     KaleidoScope_SetupFillState(play);
     for (y = 0; y < SCREEN_HEIGHT; y += 8) {
         s32 t = (y * 18) / SCREEN_HEIGHT;
+        u8 a = blur ? (u8)(alpha * 150 / 255) : alpha;
 
-        KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), alpha);
+        KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), a);
     }
     for (i = 0; i < 8; i++) {
         u8 a = (u8)(alpha * ((8 - i) * 16) / 255);

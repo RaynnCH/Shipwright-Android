@@ -2313,6 +2313,16 @@ void SohMenu::AddMenuReDemake() {
                               "Journal), gold-ring chips matching the ReDemake touch buttons, and a glass bottom "
                               "bar with Save, Load and Settings. Takes effect the next time you pause."));
 
+    AddWidget(path, "Glass Pause Background Blur", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseGlassBlur"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) ||
+                            CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) != 1;
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Blurs the gameplay behind the Glass pause menu (the character stays faintly visible). "
+            "Turn it off for the plain dark gradient backdrop."));
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Enabled"))
