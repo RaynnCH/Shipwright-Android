@@ -1,0 +1,81 @@
+#ifndef ITEM_ASSIGN_H
+#define ITEM_ASSIGN_H
+
+// Single item-assignment model shared by the pause menu (Tabbed chips, gamepad,
+// Glass), the RemakeControls carousel and equipment assign-to-button.
+//
+// A "target" is a logical assignment slot, identified by its index into
+// gSaveContext.equips.cButtonSlots[7] / buttonItems[target + 1]:
+//   0 = C-Left, 1 = C-Down, 2 = C-Right,
+//   3 = D-Up,   4 = D-Down, 5 = D-Left, 6 = D-Right.
+//
+// Which targets exist depends on the control scheme:
+//   RemakeControls on : target 0 is the carousel FOCUS (used with RT/R2/ZR),
+//                       targets 4/5/6 are PINNED to D-Down/D-Left/D-Right.
+//                       Targets 1/2/3 are dead legacy slots: hidden, never
+//                       written, but their saved contents are left untouched.
+//   RemakeControls off, DpadEquips on : C x3 + D x4 (targets 0..6).
+//   Vanilla           : C x3 (targets 0..2).
+//
+// Invariants enforced by ItemAssign_Assign:
+//   - Focus assignment overwrites without swap and may duplicate a pinned item.
+//   - Pinned targets are unique among themselves: assigning an item that is
+//     pinned elsewhere moves it (the other pinned target is cleared, no swap).
+//     The focus slot is never cleared by a pinned assignment.
+//   - With RemakeControls off the classic swap behaviour is kept, so vanilla
+//     and DpadEquips play exactly as before.
+//   - Age requirement, sold-out and magic-arrow variant normalisation are
+//     validated here, not at the call sites.
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct PlayState;
+
+// Number of assignment targets in the current scheme, and the target index of
+// the i-th chip/button (in display order).
+int ItemAssign_TargetCount(void);
+int ItemAssign_TargetAt(int index);
+
+// True when the target is part of the current scheme.
+int ItemAssign_IsTargetActive(int target);
+// RemakeControls focus target (0) / pinned targets (4, 5, 6).
+int ItemAssign_IsFocusTarget(int target);
+int ItemAssign_IsPinnedTarget(int target);
+
+// Short label for a target in the current scheme and button-name family
+// (RT/R2/ZR for the focus, D-Down..., C-Left...). Never NULL.
+const char* ItemAssign_TargetLabel(int target);
+
+// Maps a pause-menu button press to a target, or -1 when the press does not
+// assign in the current scheme. dpadAssignAllowed is the caller's D-Pad gate
+// (DPadOnPause navigation vs. equip). In RemakeControls the carrier buttons
+// C-Left/C-Down/C-Right (carousel/jump) never assign; C-Up (RT) assigns focus.
+int ItemAssign_TargetForPress(unsigned int pressButton, int dpadAssignAllowed);
+
+// Validates an inventory slot/item pair for assignment (age, sold out, empty).
+// slot may be >= 24 for assignable equipment (tunic/boots/shield slots); those
+// skip the inventory age table and are validated by the equipment path.
+int ItemAssign_Validate(int slot, int item);
+
+// Normalises magic-arrow variants: ITEM_ARROW_* becomes ITEM_BOW_ARROW_* on
+// SLOT_BOW unless SeparateArrows is on. Writes through the pointers.
+void ItemAssign_NormalizeVariant(int* item, int* slot);
+
+// True when the slot/item is currently assigned to the target.
+int ItemAssign_IsAssigned(int target, int slot, int item);
+
+// Commits an assignment immediately (icons reloaded, invariants applied,
+// BombArrows commit hook honoured). Returns 1 on success, 0 when validation
+// rejects the assignment (nothing is written then).
+int ItemAssign_Assign(struct PlayState* play, int target, int item, int slot);
+
+// Clears a target (used by the carousel when no focus item is valid).
+void ItemAssign_Clear(struct PlayState* play, int target);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // ITEM_ASSIGN_H

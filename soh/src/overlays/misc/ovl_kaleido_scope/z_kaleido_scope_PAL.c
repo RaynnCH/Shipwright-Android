@@ -27,6 +27,7 @@
 #include "soh/SaveManager.h"
 #include "soh/Enhancements/kaleido.h"
 #include "soh/Enhancements/controls/TouchHud.h"
+#include "soh/Enhancements/controls/ItemAssign.h"
 #include <soh_assets.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "z_kaleido_map_sidebar_tex.h"
@@ -6804,8 +6805,8 @@ static f32 sTouchDownY = 0.0f;
 static f32 sTouchMaxDevX = 0.0f;
 static f32 sTouchMaxDevY = 0.0f;
 
-static const char* sTouchChipLabels[3] = { "LB", "Y", "D>" };
-static const u16 sTouchChipButtons[3] = { BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT };
+// Equip chips follow the single assignment model (ItemAssign.h): one chip per
+// logical target of the current scheme, labelled for that scheme.
 
 static void KaleidoScope_TouchCursorSfx(void) {
     Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
@@ -6835,18 +6836,19 @@ static bool KaleidoScope_TouchChipRect(s32 chip, s32* x0, s32* y0, s32* x1, s32*
     s32 panelL = ITEM_DETAIL_X;
     s32 panelR = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - 8;
     s32 avail = panelR - panelL - 8;
+    s32 count = ItemAssign_TargetCount();
     s32 chipW;
     s32 total;
     s32 start;
 
-    if (chip < 0 || chip >= 3 || avail < 50) {
+    if (chip < 0 || chip >= count || avail < 50) {
         return false;
     }
-    chipW = (avail - 2 * TOUCH_CHIP_GAP) / 3;
+    chipW = (avail - (count - 1) * TOUCH_CHIP_GAP) / count;
     if (chipW > 40) {
         chipW = 40;
     }
-    total = 3 * chipW + 2 * TOUCH_CHIP_GAP;
+    total = count * chipW + (count - 1) * TOUCH_CHIP_GAP;
     start = (panelL + panelR - total) / 2;
     *x0 = start + chip * (chipW + TOUCH_CHIP_GAP);
     *x1 = *x0 + chipW;
@@ -6867,9 +6869,10 @@ static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     KaleidoScope_SetupFillState(play);
-    for (chip = 0; chip < 3; chip++) {
+    for (chip = 0; chip < ItemAssign_TargetCount(); chip++) {
         s32 x0, y0, x1, y1;
-        bool held = gSaveContext.equips.cButtonSlots[chip] == pauseCtx->cursorSlot[PAUSE_ITEM];
+        bool held = ItemAssign_IsAssigned(ItemAssign_TargetAt(chip), pauseCtx->cursorSlot[PAUSE_ITEM],
+                                          pauseCtx->cursorItem[PAUSE_ITEM]);
 
         if (!KaleidoScope_TouchChipRect(chip, &x0, &y0, &x1, &y1)) {
             continue;
@@ -6889,19 +6892,23 @@ static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
     }
     gDPPipeSync(POLY_OPA_DISP++);
 
-    for (chip = 0; chip < 3; chip++) {
+    for (chip = 0; chip < ItemAssign_TargetCount(); chip++) {
         s32 x0, y0, x1, y1;
-        bool held = gSaveContext.equips.cButtonSlots[chip] == pauseCtx->cursorSlot[PAUSE_ITEM];
+        const char* label = ItemAssign_TargetLabel(ItemAssign_TargetAt(chip));
+        bool held = ItemAssign_IsAssigned(ItemAssign_TargetAt(chip), pauseCtx->cursorSlot[PAUSE_ITEM],
+                                          pauseCtx->cursorItem[PAUSE_ITEM]);
+        s32 sc = 100;
 
         if (!KaleidoScope_TouchChipRect(chip, &x0, &y0, &x1, &y1)) {
             continue;
         }
+        while (sc > 55 && KaleidoScope_FontWidthQ(label, -1, sc) > (x1 - x0 - 4) * 4) {
+            sc -= 5;
+        }
         if (held) {
-            KaleidoScope_FontDrawCentered(play, sTouchChipLabels[chip], (x0 + x1) * 2, y0 + 7, 100, 255, 244, 214,
-                                          alpha);
+            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, 255, 244, 214, alpha);
         } else {
-            KaleidoScope_FontDrawCentered(play, sTouchChipLabels[chip], (x0 + x1) * 2, y0 + 7, 100, 190, 176, 146,
-                                          alpha);
+            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, 190, 176, 146, alpha);
         }
     }
 
@@ -7068,7 +7075,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
     switch (pauseCtx->pageIndex) {
         case PAUSE_ITEM:
             if (KaleidoScope_TouchChipItemValid(pauseCtx)) {
-                for (i = 0; i < 3; i++) {
+                for (i = 0; i < ItemAssign_TargetCount(); i++) {
                     s32 x0, y0, x1, y1;
 
                     if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1) && x >= x0 && x < x1 && y >= y0 - 3 && y < y1 + 3) {
@@ -7182,7 +7189,7 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
     // cursor state or the sidebar/chip tables below.
     if ((hit == TOUCH_HIT_TAB && (index < 0 || index >= 4)) ||
         (hit == TOUCH_HIT_ITEM_SLOT && (index < 0 || index >= 24)) ||
-        (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= 3)) ||
+        (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= ItemAssign_TargetCount())) ||
         (hit == TOUCH_HIT_EQUIP_SLOT && (index < 0 || index >= 16)) ||
         (hit == TOUCH_HIT_QUEST_SLOT && (index < 0 || index >= 25)) ||
         (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount())) ||
@@ -7237,9 +7244,22 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
             }
             break;
 
-        case TOUCH_HIT_EQUIP_CHIP: // the item page draw path turns this press into the equip
-            KaleidoScope_TouchInject(play, sTouchChipButtons[index]);
+        case TOUCH_HIT_EQUIP_CHIP: {
+            // Explicit logical target: no carrier-button injection, so a chip can
+            // never be mistaken for carousel navigation or a dead slot.
+            s32 target = ItemAssign_TargetAt(index);
+            u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
+            s16 slot = pauseCtx->cursorSlot[PAUSE_ITEM];
+
+            if (target >= 0 && ItemAssign_Validate(slot, item) &&
+                GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, slot, item)) {
+                KaleidoScope_SetupItemEquipToTarget(play, target, item, slot, 0, 0);
+            } else {
+                Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                     &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            }
             break;
+        }
 
         case TOUCH_HIT_EQUIP_SLOT:
             if (pauseCtx->cursorSpecialPos == 0 && pauseCtx->cursorPoint[PAUSE_EQUIP] == index) {
@@ -7324,7 +7344,7 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
                 KaleidoScope_TouchOutline(play, (s32)x0, (s32)y0, (s32)x1, (s32)y1, alpha);
             }
             if (KaleidoScope_TouchChipItemValid(pauseCtx)) {
-                for (i = 0; i < 3; i++) {
+                for (i = 0; i < ItemAssign_TargetCount(); i++) {
                     s32 x0, y0, x1, y1;
 
                     if (KaleidoScope_TouchChipRect(i, &x0, &y0, &x1, &y1)) {

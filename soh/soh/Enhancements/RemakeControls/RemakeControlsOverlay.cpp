@@ -1113,6 +1113,11 @@ extern "C" int RemakeHud_Style(void) {
     return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
 }
 
+// 0 = Xbox, 1 = PlayStation, 2 = Nintendo (see ButtonFamily above).
+extern "C" int RemakeHud_ButtonFamily(void) {
+    return ButtonFamily();
+}
+
 extern "C" int RemakeHud_ButtonColor(int which, unsigned char* rgb) {
     const int style = RemakeHud_Style();
     if (style <= 0 || style == 4 || rgb == nullptr) {

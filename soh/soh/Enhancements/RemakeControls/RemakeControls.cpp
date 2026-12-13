@@ -3,6 +3,7 @@
 #include "soh/cvar_prefixes.h"
 
 #include "RemakeControls.h"
+#include "soh/Enhancements/controls/ItemAssign.h"
 #include <atomic>
 
 extern "C" {
@@ -73,7 +74,7 @@ static const u16 kRemakeCarrierButtons = BTN_CUP | BTN_CLEFT | BTN_CRIGHT | BTN_
 // (gSlotAgeReqs and gItemAgeReqs), read live because SoH changes them in z_play.c.
 static bool IsSlotUsableForCurrentAge(int slot) {
     const u8 item = gSaveContext.inventory.items[slot];
-    if (item == ITEM_NONE) {
+    if (item == ITEM_NONE || item == ITEM_SOLD_OUT) {
         return false;
     }
     const int slotReq = gSlotAgeReqs[slot];
@@ -174,9 +175,9 @@ static bool CycleFocusedItem(PlayState* play, int dir) {
     idx = ((idx + dir) % count + count) % count;
 
     const int slot = slots[idx];
-    gSaveContext.equips.cButtonSlots[0] = slot;
-    gSaveContext.equips.buttonItems[1] = gSaveContext.inventory.items[slot];
-    Interface_LoadItemIcon1(play, 1);
+    if (!ItemAssign_Assign(play, 0, gSaveContext.inventory.items[slot], slot)) {
+        return false;
+    }
     func_80083108(play); // recalculates active/disabled buttons for the new item
     return true;
 }
@@ -192,9 +193,9 @@ static bool FocusCarouselIndex(PlayState* play, int idx) {
     if (gSaveContext.equips.cButtonSlots[0] == slot) {
         return false;
     }
-    gSaveContext.equips.cButtonSlots[0] = slot;
-    gSaveContext.equips.buttonItems[1] = gSaveContext.inventory.items[slot];
-    Interface_LoadItemIcon1(play, 1);
+    if (!ItemAssign_Assign(play, 0, gSaveContext.inventory.items[slot], slot)) {
+        return false;
+    }
     func_80083108(play);
     return true;
 }
@@ -214,8 +215,7 @@ static void ValidateFocusedItem(PlayState* play) {
     }
     if (!CycleFocusedItem(play, 1)) {
         // No valid item: clears focus (no icon loaded, the HUD hides the slot)
-        gSaveContext.equips.cButtonSlots[0] = ITEM_NONE;
-        gSaveContext.equips.buttonItems[1] = ITEM_NONE;
+        ItemAssign_Clear(play, 0);
         func_80083108(play);
     }
 }
