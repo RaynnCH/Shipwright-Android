@@ -1160,12 +1160,53 @@ static PreRender sPlayerPreRender;
 static s32 sTabOpenHold = 0;
 static void* sPreRenderCvg;
 
+// The renderer treats an odd texture address as an N64 segmented address and resolves it through the
+// segment table before checking for the "__OTR__" signature. A null, low, or odd pointer handed over
+// from the pause menu can therefore become a wild address inside the renderer instead of a harmless
+// missing texture. Keep every pause texture/segment base on the even, plausible-pointer side of that
+// convention; OTR asset strings are already declared with ALIGN_ASSET(2), and the raw label/font
+// textures below are explicitly aligned for the same reason.
+static u8 sPauseSegmentDummy[64] __attribute__((aligned(16)));
+
+static s32 KaleidoScope_SafeLanguage(void) {
+    return (gSaveContext.language < LANGUAGE_MAX) ? gSaveContext.language : LANGUAGE_ENG;
+}
+
+static bool KaleidoScope_TexturePointerUsable(const void* texture) {
+    uintptr_t address = (uintptr_t)texture;
+
+    return (address >= 0x10000) && ((address & 1) == 0);
+}
+
+static bool KaleidoScope_NameTextureReady(const u8* texture) {
+    return KaleidoScope_TexturePointerUsable(texture) && (texture[0] != '\0');
+}
+
+static void* KaleidoScope_SegmentBaseOrDummy(void* segment) {
+    return KaleidoScope_TexturePointerUsable(segment) ? segment : (void*)sPauseSegmentDummy;
+}
+
+static void KaleidoScope_CopyNameTexture(u8* destination, const char* textureName) {
+    if (!KaleidoScope_TexturePointerUsable(destination)) {
+        return;
+    }
+    if (!KaleidoScope_TexturePointerUsable(textureName) || (textureName[0] == '\0')) {
+        destination[0] = '\0';
+        return;
+    }
+    memcpy(destination, textureName, strlen(textureName) + 1);
+}
+
 void KaleidoScope_ProcessPlayerPreRender(void) {
     PreRender_Calc(&sPlayerPreRender);
     PreRender_Destroy(&sPlayerPreRender);
 }
 
 Gfx* KaleidoScope_QuadTextureIA4(Gfx* gfx, void* texture, s16 width, s16 height, u16 point) {
+    if (!KaleidoScope_TexturePointerUsable(texture) || (((const u8*)texture)[0] == '\0') || (width <= 0) ||
+        (height <= 0)) {
+        return gfx;
+    }
     gDPLoadTextureBlock_4b(gfx++, texture, G_IM_FMT_IA, width, height, 0, G_TX_NOMIRROR | G_TX_WRAP,
                            G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
     gSP1Quadrangle(gfx++, point, point + 2, point + 3, point + 1, 0);
@@ -1174,7 +1215,13 @@ Gfx* KaleidoScope_QuadTextureIA4(Gfx* gfx, void* texture, s16 width, s16 height,
 }
 
 Gfx* KaleidoScope_QuadTextureIA8(Gfx* gfx, void* texture, s16 width, s16 height, u16 point) {
-    u8 mirrorMode = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? G_TX_MIRROR : G_TX_NOMIRROR;
+    u8 mirrorMode;
+
+    if (!KaleidoScope_TexturePointerUsable(texture) || (((const u8*)texture)[0] == '\0') || (width <= 0) ||
+        (height <= 0)) {
+        return gfx;
+    }
+    mirrorMode = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? G_TX_MIRROR : G_TX_NOMIRROR;
     gDPLoadTextureBlock(gfx++, texture, G_IM_FMT_IA, G_IM_SIZ_8b, width, height, 0, mirrorMode | G_TX_WRAP,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
     gSP1Quadrangle(gfx++, point, point + 2, point + 3, point + 1, 0);
@@ -1224,6 +1271,10 @@ void KaleidoScope_MoveCursorToSpecialPos(PlayState* play, u16 specialPos) {
 }
 
 void KaleidoScope_DrawQuadTextureRGBA32(GraphicsContext* gfxCtx, void* texture, u16 width, u16 height, u16 point) {
+    if (!KaleidoScope_TexturePointerUsable(texture) || (width == 0) || (height == 0)) {
+        return;
+    }
+
     OPEN_DISPS(gfxCtx);
 
     gDPLoadTextureBlock(POLY_OPA_DISP++, texture, G_IM_FMT_RGBA, G_IM_SIZ_32b, width, height, 0,
@@ -1421,15 +1472,21 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
     s32 i;
     s32 j;
 
+    if (!KaleidoScope_TexturePointerUsable(vertices) || !KaleidoScope_TexturePointerUsable(textures)) {
+        return gfx;
+    }
+
     gSPVertex(gfx++, vertices, 32, 0);
 
     i = 0;
     j = 0;
     while (j < 32) {
         gDPPipeSync(gfx++);
-        gDPLoadTextureBlock(gfx++, textures[i], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0, G_TX_NOMIRROR | G_TX_WRAP,
-                            G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-        gSP1Quadrangle(gfx++, j, j + 2, j + 3, j + 1, 0);
+        if (KaleidoScope_TexturePointerUsable(textures[i]) && (((const u8*)textures[i])[0] != '\0')) {
+            gDPLoadTextureBlock(gfx++, textures[i], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0, G_TX_NOMIRROR | G_TX_WRAP,
+                                G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            gSP1Quadrangle(gfx++, j, j + 2, j + 3, j + 1, 0);
+        }
 
         j += 4;
         i++;
@@ -1440,9 +1497,11 @@ Gfx* KaleidoScope_DrawPageSections(Gfx* gfx, Vtx* vertices, void** textures) {
     j = 0;
     while (j < 28) {
         gDPPipeSync(gfx++);
-        gDPLoadTextureBlock(gfx++, textures[i], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0, G_TX_NOMIRROR | G_TX_WRAP,
-                            G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-        gSP1Quadrangle(gfx++, j, j + 2, j + 3, j + 1, 0);
+        if (KaleidoScope_TexturePointerUsable(textures[i]) && (((const u8*)textures[i])[0] != '\0')) {
+            gDPLoadTextureBlock(gfx++, textures[i], G_IM_FMT_IA, G_IM_SIZ_8b, 80, 32, 0, G_TX_NOMIRROR | G_TX_WRAP,
+                                G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+            gSP1Quadrangle(gfx++, j, j + 2, j + 3, j + 1, 0);
+        }
 
         j += 4;
         i++;
@@ -1748,7 +1807,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
             POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->itemPageVtx,
-                                                          sSelectItemTexs[gSaveContext.language]);
+                                                          sSelectItemTexs[KaleidoScope_SafeLanguage()]);
 
             KaleidoScope_DrawItemSelect(play);
         }
@@ -1766,7 +1825,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
 
             if (!KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
                 POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->equipPageVtx,
-                                                              sEquipmentTexs[gSaveContext.language]);
+                                                              sEquipmentTexs[KaleidoScope_SafeLanguage()]);
             }
 
             KaleidoScope_DrawEquipment(play);
@@ -1789,7 +1848,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 RandoKaleido_DrawMiscCollectibles(play);
             } else {
                 POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->questPageVtx,
-                                                              sQuestStatusTexs[gSaveContext.language]);
+                                                              sQuestStatusTexs[KaleidoScope_SafeLanguage()]);
                 KaleidoScope_DrawQuestStatus(play, gfxCtx);
             }
         }
@@ -1807,7 +1866,8 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
             POLY_OPA_DISP =
-                KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->mapPageVtx, sMapTexs[gSaveContext.language]);
+                KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->mapPageVtx,
+                                              sMapTexs[KaleidoScope_SafeLanguage()]);
 
             if (sInDungeonScene) {
                 KaleidoScope_DrawDungeonMap(play, gfxCtx);
@@ -1839,7 +1899,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 // (KaleidoScope_DrawItemPageBackground).
                 if (!KaleidoScope_IsTabbedItemPage(pauseCtx)) {
                     POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->itemPageVtx,
-                                                                  sSelectItemTexs[gSaveContext.language]);
+                                                                  sSelectItemTexs[KaleidoScope_SafeLanguage()]);
                 }
 
                 KaleidoScope_DrawItemSelect(play);
@@ -1855,7 +1915,8 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
                 POLY_OPA_DISP =
-                    KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->mapPageVtx, sMapTexs[gSaveContext.language]);
+                    KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->mapPageVtx,
+                                              sMapTexs[KaleidoScope_SafeLanguage()]);
 
                 if (sInDungeonScene) {
                     KaleidoScope_DrawDungeonMap(play, gfxCtx);
@@ -1893,7 +1954,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                     // (KaleidoScope_DrawQuestFrames) and the gold frame acts as the cursor
                     if (!KaleidoScope_IsTabbedQuestPage(pauseCtx)) {
                         POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->questPageVtx,
-                                                                      sQuestStatusTexs[gSaveContext.language]);
+                                                                      sQuestStatusTexs[KaleidoScope_SafeLanguage()]);
                     }
                     KaleidoScope_DrawQuestStatus(play, gfxCtx);
                 }
@@ -1915,7 +1976,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 // gold frame acts as the yellow-corner cursor
                 if (!KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
                     POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->equipPageVtx,
-                                                                  sEquipmentTexs[gSaveContext.language]);
+                                                                  sEquipmentTexs[KaleidoScope_SafeLanguage()]);
                 }
 
                 KaleidoScope_DrawEquipment(play);
@@ -1970,14 +2031,14 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             POLY_OPA_DISP = KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->saveVtx, sGameOverTexs);
         } else {
             POLY_OPA_DISP =
-                KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->saveVtx, sSaveTexs[gSaveContext.language]);
+                KaleidoScope_DrawPageSections(POLY_OPA_DISP, pauseCtx->saveVtx, sSaveTexs[KaleidoScope_SafeLanguage()]);
         }
 
         gSPVertex(POLY_OPA_DISP++, &pauseCtx->saveVtx[60], 32, 0);
 
         if (((pauseCtx->state == 7) && (pauseCtx->unk_1EC < 4)) || (pauseCtx->state == 0xE)) {
             POLY_OPA_DISP =
-                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sSavePromptTexs[gSaveContext.language], 152, 16, 0);
+                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sSavePromptTexs[KaleidoScope_SafeLanguage()], 152, 16, 0);
 
             gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0,
                               0, PRIMITIVE, 0);
@@ -1995,18 +2056,22 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 
             POLY_OPA_DISP =
-                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[gSaveContext.language][0], 48, 16, 12);
+                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[KaleidoScope_SafeLanguage()][0], 48,
+                                            16, 12);
 
             POLY_OPA_DISP =
-                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[gSaveContext.language][1], 48, 16, 16);
+                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[KaleidoScope_SafeLanguage()][1], 48,
+                                            16, 16);
         } else if (((pauseCtx->state == 7 && pauseCtx->unk_1EC >= 4) || pauseCtx->state == 0xF) &&
                    !CVarGetInteger(CVAR_ENHANCEMENT("SkipSaveConfirmation"), 0)) {
             POLY_OPA_DISP =
-                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sSaveConfirmationTexs[gSaveContext.language], 152, 16, 0);
+                KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sSaveConfirmationTexs[KaleidoScope_SafeLanguage()], 152,
+                                            16, 0);
         } else if ((pauseCtx->state != 7) || (pauseCtx->unk_1EC < 4)) {
             if ((pauseCtx->state != 0xF) && ((pauseCtx->state == 0x10) || (pauseCtx->state == 0x11))) {
                 POLY_OPA_DISP =
-                    KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sContinuePromptTexs[gSaveContext.language], 152, 16, 0);
+                    KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sContinuePromptTexs[KaleidoScope_SafeLanguage()],
+                                                152, 16, 0);
 
                 gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0,
                                   TEXEL0, 0, PRIMITIVE, 0);
@@ -2025,11 +2090,12 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
 
                 if (GameInteractor_Should(VB_RENDER_YES_ON_CONTINUE_PROMPT, true, &POLY_OPA_DISP)) {
                     POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
-                        POLY_OPA_DISP, sPromptChoiceTexs[gSaveContext.language][0], 48, 16, 12);
+                        POLY_OPA_DISP, sPromptChoiceTexs[KaleidoScope_SafeLanguage()][0], 48, 16, 12);
                 }
 
                 POLY_OPA_DISP =
-                    KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[gSaveContext.language][1], 48, 16, 16);
+                    KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPromptChoiceTexs[KaleidoScope_SafeLanguage()][1], 48,
+                                            16, 16);
             }
         }
 
@@ -2143,7 +2209,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     s16 j;
 
     // #region SOH [NTSC] - register access assumes 3 languages, make jpn use same as eng
-    s32 languageOffset = gSaveContext.language;
+    s32 languageOffset = KaleidoScope_SafeLanguage();
     if (languageOffset == LANGUAGE_JPN) {
         languageOffset = LANGUAGE_ENG;
     }
@@ -2448,12 +2514,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 pauseCtx->infoPanelVtx[16].v.ob[0] + WREG(52 + languageOffset);
 
             pauseCtx->infoPanelVtx[21].v.ob[0] = pauseCtx->infoPanelVtx[23].v.ob[0] =
-                pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADE0[gSaveContext.language];
+                pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADE0[KaleidoScope_SafeLanguage()];
 
             pauseCtx->infoPanelVtx[17].v.tc[0] = pauseCtx->infoPanelVtx[19].v.tc[0] = 0x300;
 
-            pauseCtx->infoPanelVtx[21].v.tc[0] = pauseCtx->infoPanelVtx[23].v.tc[0] = D_8082ADE0[gSaveContext.language]
-                                                                                      << 5;
+            pauseCtx->infoPanelVtx[21].v.tc[0] = pauseCtx->infoPanelVtx[23].v.tc[0] =
+                D_8082ADE0[KaleidoScope_SafeLanguage()] << 5;
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b, 255);
             // gSPDisplayList(POLY_OPA_DISP++, gAButtonIconDL);//This is changed to load the texture only so we can prim
             // color it.
@@ -2464,8 +2530,8 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
             gDPPipeSync(POLY_OPA_DISP++);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
 
-            POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sToDecideTextures[gSaveContext.language],
-                                                        D_8082ADE0[gSaveContext.language], 16, 4);
+            POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sToDecideTextures[KaleidoScope_SafeLanguage()],
+                                                        D_8082ADE0[KaleidoScope_SafeLanguage()], 16, 4);
         } else if (pauseCtx->cursorSpecialPos != 0) {
             // On the Map tab in tabbed mode the left special point is the sidebar focus: without the "To Select Item" text
             if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && !KaleidoScope_IsTabbedMapPage(pauseCtx)) {
@@ -2481,10 +2547,10 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
 
                 if (pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT) {
                     POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
-                        POLY_OPA_DISP, D_8082AD78[pauseCtx->pageIndex][gSaveContext.language], 128, 16, 0);
+                        POLY_OPA_DISP, D_8082AD78[pauseCtx->pageIndex][KaleidoScope_SafeLanguage()], 128, 16, 0);
                 } else {
                     POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
-                        POLY_OPA_DISP, D_8082ADA8[pauseCtx->pageIndex][gSaveContext.language], 128, 16, 0);
+                        POLY_OPA_DISP, D_8082ADA8[pauseCtx->pageIndex][KaleidoScope_SafeLanguage()], 128, 16, 0);
                 }
             }
         } else {
@@ -2503,12 +2569,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                     pauseCtx->infoPanelVtx[16].v.ob[0] + WREG(58 + languageOffset);
 
                 pauseCtx->infoPanelVtx[21].v.ob[0] = pauseCtx->infoPanelVtx[23].v.ob[0] =
-                    pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADD8[gSaveContext.language];
+                    pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADD8[KaleidoScope_SafeLanguage()];
 
                 pauseCtx->infoPanelVtx[17].v.tc[0] = pauseCtx->infoPanelVtx[19].v.tc[0] = 0x600;
 
                 pauseCtx->infoPanelVtx[21].v.tc[0] = pauseCtx->infoPanelVtx[23].v.tc[0] =
-                    D_8082ADD8[gSaveContext.language] << 5;
+                    D_8082ADD8[KaleidoScope_SafeLanguage()] << 5;
 
                 s16 PosX; // General Pos of C button icon
                 if (gSaveContext.language == LANGUAGE_ENG || gSaveContext.language == LANGUAGE_JPN) {
@@ -2553,8 +2619,9 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 }
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
-                POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sToEquipTextures[gSaveContext.language],
-                                                            D_8082ADD8[gSaveContext.language], 16, 4);
+                POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
+                POLY_OPA_DISP, sToEquipTextures[KaleidoScope_SafeLanguage()],
+                                                            D_8082ADD8[KaleidoScope_SafeLanguage()], 16, 4);
             } else if ((pauseCtx->pageIndex == PAUSE_MAP) && sInDungeonScene) {
 
             } else if ((pauseCtx->pageIndex == PAUSE_QUEST) && (pauseCtx->cursorSlot[PAUSE_QUEST] >= 6) &&
@@ -2574,12 +2641,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                     }
 
                     pauseCtx->infoPanelVtx[21].v.ob[0] = pauseCtx->infoPanelVtx[23].v.ob[0] =
-                        pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADE8[gSaveContext.language];
+                        pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADE8[KaleidoScope_SafeLanguage()];
 
                     pauseCtx->infoPanelVtx[17].v.tc[0] = pauseCtx->infoPanelVtx[19].v.tc[0] = 0x300;
 
                     pauseCtx->infoPanelVtx[21].v.tc[0] = pauseCtx->infoPanelVtx[23].v.tc[0] =
-                        D_8082ADE8[gSaveContext.language] << 5;
+                        D_8082ADE8[KaleidoScope_SafeLanguage()] << 5;
 
                     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b, 255);
                     // gSPDisplayList(POLY_OPA_DISP++, gAButtonIconDL);
@@ -2592,8 +2659,9 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
 
                     POLY_OPA_DISP =
-                        KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sPlayMelodyTextures[gSaveContext.language],
-                                                    D_8082ADE8[gSaveContext.language], 16, 4);
+                        KaleidoScope_QuadTextureIA8(
+                            POLY_OPA_DISP, sPlayMelodyTextures[KaleidoScope_SafeLanguage()],
+                                                    D_8082ADE8[KaleidoScope_SafeLanguage()], 16, 4);
                 }
             } else if ((pauseCtx->pageIndex == PAUSE_EQUIP) && !KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
                 pauseCtx->infoPanelVtx[16].v.ob[0] = pauseCtx->infoPanelVtx[18].v.ob[0] = WREG(64 + languageOffset);
@@ -2605,12 +2673,12 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                     pauseCtx->infoPanelVtx[16].v.ob[0] + WREG(52 + languageOffset);
 
                 pauseCtx->infoPanelVtx[21].v.ob[0] = pauseCtx->infoPanelVtx[23].v.ob[0] =
-                    pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADD8[gSaveContext.language];
+                    pauseCtx->infoPanelVtx[20].v.ob[0] + D_8082ADD8[KaleidoScope_SafeLanguage()];
 
                 pauseCtx->infoPanelVtx[17].v.tc[0] = pauseCtx->infoPanelVtx[19].v.tc[0] = 0x300;
 
                 pauseCtx->infoPanelVtx[21].v.tc[0] = pauseCtx->infoPanelVtx[23].v.tc[0] =
-                    D_8082ADD8[gSaveContext.language] << 5;
+                    D_8082ADD8[KaleidoScope_SafeLanguage()] << 5;
 
                 if (!(CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) &&
                     (pauseCtx->pageIndex == PAUSE_EQUIP) && (pauseCtx->cursorX[PAUSE_EQUIP] != 0)) {
@@ -2627,8 +2695,9 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
                 gDPPipeSync(POLY_OPA_DISP++);
                 gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, 255);
 
-                POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sToEquipTextures[gSaveContext.language],
-                                                            D_8082ADD8[gSaveContext.language], 16, 4);
+                POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(
+                POLY_OPA_DISP, sToEquipTextures[KaleidoScope_SafeLanguage()],
+                                                            D_8082ADD8[KaleidoScope_SafeLanguage()], 16, 4);
             }
         }
     }
@@ -2638,6 +2707,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
 
 void KaleidoScope_UpdateNamePanel(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
+    s32 language = KaleidoScope_SafeLanguage();
     u16 sp2A;
     bool pauseAnyCursor =
         (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
@@ -2665,18 +2735,18 @@ void KaleidoScope_UpdateNamePanel(PlayState* play) {
                 // something valid
                 sp2A %= 12;
                 // #endregion
-                if (gSaveContext.language >= LANGUAGE_GER) {
+                if (language >= LANGUAGE_GER) {
                     sp2A += 12;
                 }
-                if (gSaveContext.language >= LANGUAGE_FRA) {
+                if (language >= LANGUAGE_FRA) {
                     sp2A += 12;
                 }
-                if (gSaveContext.language >= LANGUAGE_JPN) {
+                if (language >= LANGUAGE_JPN) {
                     sp2A += 12;
                 }
 
                 const char* textureName = mapNameTextures[sp2A];
-                memcpy(pauseCtx->nameSegment, textureName, strlen(textureName) + 1);
+                KaleidoScope_CopyNameTexture(pauseCtx->nameSegment, textureName);
             } else {
                 // #region SOH [NTSC] - There's a lot of OOB/Incorrect accesses that can occur so make sure sp2A selects
                 // something valid
@@ -2684,22 +2754,22 @@ void KaleidoScope_UpdateNamePanel(PlayState* play) {
                 // #endregion
                 osSyncPrintf("zoom_name=%d\n", pauseCtx->namedItem);
 
-                if (gSaveContext.language >= LANGUAGE_GER) {
+                if (language >= LANGUAGE_GER) {
                     sp2A += 123;
                 }
-                if (gSaveContext.language >= LANGUAGE_FRA) {
+                if (language >= LANGUAGE_FRA) {
                     sp2A += 123;
                 }
-                if (gSaveContext.language >= LANGUAGE_JPN) {
+                if (language >= LANGUAGE_JPN) {
                     sp2A += 123;
                 }
 
-                osSyncPrintf("J_N=%d  point=%d\n", gSaveContext.language, sp2A);
+                osSyncPrintf("J_N=%d  point=%d\n", language, sp2A);
 
                 const char* textureName = iconNameTextures[sp2A];
 
                 if (!GameInteractor_Should(VB_DRAW_CUSTOM_ITEM_NAME, false, pauseCtx->namedItem)) {
-                    memcpy(pauseCtx->nameSegment, textureName, strlen(textureName) + 1);
+                    KaleidoScope_CopyNameTexture(pauseCtx->nameSegment, textureName);
                 }
             }
 
@@ -3117,7 +3187,9 @@ s16 func_80823A0C(PlayState* play, Vtx* vtx, s16 pageIndex, s16 arg3) {
         if (pageIndex == 4) {
             vtxIndex -= 12;
 
-            colorIndex = gSaveContext.worldMapArea;
+            colorIndex = ((gSaveContext.worldMapArea >= 0) && (gSaveContext.worldMapArea < 22))
+                             ? gSaveContext.worldMapArea
+                             : 21;
 
             vtx[vtxIndex + 0].v.ob[0] = vtx[vtxIndex + 2].v.ob[0] = D_8082B060[colorIndex];
 
@@ -3854,7 +3926,7 @@ bool KaleidoScope_IsMapTabShown(PauseContext* pauseCtx) {
 #define TAB_WIDTH 56
 #define TAB_FIRST_X 48
 
-static u8 sTabTexCollection[4800] = {
+static u8 sTabTexCollection[4800] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4157,7 +4229,7 @@ static u8 sTabTexCollection[4800] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
 };
 
-static u8 sTabTexEquipment[5120] = {
+static u8 sTabTexEquipment[5120] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4480,7 +4552,7 @@ static u8 sTabTexEquipment[5120] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
 };
 
-static u8 sTabTexItems[2560] = {
+static u8 sTabTexItems[2560] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4643,7 +4715,7 @@ static u8 sTabTexItems[2560] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
 };
 
-static u8 sTabTexMap[1920] = {
+static u8 sTabTexMap[1920] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4766,7 +4838,7 @@ static u8 sTabTexMap[1920] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
 };
 
-static u8 sTabTexBtnL[960] = {
+static u8 sTabTexBtnL[960] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4799,7 +4871,7 @@ static u8 sTabTexBtnL[960] = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
 };
 
-static u8 sTabTexBtnR[960] = {
+static u8 sTabTexBtnR[960] __attribute__((aligned(16))) = {
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
     0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0,
@@ -4861,7 +4933,7 @@ static void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 righ
 static void KaleidoScope_TabBarText(PlayState* play, u8* tex, s32 texW, s32 x, s32 y, u8 r, u8 g, u8 b, u8 a) {
     s32 row;
 
-    if (tex == NULL || texW <= 0) {
+    if (!KaleidoScope_TexturePointerUsable(tex) || (texW <= 0) || (texW > 4096)) {
         return;
     }
 
@@ -5050,7 +5122,7 @@ static s32 KaleidoScope_ItemHasAmmo(u16 item) {
 // Horizontal text positions are in quarters of a screen unit (xq); "sc" is the scale in percent
 // (100 = 4 texels per unit, i.e. ~9 units of font height).
 // ---------------------------------------------------------------------------------------------------------------
-static u8 sTabFontTex[TABFONT_TEXEL_COUNT];
+static u8 sTabFontTex[TABFONT_TEXEL_COUNT] __attribute__((aligned(16)));
 static bool sTabFontReady = false;
 
 static void KaleidoScope_FontInit(void) {
@@ -5086,15 +5158,21 @@ static const TabFontGlyph* KaleidoScope_FontFindGlyph(u32 cp) {
 }
 
 // Reads the next UTF-8 character (only 1 and 2 bytes, enough for Portuguese)
-static u32 KaleidoScope_FontNextCp(const char** p) {
-    const u8* s = (const u8*)*p;
-    u32 c = s[0];
+static u32 KaleidoScope_FontNextCp(const char** p, const char* end) {
+    const u8* s;
+    u32 c;
+
+    if ((p == NULL) || (*p == NULL) || (*p >= end)) {
+        return '?';
+    }
+    s = (const u8*)*p;
+    c = s[0];
 
     if (c < 0x80) {
         *p += 1;
         return c;
     }
-    if ((c & 0xE0) == 0xC0 && (s[1] & 0xC0) == 0x80) {
+    if (((c & 0xE0) == 0xC0) && ((*p + 1) < end) && ((s[1] & 0xC0) == 0x80)) {
         *p += 2;
         return ((c & 0x1F) << 6) | (s[1] & 0x3F);
     }
@@ -5104,12 +5182,18 @@ static u32 KaleidoScope_FontNextCp(const char** p) {
 
 // Width in quarters of a screen unit (len < 0 = to the end of the string)
 static s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc) {
-    const char* p = str;
-    const char* end = str + ((len < 0) ? (s32)strlen(str) : len);
+    const char* p;
+    const char* end;
     s32 w = 0;
 
+    if ((str == NULL) || (len == 0) || (sc <= 0)) {
+        return 0;
+    }
+    p = str;
+    end = str + ((len < 0) ? (s32)strlen(str) : len);
+
     while (p < end) {
-        u32 cp = KaleidoScope_FontNextCp(&p);
+        u32 cp = KaleidoScope_FontNextCp(&p, end);
         const TabFontGlyph* g = KaleidoScope_FontFindGlyph(cp);
         if (g == NULL) {
             g = KaleidoScope_FontFindGlyph('?');
@@ -5124,8 +5208,14 @@ static s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc) {
 // Draws text with the left edge at xq and the top at y (screen units)
 static void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32 xq, s32 y, s32 sc, u8 r, u8 g, u8 b,
                                   u8 a) {
-    const char* p = str;
-    const char* end = str + ((len < 0) ? (s32)strlen(str) : len);
+    const char* p;
+    const char* end;
+
+    if ((str == NULL) || (len == 0) || (sc <= 0)) {
+        return;
+    }
+    p = str;
+    end = str + ((len < 0) ? (s32)strlen(str) : len);
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -5138,7 +5228,7 @@ static void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, a);
 
     while (p < end) {
-        u32 cp = KaleidoScope_FontNextCp(&p);
+        u32 cp = KaleidoScope_FontNextCp(&p, end);
         const TabFontGlyph* gl = KaleidoScope_FontFindGlyph(cp);
 
         if (gl == NULL) {
@@ -5147,7 +5237,8 @@ static void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32
         if (gl == NULL) {
             continue;
         }
-        if (cp != ' ' && gl->cw > 0 && gl->off + (u32)gl->cw * TABFONT_GH <= TABFONT_TEXEL_COUNT) {
+        if ((cp != ' ') && (gl->cw > 0) && (gl->off + (u32)gl->cw * TABFONT_GH <= TABFONT_TEXEL_COUNT) &&
+            KaleidoScope_TexturePointerUsable(&sTabFontTex[gl->off])) {
             s32 ulx = xq - (TABFONT_PAD * sc) / 100;
             s32 uly = y * 4;
             s32 lrx = ulx + (gl->cw * sc) / 100;
@@ -5319,10 +5410,10 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
                 sNameDiagLast = play->state.frames;
                 sNameDiagCount++;
                 LUSLOG_INFO("NameTex diag #%d: seg=%p first=%.24s", sNameDiagCount, pauseCtx->nameSegment,
-                            (np != NULL && np[0] != '\0') ? np : "(empty)");
+                            KaleidoScope_NameTextureReady(pauseCtx->nameSegment) ? np : "(empty)");
             }
         }
-        if (pauseCtx->nameSegment != NULL && pauseCtx->nameSegment[0] != '\0') {
+        if (KaleidoScope_NameTextureReady(pauseCtx->nameSegment)) {
             gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
                                    G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                                    G_TX_NOLOD, G_TX_NOLOD);
@@ -5520,7 +5611,7 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
             gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE,
                               0, TEXEL0, 0, PRIMITIVE, 0);
             gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 244, 214, alpha);
-            if (pauseCtx->nameSegment != NULL && pauseCtx->nameSegment[0] != '\0') {
+            if (KaleidoScope_NameTextureReady(pauseCtx->nameSegment)) {
                 gDPLoadTextureBlock_4b(POLY_OPA_DISP++, pauseCtx->nameSegment, G_IM_FMT_IA, 128, 16, 0,
                                        G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK,
                                        G_TX_NOLOD, G_TX_NOLOD);
@@ -6466,10 +6557,10 @@ void KaleidoScope_Draw(PlayState* play) {
     }
 
     // gSPSegment(POLY_OPA_DISP++, 0x02, interfaceCtx->parameterSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x07, pauseCtx->playerSegment);
+    gSPSegment(POLY_OPA_DISP++, 0x07, KaleidoScope_SegmentBaseOrDummy(pauseCtx->playerSegment));
     // gSPSegment(POLY_OPA_DISP++, 0x08, pauseCtx->iconItemSegment);
     // gSPSegment(POLY_OPA_DISP++, 0x09, pauseCtx->iconItem24Segment);
-    gSPSegment(POLY_OPA_DISP++, 0x0A, pauseCtx->nameSegment);
+    gSPSegment(POLY_OPA_DISP++, 0x0A, KaleidoScope_SegmentBaseOrDummy(pauseCtx->nameSegment));
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
     // gSPSegment(POLY_OPA_DISP++, 0x0D, pauseCtx->iconItemLangSegment);
 
@@ -7039,11 +7130,12 @@ void KaleidoScope_Update(PlayState* play) {
             Interface_SetDoAction(play, DO_ACTION_DECIDE);
             osSyncPrintf("サイズ＝%x\n", size2 + size1 + size0 + size + 0x800);
 
-            if (((void)0, gSaveContext.worldMapArea) < 22) {
+            if ((gSaveContext.worldMapArea >= 0) && (gSaveContext.worldMapArea < 22)) {
                 // SOH [NTSC] - change offsets to fit jpn textures
                 const uint8_t offsets[] = { 48, 70, 92, 114 };
-                const char* textureName = mapNameTextures[offsets[gSaveContext.language] + gSaveContext.worldMapArea];
-                memcpy(pauseCtx->nameSegment + 0x400, textureName, strlen(textureName) + 1);
+                const char* textureName =
+                    mapNameTextures[offsets[KaleidoScope_SafeLanguage()] + gSaveContext.worldMapArea];
+                KaleidoScope_CopyNameTexture(pauseCtx->nameSegment + 0x400, textureName);
             }
 // OTRTODO - player on pause
 #if 1

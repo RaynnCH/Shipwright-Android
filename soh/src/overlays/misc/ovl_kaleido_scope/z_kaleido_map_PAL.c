@@ -10,6 +10,18 @@
 
 #include <libultraship/bridge/gfxbridge.h>
 
+static bool KaleidoScope_MapTextureUsable(const void* texture) {
+    uintptr_t address = (uintptr_t)texture;
+
+    // Same convention as z_kaleido_scope_PAL.c: odd addresses are segmented addresses to the renderer,
+    // so only even, plausible pointers may be handed to a texture load.
+    return (address >= 0x10000) && ((address & 1) == 0) && (((const u8*)texture)[0] != '\0');
+}
+
+static s32 KaleidoScope_MapSafeLanguage(void) {
+    return (gSaveContext.language < LANGUAGE_MAX) ? gSaveContext.language : LANGUAGE_ENG;
+}
+
 void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     static void* dungeonItemTexs[] = {
         gQuestIconDungeonBossKeyTex,
@@ -573,7 +585,8 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
     gDPPipeSync(POLY_OPA_DISP++);
 
-    if (HREG(15) == 0) {
+    if ((HREG(15) == 0) && KaleidoScope_MapTextureUsable(gWorldMapImageTLUT) &&
+        KaleidoScope_MapTextureUsable(gWorldMapImageTex)) {
         gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
 
         gDPLoadTLUT_pal256(POLY_OPA_DISP++, gWorldMapImageTLUT);
@@ -611,7 +624,8 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
                        (2 - 1) << G_TEXTURE_IMAGE_FRAC);
 
         gSP1Quadrangle(POLY_OPA_DISP++, j, j + 2, j + 3, j + 1, 0);
-    } else if (HREG(15) == 1) {
+    } else if ((HREG(15) == 1) && KaleidoScope_MapTextureUsable(gWorldMapImageTex) &&
+               KaleidoScope_MapTextureUsable(gWorldMapImageTLUT)) {
         Gfx* gfx = POLY_OPA_DISP;
 
         gSPLoadUcodeL(gfx++, ucode_s2dex);
@@ -644,7 +658,8 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->mapPageVtx[60 + k * 4], 32, 0);
 
             for (j = i = 0; i < 8; i++, j += 4) {
-                if (!(gSaveContext.worldMapAreaData & gBitFlags[cloudFlagNums[k + i]])) {
+                if (!(gSaveContext.worldMapAreaData & gBitFlags[cloudFlagNums[k + i]]) &&
+                    KaleidoScope_MapTextureUsable(cloudTexs[k + i])) {
                     gDPLoadTextureBlock_4b(POLY_OPA_DISP++, cloudTexs[k + i], G_IM_FMT_I, D_8082AAEC[k + i],
                                            D_8082AB2C[k + i], 0, G_TX_WRAP | G_TX_NOMIRROR, G_TX_WRAP | G_TX_NOMIRROR,
                                            G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
@@ -655,7 +670,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
         }
     }
 
-    if (gSaveContext.worldMapArea < 22) {
+    if ((gSaveContext.worldMapArea >= 0) && (gSaveContext.worldMapArea < 22)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
 
@@ -748,8 +763,11 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
     gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,
                       ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
 
-    gDPLoadTextureBlock(POLY_OPA_DISP++, gWorldMapDotTex, G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8, 0, G_TX_WRAP | G_TX_NOMIRROR,
-                        G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
+    if (KaleidoScope_MapTextureUsable(gWorldMapDotTex)) {
+        gDPLoadTextureBlock(POLY_OPA_DISP++, gWorldMapDotTex, G_IM_FMT_IA, G_IM_SIZ_8b, 8, 8, 0,
+                            G_TX_WRAP | G_TX_NOMIRROR, G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
+                            G_TX_NOLOD);
+    }
 
     for (j = t = i = 0; i < 12; i++, t++, j += 4) {
         if (pauseCtx->worldMapPoints[i] != 0) {
@@ -788,7 +806,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
     gSPVertex(POLY_OPA_DISP++, &pauseCtx->mapPageVtx[176], 16, 0);
 
-    if (pauseCtx->tradeQuestLocation != 0xFF) {
+    if ((pauseCtx->tradeQuestLocation != 0xFF) && KaleidoScope_MapTextureUsable(gWorldMapArrowTex)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
         gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, pointPulsePrimColor[0], 0, pauseCtx->alpha);
@@ -800,7 +818,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
         gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
     }
 
-    if (gSaveContext.worldMapArea < 22) {
+    if ((gSaveContext.worldMapArea >= 0) && (gSaveContext.worldMapArea < 22)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
                           PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
@@ -815,11 +833,13 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
                       PRIMITIVE, 0);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, pauseCtx->alpha);
 
-    gDPLoadTextureBlock_4b(POLY_OPA_DISP++, currentPosTitleTexs[gSaveContext.language], G_IM_FMT_I, 64, 8, 0,
-                           G_TX_WRAP | mirrorMode, G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
-                           G_TX_NOLOD);
+    if (KaleidoScope_MapTextureUsable(currentPosTitleTexs[KaleidoScope_MapSafeLanguage()])) {
+        gDPLoadTextureBlock_4b(POLY_OPA_DISP++, currentPosTitleTexs[KaleidoScope_MapSafeLanguage()], G_IM_FMT_I, 64, 8,
+                               0, G_TX_WRAP | mirrorMode, G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOMASK,
+                               G_TX_NOLOD, G_TX_NOLOD);
 
-    gSP1Quadrangle(POLY_OPA_DISP++, 8, 10, 11, 9, 0);
+        gSP1Quadrangle(POLY_OPA_DISP++, 8, 10, 11, 9, 0);
+    }
 
     gDPPipeSync(POLY_OPA_DISP++);
 
