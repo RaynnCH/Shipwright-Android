@@ -6954,11 +6954,6 @@ static void KaleidoScope_TouchInject(PlayState* play, u16 button) {
     play->state.input[0].press.button |= button;
 }
 
-static bool KaleidoScope_TouchPauseAnyCursor(void) {
-    return (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
-           (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
-}
-
 // Same "selected item" rule as the detail panel, plus a slot the chips can compare against cButtonSlots
 static bool KaleidoScope_TouchChipItemValid(PauseContext* pauseCtx) {
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
