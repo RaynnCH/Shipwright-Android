@@ -5,6 +5,7 @@
 #include "TouchOcarina.h"
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
 #include "TouchRightStick.h"
+#include "soh/cvar_prefixes.h"
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
 #include "soh/SohGui/SohGui.hpp"

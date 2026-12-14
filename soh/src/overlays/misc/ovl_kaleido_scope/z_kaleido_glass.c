@@ -22,7 +22,12 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/controls/TouchHud.h"
 #include "soh/Enhancements/controls/ItemAssign.h"
-#include "soh/OTRGlobals.h"
+
+// Defined in soh/soh/OTRGlobals.cpp (C linkage). Declared directly instead of
+// including OTRGlobals.h: in C mode that header also declares the randomizer
+// item-table API, so it only parses after the full global.h type set.
+s16 OTRGetRectDimensionFromLeftEdge(f32 v);
+s16 OTRGetRectDimensionFromRightEdge(f32 v);
 
 // Defined in soh/soh/SohGui/Menu.cpp and QuestLog.cpp (C linkage)
 void SohGui_ToggleMenuFromPause(void);
