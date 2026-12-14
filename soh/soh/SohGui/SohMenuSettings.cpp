@@ -877,11 +877,15 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_ENHANCEMENT("QuestLog.Enabled"), 1, 0 },
                 { CVAR_ENHANCEMENT("RemakeHudStyle"), 4, 0 },
                 { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
+                { CVAR_ENHANCEMENT("ManualJump"), 1, 0 },
+                { CVAR_ENHANCEMENT("Sprint"), 1, 0 },
             };
             const bool applied = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) != 0;
             ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Glass pause, Quest "
-                               "Journal, ReDemake button icons and Modern Item Switching. Your current settings "
-                               "are saved first, so Undo restores them exactly.");
+                               "Journal, ReDemake button icons and Modern Item Switching, with the Xbox/PlayStation "
+                               "default mapping (LT/L2 target, LB/RB quick-select items, RT/R2 use item, A/Cross "
+                               "actions, X/Square attack, Y/Triangle jump, B/Circle put away). Your current "
+                               "settings are saved first, so Undo restores them exactly.");
             if (ImGui::Button(applied ? "Re-apply ReDemake Profile" : "Apply ReDemake Profile")) {
                 for (const auto& value : kProfile) {
                     const std::string backup = std::string(value.cvar) + ".ProfileBackup";

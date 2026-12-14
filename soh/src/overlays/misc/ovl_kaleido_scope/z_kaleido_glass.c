@@ -74,6 +74,8 @@ static f32 sTouchMaxDevX = 0.0f;
 static f32 sTouchMaxDevY = 0.0f;
 
 static void GlassClosePicker(void);
+static void GlassDrawDetailText(PlayState* play, s32 detailX, s32 detailW, const char* name, const char* desc,
+                                const char* extra, u8 alpha);
 static void GlassSaveSync(PlayState* play);
 
 static bool GlassIndonesian(void) {
@@ -227,9 +229,6 @@ static void GlassEquipGridX(s32* gridX) {
 
 // Category rows: 0 sword (top), 1 shield (right), 2 tunic (left), 3 boots (bottom)
 static void GlassEquipCategoryCenter(s32 category, s32* cx, s32* cy) {
-    s32 ovalCx, ovalCy, ovalHw, ovalHh, detailX, detailW;
-
-    GlassEquipLayout(&ovalCx, &ovalCy, &ovalHw, &ovalHh, &detailX, &detailW);
     GlassEquipGridX(cx);
     *cx += sSlideOffset;
     *cy = GLASS_CONTENT_Y0 + 26 + category * 38;
@@ -1602,11 +1601,10 @@ static void GlassBack(PlayState* play) {
         GlassClosePicker();
         GlassSfx(NA_SE_SY_CANCEL);
     } else if (sZone == GLASS_ZONE_RAIL || sZone == GLASS_ZONE_BAR) {
-        sZone = sSettingsView ? GLASS_ZONE_BAR : GLASS_ZONE_CONTENT;
-        if (sSettingsView && sZone == GLASS_ZONE_BAR && sRailIndex == 5) {
+        if (sSettingsView) {
             sSettingsView = false;
-            sZone = GLASS_ZONE_CONTENT;
         }
+        sZone = GLASS_ZONE_CONTENT;
         GlassSfx(NA_SE_SY_CANCEL);
     } else {
         GlassInject(play, BTN_START); // close like Start

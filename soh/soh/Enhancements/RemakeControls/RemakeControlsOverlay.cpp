@@ -445,7 +445,35 @@ bool RemakeControlsOverlay_IsMenuOpen() {
     return sMenuOpen;
 }
 
+// Wind Waker HD layout concept, remade for OoT: parchment tint + gold frame
+// behind the native minimap (bottom-right), hearts/magic stay native top-left,
+// D-pad item cluster left, focused item with trigger label top-right.
+void DrawParchmentMinimap() {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4 || gPlayState == nullptr || sMenuOpen) {
+        return;
+    }
+    if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) {
+        return;
+    }
+    const float alpha = (float)gPlayState->interfaceCtx.minimapAlpha / 255.0f;
+    if (alpha <= 0.01f) {
+        return;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float W = vp->Size.x;
+    const float H = vp->Size.y;
+    const ImVec2 mn(vp->Pos.x + W - H * 0.235f, vp->Pos.y + H * 0.66f);
+    const ImVec2 mx(vp->Pos.x + W - H * 0.045f, vp->Pos.y + H * 0.90f);
+    dl->AddRectFilled(mn, mx, IM_COL32(214, 192, 138, (int)(52.0f * alpha)), H * 0.03f);
+    dl->AddRect(mn, mx, IM_COL32(190, 154, 92, (int)(170.0f * alpha)), H * 0.03f, 0, fmaxf(1.2f, H * 0.003f));
+    const ImVec2 c((mn.x + mx.x) * 0.5f, mn.y);
+    dl->AddTriangleFilled(ImVec2(c.x, c.y - H * 0.016f), ImVec2(c.x - H * 0.012f, c.y + H * 0.004f),
+                          ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), IM_COL32(230, 201, 122, (int)(220.0f * alpha)));
+}
+
 void RemakeControlsOverlay_Draw() {
+    DrawParchmentMinimap();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     DrawHudButtons();
