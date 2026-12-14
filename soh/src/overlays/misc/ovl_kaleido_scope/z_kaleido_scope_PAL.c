@@ -5458,7 +5458,7 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
     bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item != ITEM_NONE) &&
                    (item < ARRAY_COUNT(gItemIcons));
-    s32 iconSize = (panelW - 16 < 100) ? (panelW - 16) : 100;
+    s32 iconSize = (panelW - 16 < 64) ? (panelW - 16) : 64;
     s32 iconX = centerX - iconSize / 2;
     s32 iconY = TAB_BAR_H + 8;
     s32 nameY = iconY + iconSize + 2;
@@ -6677,10 +6677,13 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
 
     OPEN_DISPS(gfxCtx);
     Gfx_SetupDL_42Opa(gfxCtx);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
     KaleidoScope_InitVertices(play, gfxCtx);
+    // Glass is settled, not mid page-turn: no unk_1FC rotation (it left the
+    // map skewed in perspective), and a smaller scale so the whole map fits
+    // inside the Glass frame with its interface strip.
     Matrix_Translate((f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f, shiftX, MTXMODE_NEW);
-    Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
-    Matrix_RotateZ(-pauseCtx->unk_1FC / 100.0f, MTXMODE_APPLY);
+    Matrix_Scale(0.62f, 0.62f, 0.62f, MTXMODE_APPLY);
     Matrix_RotateY(-1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     if (sInDungeonScene) {
@@ -6835,7 +6838,7 @@ static void KaleidoScope_GlassTriforce(PlayState* play, s32 cx, s32 top, s32 siz
 }
 
 // Glass backdrop: real gameplay blur (the captured pause framebuffer is
-// downsampled to 80x60 in the N64-res buffer and drawn back full-screen with
+// downsampled to 160x120 in the N64-res buffer and drawn back full-screen with
 // bilinear filtering, then darkened), with the dark gradient + vignette as
 // fallback when the framebuffers are unavailable or the setting is off.
 void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
@@ -6861,26 +6864,26 @@ void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
         gsSPSetFB(POLY_OPA_DISP++, gN64ResFrameBuffer);
         gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
         gDPSetTextureImageFB(POLY_OPA_DISP++, 0, 0, 0, gPauseFrameBuffer);
-        gDPImageRectangle(POLY_OPA_DISP++, 0, 0, 0, 0, 80 << 2, 60 << 2, OTRGetGameRenderWidth(),
+        gDPImageRectangle(POLY_OPA_DISP++, 0, 0, 0, 0, 160 << 2, 120 << 2, OTRGetGameRenderWidth(),
                           OTRGetGameRenderHeight(), G_TX_RENDERTILE, OTRGetGameRenderWidth(),
                           OTRGetGameRenderHeight());
         gsSPResetFB(POLY_OPA_DISP++);
         gDPSetScissor(POLY_OPA_DISP++, G_SC_NON_INTERLACE, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
         gDPSetEnvColor(POLY_OPA_DISP++, 255, 255, 255, alpha);
         gDPSetTextureImageFB(POLY_OPA_DISP++, 0, 0, 0, gN64ResFrameBuffer);
-        gDPImageRectangle(POLY_OPA_DISP++, l << 2, 0, 0, 0, r << 2, SCREEN_HEIGHT << 2, 80, 60, G_TX_RENDERTILE,
+        gDPImageRectangle(POLY_OPA_DISP++, l << 2, 0, 0, 0, r << 2, SCREEN_HEIGHT << 2, 160, 120, G_TX_RENDERTILE,
                           SCREEN_WIDTH, SCREEN_HEIGHT);
         gDPPipeSync(POLY_OPA_DISP++);
     }
     KaleidoScope_SetupFillState(play);
     for (y = 0; y < SCREEN_HEIGHT; y += 8) {
         s32 t = (y * 18) / SCREEN_HEIGHT;
-        u8 a = blur ? (u8)(alpha * 150 / 255) : alpha;
+        u8 a = blur ? (u8)(alpha * 80 / 255) : alpha;
 
         KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), a);
     }
     for (i = 0; i < 8; i++) {
-        u8 a = (u8)(alpha * ((8 - i) * 16) / 255);
+        u8 a = (u8)(alpha * ((8 - i) * 8) / 255);
 
         KaleidoScope_TabBarFill(play, l, i * 3, r, i * 3 + 3, 0, 0, 0, a);
         KaleidoScope_TabBarFill(play, l, SCREEN_HEIGHT - 3 - i * 3, r, SCREEN_HEIGHT - i * 3, 0, 0, 0, a);

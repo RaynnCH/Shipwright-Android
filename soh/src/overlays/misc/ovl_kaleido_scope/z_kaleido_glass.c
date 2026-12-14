@@ -190,8 +190,8 @@ static void GlassEquipLayout(s32* ovalCx, s32* ovalCy, s32* ovalHw, s32* ovalHh,
     *detailX = x1 - *detailW;
     *ovalCx = x0 + (*detailX - x0) / 2 + sSlideOffset;
     *ovalCy = (GLASS_CONTENT_Y0 + GLASS_CONTENT_Y1) / 2;
-    *ovalHw = 46;
-    *ovalHh = 76;
+    *ovalHw = 40;
+    *ovalHh = 68;
 }
 
 // Category rows: 0 sword (top), 1 shield (right), 2 tunic (left), 3 boots (bottom)
@@ -461,7 +461,8 @@ static void GlassIcon(PlayState* play, u16 item, s32 cx, s32 cy, s32 size, u8 ti
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
-    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+    // Upscaled detail icons stay crisp with point filtering; small grid icons smooth.
+    gDPSetTextureFilter(POLY_OPA_DISP++, (size > 40) ? G_TF_POINT : G_TF_BILERP);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, tintR, tintG, tintB, alpha);
     gDPLoadTextureBlock(POLY_OPA_DISP++, gItemIcons[item], G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, 0,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
@@ -565,17 +566,17 @@ static void GlassDrawHearts(PlayState* play, u8 alpha) {
     if (capacity < 0) {
         capacity = 0;
     }
-    // Five per row above the rail: ten per row ran under the page title.
+    // Ten small hearts per row above the rail, clear of the page title.
     for (i = 0; i < capacity; i++) {
-        s32 row = i / 5;
-        s32 col = i % 5;
+        s32 row = i / 10;
+        s32 col = i % 10;
         f32 fill = 0.0f;
         if (gSaveContext.health >= (i + 1) * 16) {
             fill = 1.0f;
         } else if (gSaveContext.health > i * 16) {
             fill = (gSaveContext.health - i * 16 >= 8) ? 0.5f : 0.25f;
         }
-        GlassHeart(play, left + 11 + col * 11, 8 + row * 9, 4, fill, alpha);
+        GlassHeart(play, left + 9 + col * 8, 7 + row * 8, 3, fill, alpha);
     }
     // Rupees, top right
     {
@@ -624,8 +625,8 @@ static void GlassDrawRail(PlayState* play, u8 alpha) {
         if (focused) {
             GlassRectBorder(play, x0 + 1, y0 + 1, x1 - 1, y1 - 1, 255, 244, 214, alpha);
         }
-        GlassDisc(play, cx, cy, 10, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
-        GlassRing(play, cx, cy, 11, focused ? 3 : 2, 236, 200, 116, alpha);
+        GlassDisc(play, cx, cy, 9, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
+        GlassRing(play, cx, cy, 10, focused ? 2 : 1, 236, 200, 116, alpha);
         // Filled glyph per tab (polygon shapes, no disc texture)
         switch (i) {
             case 0: // Collection: hexagon medallion
@@ -960,6 +961,33 @@ static void GlassDrawEquipment(PlayState* play, u8 alpha) {
     }
 }
 
+
+// One ocarina note as a gold-ring chip with an arrow glyph (A = letter chip).
+static void GlassNoteChip(PlayState* play, s32 cx, s32 cy, s32 pitch, u8 alpha) {
+    s32 i;
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+    GlassDisc(play, cx, cy, 6, 24, 28, 38, alpha);
+    GlassRing(play, cx, cy, 7, 1, 236, 200, 116, alpha);
+    for (i = 0; i < 4; i++) {
+        s32 w = 3 - i;
+        if (pitch == 14) { // C-Up
+            GlassFill(play, cx - w, cy - 3 + i, cx + w + 1, cy - 2 + i, 255, 220, 90, alpha);
+        } else if (pitch == 5) { // C-Down
+            GlassFill(play, cx - w, cy + 3 - i, cx + w + 1, cy + 4 - i, 140, 220, 255, alpha);
+        } else if (pitch == 11) { // C-Left
+            GlassFill(play, cx - 3 + i, cy - w, cx - 2 + i, cy + w + 1, 255, 170, 90, alpha);
+        } else if (pitch == 9) { // C-Right
+            GlassFill(play, cx + 3 - i, cy - w, cx + 4 - i, cy + w + 1, 170, 255, 170, alpha);
+        }
+    }
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
+    if (pitch == 2) { // A button
+        GlassTextFit(play, "A", cx, cy - 4, 10, 70, 140, 200, 255, alpha);
+    }
+}
+
 static void GlassDrawSongs(PlayState* play, u8 alpha) {
     static const struct {
         const char* name;
@@ -983,31 +1011,18 @@ static void GlassDrawSongs(PlayState* play, u8 alpha) {
         s32 rx = x0 + sSlideOffset + col * ((x1 - x0) / 2);
         s32 ry = GLASS_CONTENT_Y0 + 26 + row * 27;
         bool learned = CHECK_QUEST_ITEM(kSongs[i].questItem) != 0;
-        char notes[128];
+        s32 pitches[8];
+        s32 pitchCount = 0;
         s32 note;
 
-        notes[0] = '\0';
         if (learned) {
-            for (note = 0; note < 20; note++) {
-                const char* glyph = NULL;
-                switch (sOcarinaSongNotes[kSongs[i].songId][note].pitch) {
-                    case 2: glyph = "A"; break;      // D4
-                    case 5: glyph = "C-Dn"; break;   // F4
-                    case 9: glyph = "C-Rt"; break;   // A4
-                    case 11: glyph = "C-Lt"; break;  // B4
-                    case 14: glyph = "C-Up"; break;  // D5
-                    default: break;
+            for (note = 0; note < 20 && pitchCount < 8; note++) {
+                s32 pitch = sOcarinaSongNotes[kSongs[i].songId][note].pitch;
+                if (pitch == 2 || pitch == 5 || pitch == 9 || pitch == 11 || pitch == 14) {
+                    pitches[pitchCount++] = pitch;
+                } else if (note > 0 && sOcarinaSongNotes[kSongs[i].songId][note].length > 20) {
+                    break;
                 }
-                if (glyph == NULL) {
-                    if (note > 0 && sOcarinaSongNotes[kSongs[i].songId][note].length > 20) {
-                        break;
-                    }
-                    continue;
-                }
-                if (notes[0] != '\0') {
-                    strncat(notes, " ", sizeof(notes) - strlen(notes) - 1);
-                }
-                strncat(notes, glyph, sizeof(notes) - strlen(notes) - 1);
             }
         }
         OPEN_DISPS(play->state.gfxCtx);
@@ -1018,8 +1033,20 @@ static void GlassDrawSongs(PlayState* play, u8 alpha) {
         CLOSE_DISPS(play->state.gfxCtx);
         KaleidoScope_FontDraw(play, learned ? kSongs[i].name : "???", -1, (rx + 6) * 4, ry + 2, 74,
                               learned ? 255 : 150, learned ? 244 : 140, learned ? 214 : 130, alpha);
-        KaleidoScope_FontDraw(play, learned ? notes : GlassText("Not learned yet", "Belum dipelajari"), -1,
-                              (rx + 6) * 4, ry + 12, 64, 222, 212, 186, alpha);
+        if (learned) {
+            s32 n;
+            s32 cardW = (x1 - x0) / 2 - 8;
+            s32 step = 17;
+            if (pitchCount > 1 && (cardW - 18) / (pitchCount - 1) < step) {
+                step = (cardW - 18) / (pitchCount - 1);
+            }
+            for (n = 0; n < pitchCount; n++) {
+                GlassNoteChip(play, rx + 13 + n * step, ry + 16, pitches[n], alpha);
+            }
+        } else {
+            KaleidoScope_FontDraw(play, GlassText("Not learned yet", "Belum dipelajari"), -1, (rx + 6) * 4, ry + 12,
+                                  64, 222, 212, 186, alpha);
+        }
     }
 }
 
@@ -1148,9 +1175,18 @@ static void GlassDrawMap(PlayState* play, u8 alpha) {
                     alpha);
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
+    // Interface strip inside the frame: what the map is and how to move it.
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+    GlassFill(play, x0 + sSlideOffset, GLASS_CONTENT_Y0, x1 + sSlideOffset, GLASS_CONTENT_Y0 + 15, 14, 16, 24,
+              (u8)(alpha * 230 / 255));
+    GlassTextFit(play, GlassText("Tap left / right to browse places", "Tap kiri / kanan untuk melihat tempat"),
+                 (x0 + x1) / 2 + sSlideOffset, GLASS_CONTENT_Y0 + 4, x1 - x0 - 16, 70, 222, 212, 186, alpha);
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
     // The map itself (dungeon/world, cursor, marks) inside the Glass frame, shifted
     // right to clear the rail. No old page sections, no old sidebar.
-    KaleidoScope_GlassDrawMapContent(play, 30.0f + (f32)sSlideOffset);
+    KaleidoScope_GlassDrawMapContent(play, 16.0f + (f32)sSlideOffset);
 }
 
 static void GlassDrawPanel(PlayState* play, u8 alpha) {

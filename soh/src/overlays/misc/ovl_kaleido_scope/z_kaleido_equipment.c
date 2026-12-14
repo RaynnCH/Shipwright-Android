@@ -912,14 +912,25 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
 // DrawPlayerWork must have run this frame; the framebuffer guard inside keeps
 // a missing render from sampling an invalid image.
 void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s32 hh) {
-    s16 pcx = (s16)(((f32)cx - 160.0f) / 1.03f);
-    s16 pcy = (s16)((120.0f - (f32)cy) / 1.03f);
-    s16 phw = (s16)((f32)hw / 1.03f);
-    s16 phh = (s16)((f32)hh / 1.03f);
+    // The oval vertices live in page units under the equipment page matrix
+    // (scale 0.78, rotateY 1.57): screen = centre + page * 0.78 * 1.03.
+    // Glass must set that matrix itself; inheriting the previous page's
+    // matrix rendered Link giant and skewed.
+    const f32 factor = 0.78f * 1.03f;
+    s16 pcx = (s16)(((f32)cx - 160.0f) / factor);
+    s16 pcy = (s16)((120.0f - (f32)cy) / factor);
+    s16 phw = (s16)((f32)hw / factor);
+    s16 phh = (s16)((f32)hh / factor);
 
     if (phw < 8 || phh < 8) {
         return;
     }
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Translate(-(f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f, 0.0f, MTXMODE_NEW);
+    Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+    Matrix_RotateY(1.57f, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    CLOSE_DISPS(play->state.gfxCtx);
     KaleidoScope_DrawEquipOvalImageAt(play, pcx, pcy, phw, phh);
 }
 
