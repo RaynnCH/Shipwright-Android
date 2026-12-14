@@ -457,9 +457,9 @@ void DrawMenu() {
     }
 
     // ---- Dark glass song panel (same language as pause Glass) ----
-    ImVec2 pMin(vp->Pos.x + W * 0.06f, vp->Pos.y + H * 0.60f);
-    ImVec2 pMax(vp->Pos.x + W * 0.94f, vp->Pos.y + H * 0.955f);
-    dl->AddRectFilled(pMin, pMax, IM_COL32(10, 12, 18, 215), 18.0f);
+    ImVec2 pMin(vp->Pos.x + W * 0.06f, vp->Pos.y + H * 0.66f);
+    ImVec2 pMax(vp->Pos.x + W * 0.94f, vp->Pos.y + H * 0.97f);
+    dl->AddRectFilled(pMin, pMax, IM_COL32(10, 12, 18, 185), 18.0f);
     dl->AddRect(pMin, pMax, gold, 18.0f, 0, 2.5f);
     dl->AddRect(ImVec2(pMin.x + 5, pMin.y + 5), ImVec2(pMax.x - 5, pMax.y - 5), goldDim, 14.0f, 0, 1.5f);
     // Triforce on the top edge
@@ -475,17 +475,17 @@ void DrawMenu() {
     const SongInfo& s = kSongs[sSel];
     const bool learned = IsSongLearned(s);
     const char* title = learned ? s.name : "???";
-    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.035f), gold, title);
+    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.020f), gold, title);
     const char* sub = learned ? s.desc : "Lagu ini belum dipelajari / not learned yet";
-    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.085f), cream, sub);
+    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.062f), cream, sub);
 
     // Note glyph chips for the selected song
     if (learned) {
         static const char* kNoteLabels[5] = { "A", "C-Down", "C-Right", "C-Left", "C-Up" };
         std::vector<BtnNote> notes = GetSongButtons(s.songId);
-        float chipR = fminf(W, H) * 0.042f;
+        float chipR = fminf(W, H) * 0.036f;
         float startX = pMin.x + W * 0.42f;
-        float cy = pMin.y + H * 0.075f;
+        float cy = pMin.y + H * 0.058f;
         for (size_t i = 0; i < notes.size(); i++) {
             ImVec2 c(startX + (float)i * chipR * 2.45f, cy);
             if (c.x + chipR > pMax.x - W * 0.02f) {
@@ -502,8 +502,8 @@ void DrawMenu() {
 
     // Song chips row: tap = select (and listen when learned), locked = silhouette
     {
-        float chipR = fminf(W, H) * 0.040f;
-        float rowY = pMin.y + H * 0.215f;
+        float chipR = fminf(W, H) * 0.034f;
+        float rowY = pMin.y + H * 0.165f;
         float startX = pMin.x + W * 0.075f;
         float step = (pMax.x - pMin.x - W * 0.15f) / (float)(kSongCount - 1);
         for (int i = 0; i < kSongCount; i++) {
