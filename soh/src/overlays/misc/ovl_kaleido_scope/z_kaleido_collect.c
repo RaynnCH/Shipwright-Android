@@ -192,11 +192,17 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
     OPEN_DISPS(gfxCtx);
 
-    // Cursor on a slot that no longer exists on this tab (e.g. stuck on an old song): returns to Light
+    // Cursor on a slot that no longer exists on this tab (e.g. stuck on an old song): returns to Light.
+    // cursorSlot is sanitised too: the special-pos and inactive-page branches
+    // below feed it straight into SetCursorVtx as a vertex index.
     if (pauseCtx->cursorPoint[PAUSE_QUEST] < 0 || pauseCtx->cursorPoint[PAUSE_QUEST] >= QUEST_SLOT_COUNT ||
         sQuestSlotLayout[pauseCtx->cursorPoint[PAUSE_QUEST]].icon == 0) {
         pauseCtx->cursorPoint[PAUSE_QUEST] = 5;
         pauseCtx->cursorSlot[PAUSE_QUEST] = 5;
+    }
+    if (pauseCtx->cursorSlot[PAUSE_QUEST] < 0 || pauseCtx->cursorSlot[PAUSE_QUEST] >= QUEST_SLOT_COUNT ||
+        sQuestSlotLayout[pauseCtx->cursorSlot[PAUSE_QUEST]].icon == 0) {
+        pauseCtx->cursorSlot[PAUSE_QUEST] = pauseCtx->cursorPoint[PAUSE_QUEST];
     }
 
     if (pauseCtx->pageIndex == PAUSE_QUEST) {

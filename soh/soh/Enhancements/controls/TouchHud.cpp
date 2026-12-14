@@ -82,14 +82,26 @@ void Init() {
         // Native touch menus. TouchMenu_Enabled() guards the CVar reads until the context is ready.
         const int pauseState = gPlayState ? gPlayState->pauseCtx.state : 0;
         const bool touchEnabled = TouchMenu_Enabled() != 0;
-        const bool pauseTouch = touchEnabled && gPlayState != nullptr && pauseState == 6 && !menu &&
-                                CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        const bool glass = tabbed && CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1;
+        // Glass owns the screen from the first opening frame through the save
+        // prompt and closing, so its menu bit spans those states too: without
+        // it the gameplay controls leak back for a frame at every transition
+        // and the Back/OK pills stack over the Glass bar on the save prompt.
+        // The tabbed menu keeps the old state-6-only bit. TouchMenu_PauseActive
+        // is deliberately unchanged (state 6 only): it gates HUD/rupee/footer
+        // drawing, not touch routing.
+        const bool glassTransition = glass && (pauseState == 4 || pauseState == 5 || pauseState == 7 ||
+                                               pauseState == 0x12);
+        const bool pauseTouch = touchEnabled && gPlayState != nullptr && !menu && tabbed &&
+                                (pauseState == 6 || glassTransition);
         const bool journal = QuestLog_IsOpen() != 0;
         const bool savePrompt = touchEnabled && pauseState == 7;
         next |= (pauseTouch ? 1 << 19 : 0) | (journal ? 1 << 20 : 0) | (savePrompt ? 1 << 21 : 0);
         // Bit 22: Glass pause owns its own Back/OK bar; the touch chrome
-        // pills must not stack a second Back/OK pair on top of it.
-        if (pauseTouch && CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1) {
+        // pills must not stack a second Back/OK pair on top of it. The bit
+        // only suppresses the pills, never the menu touch routing.
+        if (pauseTouch && glass) {
             next |= 1 << 22;
         }
         // Bit 17: Modern Item Switching is on, so the C carriers mean

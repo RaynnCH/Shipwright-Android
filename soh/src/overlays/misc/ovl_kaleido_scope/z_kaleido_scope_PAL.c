@@ -1187,6 +1187,31 @@ static bool KaleidoScope_TexturePointerUsable(const void* texture) {
     return (address >= 0x10000) && ((address & 1) == 0);
 }
 
+// Frame-arena vertex pointers (Graph_Alloc in KaleidoScope_InitVertices) are only
+// valid for the frame that allocated them. The standalone Glass pause skips
+// InitVertices except on the Map page / save prompt, so on a fresh Glass open
+// these fields still hold whatever the PauseContext was filled with (observed
+// 0xabababababababab) and the vanilla state-6 update wrote through cursorVtx.
+// Every Vtx dereference outside the allocating draw must pass this check, the
+// pointers are nulled on pause open, and the Glass draw nulls them again after
+// use so a stale arena address is never written on the next frame.
+bool KaleidoScope_PauseVtxUsable(const void* vtx) {
+    return KaleidoScope_TexturePointerUsable(vtx);
+}
+
+static void KaleidoScope_ClearPauseVtxPointers(PauseContext* pauseCtx) {
+    pauseCtx->itemPageVtx = NULL;
+    pauseCtx->equipPageVtx = NULL;
+    pauseCtx->mapPageVtx = NULL;
+    pauseCtx->questPageVtx = NULL;
+    pauseCtx->infoPanelVtx = NULL;
+    pauseCtx->itemVtx = NULL;
+    pauseCtx->equipVtx = NULL;
+    pauseCtx->questVtx = NULL;
+    pauseCtx->cursorVtx = NULL;
+    pauseCtx->saveVtx = NULL;
+}
+
 static bool KaleidoScope_NameTextureReady(const u8* texture) {
     return KaleidoScope_TexturePointerUsable(texture) && (texture[0] != '\0');
 }
@@ -1367,6 +1392,9 @@ void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt) {
     }
 
     osSyncPrintf("kscope->kscp_pos+pt = %d\n", pauseCtx->pageIndex + pt);
+    LUSLOG_INFO("Pause page switch: from=%d pt=%d mode=%d dest=%d state=%d cursorSpecial=%d",
+                (int)pauseCtx->pageIndex, (int)pt, (int)pauseCtx->mode, (int)D_8082ABEC[pauseCtx->mode & 7],
+                (int)pauseCtx->state, (int)pauseCtx->cursorSpecialPos);
 
     gSaveContext.hudVisibilityMode = 0;
     Interface_ChangeHudVisibilityMode(50);
@@ -1431,6 +1459,9 @@ void KaleidoScope_DrawCursor(PlayState* play, u16 pageIndex) {
         pauseCtx->cursorSpecialPos == PAUSE_CURSOR_PAGE_LEFT) {
         return;
     }
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx)) {
+        return; // Glass without InitVertices this frame: no cursor vertices exist
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
 
@@ -1456,9 +1487,15 @@ void KaleidoScope_DrawCursor(PlayState* play, u16 pageIndex) {
             gDPPipeSync(POLY_OPA_DISP++);
             gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
                               PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, sCursorColors[pauseCtx->cursorColorSet >> 2].r,
-                            sCursorColors[pauseCtx->cursorColorSet >> 2].g,
-                            sCursorColors[pauseCtx->cursorColorSet >> 2].b, 255);
+            {
+                s32 colorIndex = pauseCtx->cursorColorSet >> 2;
+
+                if (colorIndex < 0 || colorIndex > 2) {
+                    colorIndex = 0;
+                }
+                gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, sCursorColors[colorIndex].r, sCursorColors[colorIndex].g,
+                                sCursorColors[colorIndex].b, 255);
+            }
             gDPSetEnvColor(POLY_OPA_DISP++, D_8082AB8C, D_8082AB90, D_8082AB94, 255);
             gSPVertex(POLY_OPA_DISP++, pauseCtx->cursorVtx, 16, 0);
 
@@ -1647,6 +1684,10 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
     s16 stepR;
     s16 stepG;
     s16 stepB;
+
+    if (pauseCtx->cursorColorSet != 0 && pauseCtx->cursorColorSet != 4 && pauseCtx->cursorColorSet != 8) {
+        pauseCtx->cursorColorSet = 0; // only 0/4/8 index the 12-entry colour table below safely
+    }
 
     FrameInterpolation_RecordOpenChild(NULL, pauseCtx->state + pauseCtx->pageIndex * 100);
     OPEN_DISPS(gfxCtx);
@@ -2228,6 +2269,10 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     }
     // #endregion
 
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->infoPanelVtx)) {
+        return; // no InitVertices this frame (Glass): info panel vertices do not exist
+    }
+
     OPEN_DISPS(play->state.gfxCtx);
 
     stepR = ABS(D_808321A0 - D_8082ADF0[D_8082AE04][0]) / D_8082AE00;
@@ -2726,6 +2771,10 @@ void KaleidoScope_UpdateNamePanel(PlayState* play) {
         (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_RANDO_ONLY && IS_RANDO) ||
         (CVarGetInteger(CVAR_ENHANCEMENT("PauseAnyCursor"), 0) == PAUSE_ANY_CURSOR_ALWAYS_ON);
 
+    if (pauseCtx->pageIndex > PAUSE_EQUIP) {
+        return; // cursorItem/cursorSlot are only indexed by the four pause pages
+    }
+
     if ((pauseCtx->namedItem != pauseCtx->cursorItem[pauseCtx->pageIndex]) ||
         ((pauseCtx->pageIndex == PAUSE_MAP) && (pauseCtx->cursorSpecialPos != 0))) {
 
@@ -2735,9 +2784,12 @@ void KaleidoScope_UpdateNamePanel(PlayState* play) {
         osCreateMesgQueue(&pauseCtx->loadQueue, &pauseCtx->loadMsg, 1);
 
         if (pauseAnyCursor &&
-            ((pauseCtx->pageIndex == PAUSE_EQUIP && pauseCtx->cursorX[PAUSE_EQUIP] != 0 &&
+            ((pauseCtx->pageIndex == PAUSE_EQUIP && pauseCtx->cursorX[PAUSE_EQUIP] >= 1 &&
+              pauseCtx->cursorX[PAUSE_EQUIP] <= 3 && pauseCtx->cursorY[PAUSE_EQUIP] >= 0 &&
+              pauseCtx->cursorY[PAUSE_EQUIP] <= 3 &&
               !CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) ||
-             (pauseCtx->pageIndex == PAUSE_ITEM &&
+             (pauseCtx->pageIndex == PAUSE_ITEM && pauseCtx->cursorPoint[PAUSE_ITEM] >= 0 &&
+              pauseCtx->cursorPoint[PAUSE_ITEM] < 24 &&
               gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]] == ITEM_NONE))) {
             pauseCtx->namedItem = PAUSE_ITEM_NONE;
         }
@@ -4952,6 +5004,13 @@ static void KaleidoScope_TabBarText(PlayState* play, u8* tex, s32 texW, s32 x, s
 
     OPEN_DISPS(play->state.gfxCtx);
 
+    // Own the combiner: callers arrive with fill state (PRIMITIVE) or text state
+    // depending on the panel, and the fill after the label must not stay
+    // modulated by the last glyph strip.
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineLERP(POLY_OPA_DISP++, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0,
+                      TEXEL0, 0, PRIMITIVE, 0);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, a);
     for (row = 0; row < TAB_TEX_H;) {
         s32 stripH = 4096 / texW;
@@ -4969,6 +5028,8 @@ static void KaleidoScope_TabBarText(PlayState* play, u8* tex, s32 texW, s32 x, s
         gDPPipeSync(POLY_OPA_DISP++);
         row += stripH;
     }
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPPipeSync(POLY_OPA_DISP++);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -5265,6 +5326,10 @@ void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32 xq, s3
         }
         xq += (gl->adv * sc + 50) / 100;
     }
+    // Restore the fill combiner: without this every colour fill drawn after
+    // text (Glass hearts, rings, panels) is modulated by the last glyph.
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPPipeSync(POLY_OPA_DISP++);
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -5390,7 +5455,7 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     s32 centerX = (panelL + panelR) / 2;
     s32 availW = panelW - 12;
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
-    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) &&
+    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item != ITEM_NONE) &&
                    (item < ARRAY_COUNT(gItemIcons));
     s32 iconSize = (panelW - 16 < 100) ? (panelW - 16) : 100;
     s32 iconX = centerX - iconSize / 2;
@@ -5572,7 +5637,7 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
     s16 ocx, ocy, ohw, ohh;
     f32 cxs, cys, hws, hhs;
     u16 item = pauseCtx->cursorItem[PAUSE_EQUIP];
-    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) &&
+    bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item != ITEM_NONE) &&
                    (item < ARRAY_COUNT(gItemIcons));
     const TabItemText* text = NULL;
     bool hasDesc;
@@ -6118,6 +6183,8 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
                                 alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPPipeSync(POLY_OPA_DISP++);
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -6631,6 +6698,80 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     CLOSE_DISPS(gfxCtx);
 }
 
+// Glass Map tap: left/right thirds step the world-map point, top/bottom thirds
+// step the dungeon floor, the middle only takes focus. Mirrors the stick
+// navigation in z_kaleido_map_PAL.c (skip unvisited points / unavailable
+// floors) without going through the page-arrow special positions, which in
+// Glass mean rail/bar focus. Returns true when the cursor actually moved.
+bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    InterfaceContext* interfaceCtx = &play->interfaceCtx;
+    s32 dir;
+    s32 i;
+
+    pauseCtx->cursorSpecialPos = 0;
+    pauseCtx->nameDisplayTimer = 0;
+
+    if (sInDungeonScene) {
+        dir = dirY;
+        if (dir == 0) {
+            return false;
+        }
+        if (pauseCtx->cursorX[PAUSE_MAP] != 0 || pauseCtx->cursorPoint[PAUSE_MAP] < 3 ||
+            pauseCtx->cursorPoint[PAUSE_MAP] > 10) {
+            // Cursor was on the dungeon items: take focus on the current floor first.
+            pauseCtx->cursorX[PAUSE_MAP] = 0;
+            pauseCtx->cursorPoint[PAUSE_MAP] = pauseCtx->dungeonMapSlot;
+            if (pauseCtx->cursorPoint[PAUSE_MAP] < 3 || pauseCtx->cursorPoint[PAUSE_MAP] > 10) {
+                pauseCtx->cursorPoint[PAUSE_MAP] = 3;
+            }
+            pauseCtx->cursorSlot[PAUSE_MAP] = pauseCtx->cursorPoint[PAUSE_MAP];
+            pauseCtx->cursorItem[PAUSE_MAP] = PAUSE_ITEM_NONE;
+            return true;
+        }
+        for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + dir; i >= 0 && i < 11; i += dir) {
+            if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
+                (CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) &&
+                 (gMapData->floorID[interfaceCtx->unk_25A][i] != 0))) {
+                s32 oldTexIndex = R_MAP_TEX_INDEX;
+
+                pauseCtx->cursorPoint[PAUSE_MAP] = (s16)(i + 3);
+                pauseCtx->cursorSlot[PAUSE_MAP] = pauseCtx->cursorPoint[PAUSE_MAP];
+                pauseCtx->cursorItem[PAUSE_MAP] = PAUSE_ITEM_NONE;
+                pauseCtx->dungeonMapSlot = pauseCtx->cursorPoint[PAUSE_MAP];
+                R_MAP_TEX_INDEX =
+                    R_MAP_TEX_INDEX_BASE +
+                    gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
+                if (oldTexIndex != R_MAP_TEX_INDEX) {
+                    KaleidoScope_UpdateDungeonMap(play);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    dir = dirX;
+    if (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0) {
+        dir = -dir; // the map image is flipped, so visual right is the previous point
+    }
+    if (dir == 0) {
+        return false;
+    }
+    if (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] < 0 || pauseCtx->cursorPoint[PAUSE_WORLD_MAP] > 11) {
+        pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (dir > 0) ? -1 : 12;
+    }
+    for (i = pauseCtx->cursorPoint[PAUSE_WORLD_MAP] + dir; i >= 0 && i <= 11; i += dir) {
+        if (pauseCtx->worldMapPoints[i] != 0) {
+            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (s16)i;
+            pauseCtx->cursorItem[PAUSE_MAP] = (u16)i;
+            pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(i + 0x1F);
+            return true;
+        }
+    }
+    return false;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // ReDemake Glass pause layout (CVar gEnhancements.PauseMenuStyle == 1): dark blurred-look backdrop,
 // vertical tab rail on the left, glass bottom bar, gold-ring chips in the ReDemake touch language.
@@ -6638,8 +6779,8 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
 // only the chrome around them changes, so gamepad and native touch keep working unchanged.
 // ---------------------------------------------------------------------------------------------------------------
 #define GLASS_RAIL_W 58
-#define GLASS_RAIL_Y0 26
-#define GLASS_RAIL_STEP 36
+#define GLASS_RAIL_Y0 44
+#define GLASS_RAIL_STEP 32
 #define GLASS_RAIL_COUNT 5
 #define GLASS_BAR_Y 214
 #define GLASS_BAR_H 22
@@ -6790,6 +6931,8 @@ enum {
     TOUCH_HIT_MAP_AREA,
     TOUCH_HIT_GLASS_TAB,
     TOUCH_HIT_GLASS_BAR,
+    TOUCH_HIT_TAB_PREV, // L box at the left end of the tab bar
+    TOUCH_HIT_TAB_NEXT, // R box at the right end of the tab bar
 };
 
 static bool sTouchGestureActive = false;
@@ -6821,8 +6964,8 @@ static bool KaleidoScope_TouchChipItemValid(PauseContext* pauseCtx) {
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
     s16 slot = pauseCtx->cursorSlot[PAUSE_ITEM];
 
-    return (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item < ARRAY_COUNT(gItemIcons)) &&
-           (slot >= 0) && (slot < 24);
+    return (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item != ITEM_NONE) &&
+           (item < ARRAY_COUNT(gItemIcons)) && (slot >= 0) && (slot < 24);
 }
 
 // Single source of chip geometry for drawing and hit-testing (screen units)
@@ -7004,6 +7147,14 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
             }
         }
     } else if (y >= 0.0f && y < TAB_BAR_H + 4) {
+        // L/R boxes drawn at both ends of the bar (26..40 and 280..294) are
+        // tappable too, with a few units of slack around the drawn box.
+        if (x >= 18.0f && x < TAB_FIRST_X) {
+            return TOUCH_HIT_TAB_PREV;
+        }
+        if (x >= TAB_FIRST_X + 4 * TAB_WIDTH && x < TAB_FIRST_X + 4 * TAB_WIDTH + 30) {
+            return TOUCH_HIT_TAB_NEXT;
+        }
         for (i = 0; i < 4; i++) {
             s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
 
@@ -7031,9 +7182,8 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
             for (i = 0; i < 24; i++) {
                 f32 x0, y0, x1, y1, dx, dy, dist;
 
-                if (gSaveContext.inventory.items[i] == ITEM_NONE && !KaleidoScope_TouchPauseAnyCursor()) {
-                    continue;
-                }
+                // Empty slots are tappable too: the cursor moves there (detail
+                // panel and equip chips stay hidden for ITEM_NONE).
                 KaleidoScope_TouchItemSlotRect(i, &x0, &y0, &x1, &y1);
                 if (x < x0 || x >= x1 || y < y0 || y >= y1) {
                     continue;
@@ -7139,13 +7289,22 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         (hit == TOUCH_HIT_GLASS_BAR && (index < 0 || index >= 3))) {
         return;
     }
-    if (hit != TOUCH_HIT_TAB && hit != TOUCH_HIT_GLASS_TAB && hit != TOUCH_HIT_GLASS_BAR) {
+    if (hit != TOUCH_HIT_TAB && hit != TOUCH_HIT_TAB_PREV && hit != TOUCH_HIT_TAB_NEXT && hit != TOUCH_HIT_GLASS_TAB &&
+        hit != TOUCH_HIT_GLASS_BAR) {
         sTouchPendingPage = -1; // any other tap cancels a pending tab jump
         sGlassPendingSidebar = -1;
     }
     switch (hit) {
         case TOUCH_HIT_TAB:
             sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
+            break;
+
+        case TOUCH_HIT_TAB_PREV: // page ring: Item -> Map -> Quest -> Equip -> Item
+            sTouchPendingPage = (pauseCtx->pageIndex + 3) % 4;
+            break;
+
+        case TOUCH_HIT_TAB_NEXT:
+            sTouchPendingPage = (pauseCtx->pageIndex + 1) % 4;
             break;
 
         case TOUCH_HIT_GLASS_TAB:
@@ -7245,8 +7404,13 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         default:
             break;
     }
-    LUSLOG_INFO("Pause touch tap: hit=%d index=%d page=%d state=%d cursorSpecial=%d", (int)hit, (int)index,
-                (int)pauseCtx->pageIndex, (int)pauseCtx->state, (int)pauseCtx->cursorSpecialPos);
+    LUSLOG_INFO("Pause touch tap: hit=%d index=%d page=%d state=%d unk1E4=%d cursorSpecial=%d pending=%d "
+                "cursorSlot=%d cursorPoint=%d sidebarView=%d sidebarIndex=%d",
+                (int)hit, (int)index, (int)pauseCtx->pageIndex, (int)pauseCtx->state, (int)pauseCtx->unk_1E4,
+                (int)pauseCtx->cursorSpecialPos, (int)sTouchPendingPage,
+                (int)pauseCtx->cursorSlot[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
+                (int)pauseCtx->cursorPoint[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
+                (int)sMapSidebarView, (int)sMapSidebarIndex);
 }
 
 static void KaleidoScope_TouchOutline(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, u8 alpha) {
@@ -7279,9 +7443,8 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
             for (i = 0; i < 24; i++) {
                 f32 x0, y0, x1, y1;
 
-                if (gSaveContext.inventory.items[i] == ITEM_NONE && !KaleidoScope_TouchPauseAnyCursor()) {
-                    continue;
-                }
+                // Empty slots are tappable too: the cursor moves there (detail
+                // panel and equip chips stay hidden for ITEM_NONE).
                 KaleidoScope_TouchItemSlotRect(i, &x0, &y0, &x1, &y1);
                 KaleidoScope_TouchOutline(play, (s32)x0, (s32)y0, (s32)x1, (s32)y1, alpha);
             }
@@ -7430,7 +7593,12 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                 }
             }
         }
-    } else { // taps must not leak through opening/page/equip animations or the save prompt
+    } else if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 1) {
+        // Page switch in flight (one frame in tabbed mode): keep the pointer
+        // queue so a tap made during the transition is handled on arrival
+        // instead of being dropped. Back/OK are already held the same way.
+        sTouchGestureActive = false;
+    } else { // taps must not leak through opening/equip animations or the save prompt
         TouchMenu_ClearPointers();
         sTouchGestureActive = false;
         if (pauseCtx->state != 6) {
@@ -7473,6 +7641,12 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
     if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && sTouchPendingPage >= 0) {
         if (sTouchPendingPage == pauseCtx->pageIndex) {
             // Arrived: SwitchPage leaves the cursor on a page arrow, so focus the grid (sidebar on Map)
+            LUSLOG_INFO("Pause touch arrival: page=%d state=%d cursorSpecial=%d cursorSlot=%d cursorPoint=%d "
+                        "sidebarView=%d sidebarIndex=%d",
+                        (int)pauseCtx->pageIndex, (int)pauseCtx->state, (int)pauseCtx->cursorSpecialPos,
+                        (int)pauseCtx->cursorSlot[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
+                        (int)pauseCtx->cursorPoint[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
+                        (int)sMapSidebarView, (int)sMapSidebarIndex);
             sTouchPendingPage = -1;
             pauseCtx->cursorSpecialPos = (pauseCtx->pageIndex == PAUSE_MAP) ? PAUSE_CURSOR_PAGE_LEFT : 0;
             if (pauseCtx->pageIndex == PAUSE_MAP && sGlassPendingSidebar >= 0) {
@@ -7505,22 +7679,27 @@ static void KaleidoScope_LogPauseDiag(PlayState* play, const char* phase) {
 
     LUSLOG_INFO(
         "Pause diag %s: frame=%u state=%d page=%d scene=%d worldMapArea=%d lang=%d langSetting=%d indonesian=%d "
-        "cursorSlot=%d cursorSpecial=%d namedItem=%d alpha=%d",
+        "cursorSlot=%d cursorSpecial=%d namedItem=%d alpha=%d unk1E4=%d mode=%d pending=%d sidebarView=%d "
+        "sidebarIndex=%d colorSet=%d glass=%d",
         phase, play->state.frames, (int)pauseCtx->state, (int)pauseCtx->pageIndex, (int)play->sceneNum,
         (int)gSaveContext.worldMapArea, (int)gSaveContext.language,
         CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG), (int)gIndonesianText,
         (int)pauseCtx->cursorSlot[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
-        (int)pauseCtx->cursorSpecialPos, (int)pauseCtx->namedItem, (int)pauseCtx->alpha);
+        (int)pauseCtx->cursorSpecialPos, (int)pauseCtx->namedItem, (int)pauseCtx->alpha, (int)pauseCtx->unk_1E4,
+        (int)pauseCtx->mode, (int)sTouchPendingPage, (int)sMapSidebarView, (int)sMapSidebarIndex,
+        (int)pauseCtx->cursorColorSet, (int)KaleidoScope_GlassEnabled());
     LUSLOG_INFO(
         "Pause diag %s ptrs: nameSeg=%p name0=%.48s name400=%.48s playerSeg=%p iconSeg=%p icon24Seg=%p "
-        "mapSeg=%p mapPageVtx=%p mapTex0=%p tabMap=%p sidebarSave=%p sidebarSettings=%p font=%p fontReady=%d",
+        "mapSeg=%p mapPageVtx=%p cursorVtx=%p itemVtx=%p equipVtx=%p questVtx=%p infoPanelVtx=%p saveVtx=%p "
+        "mapTex0=%p tabMap=%p sidebarSave=%p sidebarSettings=%p font=%p fontReady=%d",
         phase, pauseCtx->nameSegment,
         KaleidoScope_NameTextureReady(pauseCtx->nameSegment) ? (const char*)pauseCtx->nameSegment : "(empty/invalid)",
         (pauseCtx->nameSegment != NULL && KaleidoScope_NameTextureReady(pauseCtx->nameSegment + 0x400))
             ? (const char*)(pauseCtx->nameSegment + 0x400)
             : "(empty/invalid)",
         pauseCtx->playerSegment, pauseCtx->iconItemSegment, pauseCtx->iconItem24Segment,
-        play->interfaceCtx.mapSegment, pauseCtx->mapPageVtx,
+        play->interfaceCtx.mapSegment, pauseCtx->mapPageVtx, pauseCtx->cursorVtx, pauseCtx->itemVtx,
+        pauseCtx->equipVtx, pauseCtx->questVtx, pauseCtx->infoPanelVtx, pauseCtx->saveVtx,
         (mapTexs != NULL) ? mapTexs[0] : NULL, sTabTexMap, sSidebarTexSave, sSidebarTexSettings, sTabFontTex,
         (int)sTabFontReady);
 }
@@ -7593,6 +7772,11 @@ void KaleidoScope_Draw(PlayState* play) {
             KaleidoScope_DrawPages(play, play->state.gfxCtx);
             sGlassPromptOnly = false;
         }
+        // The Map page / save prompt allocated frame-arena vertices above; the
+        // display list already captured them. Null the fields so the vanilla
+        // state-6 update on the next frame cannot write through a stale arena
+        // address (or the 0xabab fill of a fresh Glass open).
+        KaleidoScope_ClearPauseVtxPointers(pauseCtx);
     } else if (pauseCtx->debugState == 0) {
         // With the tabbed menu, the camera has an interpolation ID per page, so the camera jump
         // when switching pages is not smoothed between interpolated frames (avoids the side 'flicker')
@@ -7764,6 +7948,10 @@ void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx) {
     s32 temp2;
     s32 temp3;
     s32 temp4;
+
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx)) {
+        return; // Glass (or any frame without InitVertices): no cursor vertices to size
+    }
 
     if (pauseCtx->cursorSpecialPos == 0) {
         temp1 = -1;
@@ -8048,6 +8236,9 @@ void KaleidoScope_Update(PlayState* play) {
 
     switch (pauseCtx->state) {
         case 3:
+            // Vertex pointers are per-frame Graph_Alloc results; never carry a
+            // previous session's (or uninitialised) values into this open.
+            KaleidoScope_ClearPauseVtxPointers(pauseCtx);
             for (int buttonIndex = 0; buttonIndex < ARRAY_COUNT(gSaveContext.buttonStatus); buttonIndex++) {
                 sButtonStatusSave[buttonIndex] = gSaveContext.buttonStatus[buttonIndex];
             }

@@ -36,8 +36,8 @@ int QuestLog_IsOpen(void);
 void QuestLog_OpenFromPause(void);
 
 #define GLASS_RAIL_W 58
-#define GLASS_RAIL_Y0 26
-#define GLASS_RAIL_STEP 36
+#define GLASS_RAIL_Y0 44 // hearts live above the rail, clear of the page title
+#define GLASS_RAIL_STEP 32
 #define GLASS_RAIL_COUNT 5
 #define GLASS_BAR_Y 214
 #define GLASS_BAR_H 22
@@ -392,25 +392,57 @@ static void GlassHexagon(PlayState* play, s32 cx, s32 cy, s32 radius, u8 r, u8 g
 }
 
 // Heart with a filled fraction (1 = full, 0.5 = half, 0 = empty container).
+// Upper half is two round lobes, which leaves the notch at the top centre;
+// lower half tapers continuously from full width at the centre line to a
+// point at the tip (the old profile jumped from full width to half width at
+// the centre, which read as a thin stem).
+static void GlassHeartSegment(PlayState* play, s32 x0, s32 x1, s32 y, s32 splitX, u8 alpha) {
+    if (splitX > x1) {
+        splitX = x1;
+    }
+    if (splitX < x0) {
+        splitX = x0;
+    }
+    GlassFill(play, x0, y, splitX, y + 1, 220, 48, 56, alpha);
+    GlassFill(play, splitX, y, x1, y + 1, 70, 34, 40, alpha);
+}
+
 static void GlassHeart(PlayState* play, s32 cx, s32 cy, s32 size, f32 fill, u8 alpha) {
     s32 dy;
 
+    if (size < 2) {
+        size = 2;
+    }
+    if (fill < 0.0f) {
+        fill = 0.0f;
+    } else if (fill > 1.0f) {
+        fill = 1.0f;
+    }
     for (dy = -size; dy <= size; dy++) {
-        f32 t = (f32)(dy + size) / (f32)(2 * size);
-        s32 half;
-        s32 splitX;
-        if (dy < 0) {
-            f32 lobe = sqrtf(1.0f - ((f32)dy / (f32)size) * ((f32)dy / (f32)size));
-            half = (s32)((f32)size * (0.35f + 0.65f * lobe));
+        s32 splitX = cx - size + (s32)((f32)(2 * size) * fill);
+
+        if (dy <= 0) {
+            // Lobes centred at cx +/- 0.45*size, cy - 0.45*size, radius 0.55*size.
+            f32 lobeCy = -0.45f * (f32)size;
+            f32 lobeR = 0.55f * (f32)size;
+            f32 rem = lobeR * lobeR - ((f32)dy - lobeCy) * ((f32)dy - lobeCy);
+            s32 lobeHalf = (rem > 0.0f) ? (s32)(sqrtf(rem) + 0.5f) : 0;
+            s32 lobeOff = (s32)(0.45f * (f32)size + 0.5f);
+
+            if (lobeHalf < 1) {
+                lobeHalf = 1;
+            }
+            GlassHeartSegment(play, cx - lobeOff - lobeHalf, cx - lobeOff + lobeHalf + 1, cy + dy, splitX, alpha);
+            GlassHeartSegment(play, cx + lobeOff - lobeHalf, cx + lobeOff + lobeHalf + 1, cy + dy, splitX, alpha);
         } else {
-            half = (s32)((f32)size * (1.0f - t * 0.95f));
+            f32 t = 1.0f - (f32)dy / (f32)(size + 1);
+            s32 half = (s32)((f32)size * powf(t, 0.75f) + 0.5f);
+
+            if (half < 1) {
+                half = 1;
+            }
+            GlassHeartSegment(play, cx - half, cx + half + 1, cy + dy, splitX, alpha);
         }
-        if (half < 1) {
-            half = 1;
-        }
-        splitX = cx - half + (s32)((f32)(2 * half) * fill);
-        GlassFill(play, cx - half, cy + dy, splitX, cy + dy + 1, 220, 48, 56, alpha);
-        GlassFill(play, splitX, cy + dy, cx + half + 1, cy + dy + 1, 70, 34, 40, alpha);
     }
 }
 
@@ -436,6 +468,8 @@ static void GlassIcon(PlayState* play, u16 item, s32 cx, s32 cy, s32 size, u8 ti
                         G_TX_NOLOD);
     gSPWideTextureRectangle(POLY_OPA_DISP++, (cx - size / 2) << 2, (cy - size / 2) << 2, (cx + size / 2) << 2,
                             (cy + size / 2) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10) * 32 / size, (1 << 10) * 32 / size);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -521,20 +555,27 @@ static void GlassDrawHearts(PlayState* play, u8 alpha) {
     s32 capacity = gSaveContext.healthCapacity / 16;
     s32 i;
 
+    // Hearts are plain fills: never inherit a text/icon combiner from the
+    // previous element, or they come out modulated by its last glyph.
+    KaleidoScope_SetupFillState(play);
     GlassEdges(&left, &right);
     if (capacity > 20) {
         capacity = 20;
     }
+    if (capacity < 0) {
+        capacity = 0;
+    }
+    // Five per row above the rail: ten per row ran under the page title.
     for (i = 0; i < capacity; i++) {
-        s32 row = i / 10;
-        s32 col = i % 10;
+        s32 row = i / 5;
+        s32 col = i % 5;
         f32 fill = 0.0f;
         if (gSaveContext.health >= (i + 1) * 16) {
             fill = 1.0f;
         } else if (gSaveContext.health > i * 16) {
             fill = (gSaveContext.health - i * 16 >= 8) ? 0.5f : 0.25f;
         }
-        GlassHeart(play, left + 12 + col * 11, 9 + row * 10, 4, fill, alpha);
+        GlassHeart(play, left + 11 + col * 11, 8 + row * 9, 4, fill, alpha);
     }
     // Rupees, top right
     {
@@ -572,7 +613,7 @@ static void GlassDrawRail(PlayState* play, u8 alpha) {
         x0 -= slide;
         x1 -= slide;
         cx = (x0 + x1) / 2;
-        cy = y0 + 11;
+        cy = y0 + 10;
         if (active) {
             // Gold pill behind the active tab (reference language)
             GlassFill(play, x0 + 3, y0 + 1, x1 - 3, y1 - 1, 122, 92, 48, (u8)(alpha * 235 / 255));
@@ -612,7 +653,7 @@ static void GlassDrawRail(PlayState* play, u8 alpha) {
                 GlassFill(play, cx - 4, cy, cx - 1, cy + 1, 60, 44, 24, alpha);
                 break;
         }
-        GlassTextFit(play, KaleidoScope_GlassLabel(i), cx, y0 + 23, GLASS_RAIL_W - 2, 62, active ? 255 : 190,
+        GlassTextFit(play, KaleidoScope_GlassLabel(i), cx, y0 + 20, GLASS_RAIL_W - 2, 62, active ? 255 : 190,
                      active ? 244 : 176, active ? 214 : 146, alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
@@ -1894,6 +1935,35 @@ static void GlassHandleTap(PlayState* play, f32 x, f32 y) {
                 GlassSfx(NA_SE_SY_CURSOR);
                 return;
             }
+        }
+    } else if (pauseCtx->pageIndex == PAUSE_MAP) {
+        s32 x0, x1;
+        s32 dirX = 0;
+        s32 dirY = 0;
+
+        GlassContentRect(&x0, &x1);
+        if (!GlassInRect(x, y, x0, GLASS_CONTENT_Y0, x1, GLASS_CONTENT_Y1)) {
+            return;
+        }
+        // Edge thirds step the map cursor (world point / dungeon floor);
+        // the middle third only takes focus back from the rail/bar.
+        if (x < x0 + (x1 - x0) / 3) {
+            dirX = -1;
+        } else if (x > x1 - (x1 - x0) / 3) {
+            dirX = 1;
+        }
+        if (y < GLASS_CONTENT_Y0 + (GLASS_CONTENT_Y1 - GLASS_CONTENT_Y0) / 3) {
+            dirY = -1;
+        } else if (y > GLASS_CONTENT_Y1 - (GLASS_CONTENT_Y1 - GLASS_CONTENT_Y0) / 3) {
+            dirY = 1;
+        }
+        sZone = GLASS_ZONE_CONTENT;
+        if (KaleidoScope_GlassMapTapStep(play, dirX, dirY)) {
+            GlassSfx(NA_SE_SY_CURSOR);
+        } else if (dirX != 0 || dirY != 0) {
+            GlassSfx(NA_SE_SY_ERROR);
+        } else {
+            GlassSfx(NA_SE_SY_CURSOR);
         }
     }
 }

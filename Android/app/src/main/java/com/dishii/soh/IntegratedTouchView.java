@@ -252,8 +252,16 @@ final class IntegratedTouchView extends View {
     }
     private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
 
-    private boolean chromeActive() {
-        return (state & MENU_CHROME_MASK) != 0 && (state & MENU_GLASS_BIT) == 0 && (state & 1) == 0 && !editing;
+    // A native-touch menu owns the screen: gameplay controls hide, the layout
+    // reports invisible, and touches forward to native as menu pointers. This
+    // must NOT exclude Glass: Glass draws its own Back/OK bar, but it still
+    // needs the gameplay controls gone and its taps forwarded.
+    private boolean menuTouchActive() {
+        return (state & MENU_CHROME_MASK) != 0 && (state & 1) == 0 && !editing;
+    }
+    // Only the Back/OK pills (and their hit rects) are suppressed under Glass.
+    private boolean chromePillsActive() {
+        return menuTouchActive() && (state & MENU_GLASS_BIT) == 0;
     }
     // Compact Back/OK pills in the bottom corners, inside the safe insets. Kept small so they
     // never cover the equip chips or menu content (the old 96x64 pills did).
@@ -297,11 +305,11 @@ final class IntegratedTouchView extends View {
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
-                if (chromePointer >= 0 || !chromeActive()) return true;
+                if (chromePointer >= 0 || !menuTouchActive()) return true;
                 float x = e.getX(index), y = e.getY(index);
                 chromePointer = id;
-                if (chromeBack.contains(x, y)) chromeAction = 1;
-                else if (chromeOk.contains(x, y)) chromeAction = 2;
+                if (chromePillsActive() && chromeBack.contains(x, y)) chromeAction = 1;
+                else if (chromePillsActive() && chromeOk.contains(x, y)) chromeAction = 2;
                 if (chromeAction != 0) {
                     try { host.integratedTouchMenuAction(chromeAction); }
                     catch (UnsatisfiedLinkError notYetImplemented) { }
@@ -532,7 +540,7 @@ final class IntegratedTouchView extends View {
             anchors[c.slot*3+2] = Math.min(c.bounds.width(), c.bounds.height())*.76f/getHeight();
             if (c.slot == 8) naviUtilityIcon = true; // icon anchors to the button bound to Navi, wherever it is
         }
-        host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !chromeActive(), naviUtilityIcon);
+        host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !menuTouchActive(), naviUtilityIcon);
     }
 
     private void release(Control c) {
@@ -598,8 +606,8 @@ final class IntegratedTouchView extends View {
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }
         }
-        if (chromeActive()) {
-            drawChrome(canvas);
+        if (menuTouchActive()) {
+            if (chromePillsActive()) drawChrome(canvas);
             publishLayout(); postInvalidateOnAnimation();
             return;
         }
@@ -792,7 +800,7 @@ final class IntegratedTouchView extends View {
             chromePointer=-1;chromeAction=0;
         }
         if(editing)return editorTouch(e);
-        if(chromeActive()||chromePointer>=0)return chromeTouch(e);
+        if(menuTouchActive()||chromePointer>=0)return chromeTouch(e);
         int action=e.getActionMasked(),index=e.getActionIndex(),id=e.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;
