@@ -1195,6 +1195,7 @@ static bool KaleidoScope_TexturePointerUsable(const void* texture) {
 // Every Vtx dereference outside the allocating draw must pass this check, the
 // pointers are nulled on pause open, and the Glass draw nulls them again after
 // use so a stale arena address is never written on the next frame.
+// Glass frames skip InitVertices, so pause vertex pointers may be stale.
 bool KaleidoScope_PauseVtxUsable(const void* vtx) {
     return KaleidoScope_TexturePointerUsable(vtx);
 }
