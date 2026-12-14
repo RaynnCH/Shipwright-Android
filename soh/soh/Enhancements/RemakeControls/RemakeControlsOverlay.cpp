@@ -251,11 +251,15 @@ void DrawCornerItem() {
     const ImVec2 c((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
     const int a255 = (int)(255.0f * alpha);
 
-    const float round = size * 0.04f; // almost square, as in the original
+    const float round = size * 0.16f;
 
-    // Nearly black square with a thin light border
-    dl->AddRectFilled(mn, mx, IM_COL32(8, 8, 8, (int)(225.0f * alpha)), round);
-    dl->AddRect(mn, mx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), round, 0, fmaxf(1.0f, size * 0.02f));
+    // Dark glass frame with a gold double border (one language with the
+    // Glass pause and the touch controls).
+    dl->AddRectFilled(mn, mx, IM_COL32(13, 16, 24, (int)(225.0f * alpha)), round);
+    dl->AddRect(mn, mx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), round, 0, fmaxf(1.2f, size * 0.025f));
+    dl->AddRect(ImVec2(mn.x + size * 0.045f, mn.y + size * 0.045f),
+                ImVec2(mx.x - size * 0.045f, mx.y - size * 0.045f), IM_COL32(150, 118, 66, (int)(170.0f * alpha)),
+                round * 0.8f, 0, fmaxf(1.0f, size * 0.015f));
 
     // Item icon (large, almost the size of the frame)
     ImTextureID tex = hasItem ? GetItemTexture(item) : nullptr;
@@ -290,8 +294,10 @@ void DrawCornerItem() {
         const float cy = mn.y - size * 0.08f - bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(225, 225, 225, (int)(235.0f * alpha)), bh * 0.3f);
-        DrawTextCentered(dl, kShoulder[family], ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f), IM_COL32(30, 30, 30, a255));
+        dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), bh * 0.5f);
+        dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.07f));
+        DrawTextCentered(dl, kShoulder[family], ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f),
+                         IM_COL32(255, 244, 214, a255));
     }
 
     // Use-button label in a small dark box with a border, BELOW the frame
@@ -302,8 +308,8 @@ void DrawCornerItem() {
         const float cy = mx.y + size * 0.10f + bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(12, 12, 12, (int)(220.0f * alpha)), bh * 0.2f);
-        dl->AddRect(bmn, bmx, IM_COL32(200, 200, 200, (int)(180.0f * alpha)), bh * 0.2f, 0, 1.0f);
+        dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(230.0f * alpha)), bh * 0.5f);
+        dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.06f));
         DrawTextCentered(dl, kTrigger[family], ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), IM_COL32(235, 235, 235, a255));
     }
 }
@@ -937,11 +943,14 @@ void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, flo
     const int a = (int)(255.0f * alpha);
     const ImU32 col = redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(look.r, look.g, look.b, a);
     if (redemake) {
-        // ReDemake look: light key with a dark letter, like its corner item keys
-        dl->AddCircleFilled(c, r, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), 24);
+        dl->AddCircleFilled(c, r, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), 24);
     } else {
-        dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
-        dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+        dl->AddCircleFilled(c, r, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), 24);
+    }
+    dl->AddCircle(c, r, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), 24, fmaxf(1.0f, r * 0.13f));
+    if (!redemake) {
+        dl->AddCircle(c, r * 0.82f, IM_COL32(look.r, look.g, look.b, (int)(150.0f * alpha)), 24,
+                      fmaxf(0.8f, r * 0.07f));
     }
     if (look.label != nullptr) {
         ImFont* font = ImGui::GetFont();
@@ -1009,11 +1018,11 @@ enum IconKind { IK_A, IK_B, IK_C, IK_L, IK_R, IK_Z, IK_CUP, IK_CDOWN, IK_CLEFT, 
 // D-pad badge: a plus-shaped pad with one arm lit. dir: 0 up, 1 down, 2 left, 3 right.
 void DrawDpadSymbol(ImDrawList* dl, ImVec2 c, float r, int dir, float alpha, bool redemake) {
     if (redemake) {
-        dl->AddCircleFilled(c, r, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), 24);
+        dl->AddCircleFilled(c, r, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), 24);
     } else {
-        dl->AddCircleFilled(c, r, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), 24);
-        dl->AddCircle(c, r, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), 24, fmaxf(1.0f, r * 0.12f));
+        dl->AddCircleFilled(c, r, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), 24);
     }
+    dl->AddCircle(c, r, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), 24, fmaxf(1.0f, r * 0.13f));
     const ImU32 base = redemake ? IM_COL32(165, 165, 165, (int)(255.0f * alpha)) : IM_COL32(105, 105, 112, (int)(255.0f * alpha));
     const ImU32 lit = redemake ? IM_COL32(30, 30, 30, (int)(255.0f * alpha)) : IM_COL32(255, 255, 255, (int)(255.0f * alpha));
     const float k = r * 0.66f; // arm length
@@ -1094,11 +1103,11 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     const ImVec2 mx(c.x + hw, c.y + r * 0.85f);
     const int a = (int)(255.0f * alpha);
     if (redemake) {
-        dl->AddRectFilled(mn, mx, IM_COL32(235, 235, 235, (int)(235.0f * alpha)), r * 0.45f);
+        dl->AddRectFilled(mn, mx, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), r * 0.85f);
     } else {
-        dl->AddRectFilled(mn, mx, IM_COL32(14, 14, 14, (int)(235.0f * alpha)), r * 0.45f);
-        dl->AddRect(mn, mx, IM_COL32(235, 235, 235, (int)(210.0f * alpha)), r * 0.45f, 0, fmaxf(1.0f, r * 0.12f));
+        dl->AddRectFilled(mn, mx, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), r * 0.85f);
     }
+    dl->AddRect(mn, mx, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), r * 0.85f, 0, fmaxf(1.0f, r * 0.13f));
     dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
                 redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(255, 255, 255, a), text);
     return true;

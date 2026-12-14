@@ -4391,11 +4391,13 @@ void Message_Draw(PlayState* play) {
         gSPDisplayList(OVERLAY_DISP++, plusOne);
     }
     {
-        // Glass pause draws its own save panel; the blue save textbox would
-        // cover it and its Yes/No cannot be tapped.
+        // Glass/Tabbed pause draw their own save panel; the blue Better Save
+        // Menu textbox would cover it and its Yes/No cannot be tapped.
         extern bool KaleidoScope_GlassEnabled(void);
+        extern bool KaleidoScope_TabbedSavePanelActive(PlayState* play);
 
-        if (!(play->pauseCtx.state == 7 && KaleidoScope_GlassEnabled())) {
+        if (!(play->pauseCtx.state == 7 &&
+              (KaleidoScope_GlassEnabled() || KaleidoScope_TabbedSavePanelActive(play)))) {
             Message_DrawMain(play, &plusOne);
         }
     }

@@ -2045,7 +2045,8 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
 
     Gfx_SetupDL_42Opa(gfxCtx);
 
-    if ((GameInteractor_Should(VB_DRAW_SAVE_MENU, pauseCtx->state == 7, pauseCtx)) ||
+    if (((GameInteractor_Should(VB_DRAW_SAVE_MENU, pauseCtx->state == 7, pauseCtx)) &&
+         !KaleidoScope_TabbedSavePanelActive(play)) ||
         ((pauseCtx->state >= 8) && (pauseCtx->state < 0x12))) {
         KaleidoScope_UpdatePrompt(play);
 
@@ -7499,6 +7500,116 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
+
+// Tabbed save panel: Better Save Menu may stay enabled, but under the
+// Tabbed/Glass pause its blue textbox is replaced by this tappable panel
+// (Yes/No/Continue, Back always exits). Glass has its own panel in
+// z_kaleido_glass.c; this one serves the Tabbed style.
+static s32 sTabbedSaveIndex = 0;
+
+bool KaleidoScope_TabbedSavePanelActive(PlayState* play) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_GlassEnabled() &&
+           play->pauseCtx.state == 7;
+}
+
+static s32 KaleidoScope_SaveChoiceCount(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    bool betterSave = CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) != 0;
+
+    if (pauseCtx->unk_1EC == 4 && !betterSave) {
+        return 1;
+    }
+    if (pauseCtx->unk_1EC == 4) {
+        s16 scene = gSaveContext.savedSceneNum;
+        bool dungeon = scene == SCENE_DEKU_TREE || scene == SCENE_DEKU_TREE_BOSS || scene == SCENE_DODONGOS_CAVERN ||
+                       scene == SCENE_DODONGOS_CAVERN_BOSS || scene == SCENE_JABU_JABU ||
+                       scene == SCENE_JABU_JABU_BOSS || scene == SCENE_FOREST_TEMPLE ||
+                       scene == SCENE_FOREST_TEMPLE_BOSS || scene == SCENE_FIRE_TEMPLE ||
+                       scene == SCENE_FIRE_TEMPLE_BOSS || scene == SCENE_WATER_TEMPLE ||
+                       scene == SCENE_WATER_TEMPLE_BOSS || scene == SCENE_SPIRIT_TEMPLE ||
+                       scene == SCENE_SPIRIT_TEMPLE_BOSS || scene == SCENE_SHADOW_TEMPLE ||
+                       scene == SCENE_SHADOW_TEMPLE_BOSS || scene == SCENE_BOTTOM_OF_THE_WELL ||
+                       scene == SCENE_GERUDO_TRAINING_GROUND || scene == SCENE_ICE_CAVERN ||
+                       scene == SCENE_INSIDE_GANONS_CASTLE || scene == SCENE_GANONS_TOWER ||
+                       scene == SCENE_GANONS_TOWER_COLLAPSE_EXTERIOR || scene == SCENE_GANONS_TOWER_COLLAPSE_INTERIOR ||
+                       scene == SCENE_GANONDORF_BOSS || scene == SCENE_GANON_BOSS ||
+                       scene == SCENE_INSIDE_GANONS_CASTLE_COLLAPSE;
+        return (dungeon || CVarGetInteger(CVAR_ENHANCEMENT("RememberSaveLocation"), 0) != 0) ? 3 : 2;
+    }
+    return 2;
+}
+
+static void KaleidoScope_SavePanelSync(PlayState* play) {
+    s32 count = KaleidoScope_SaveChoiceCount(play);
+
+    if (sTabbedSaveIndex < 0) {
+        sTabbedSaveIndex = 0;
+    } else if (sTabbedSaveIndex >= count) {
+        sTabbedSaveIndex = count - 1;
+    }
+    play->msgCtx.choiceIndex = (u8)sTabbedSaveIndex;
+    play->pauseCtx.promptChoice = (s16)sTabbedSaveIndex;
+}
+
+static void KaleidoScope_SavePanelRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 cx = (left + right) / 2;
+
+    *x0 = cx - 70;
+    *x1 = cx + 70;
+    *y0 = 92 + index * 27;
+    *y1 = *y0 + 22;
+}
+
+static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 cx = (left + right) / 2;
+    s32 count = KaleidoScope_SaveChoiceCount(play);
+    bool indonesian = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+    const char* title;
+    s32 i;
+
+    KaleidoScope_SavePanelSync(play);
+    KaleidoScope_SetupFillState(play);
+    KaleidoScope_TabBarFill(play, left, 0, right, SCREEN_HEIGHT, 4, 5, 8, (u8)(alpha * 235 / 255));
+    KaleidoScope_TabBarFill(play, cx - 86, 54, cx + 86, 196, 14, 16, 24, alpha);
+    KaleidoScope_TabBarFill(play, cx - 86, 54, cx + 86, 55, 236, 200, 116, alpha);
+    KaleidoScope_TabBarFill(play, cx - 86, 195, cx + 86, 196, 236, 200, 116, alpha);
+    KaleidoScope_TabBarFill(play, cx - 86, 54, cx - 85, 196, 236, 200, 116, alpha);
+    KaleidoScope_TabBarFill(play, cx + 85, 54, cx + 86, 196, 236, 200, 116, alpha);
+    title = (pauseCtx->unk_1EC == 4)
+                ? (count == 1 ? (indonesian ? "Tersimpan!" : "Saved!") : (indonesian ? "Lanjutkan?" : "Continue?"))
+                : (indonesian ? "Simpan permainan?" : "Would you like to save?");
+    KaleidoScope_FontDrawCentered(play, title, cx * 4, 66, 100, 255, 244, 214, alpha);
+    for (i = 0; i < count; i++) {
+        s32 x0, y0, x1, y1;
+        bool focused = (i == sTabbedSaveIndex);
+        const char* label;
+
+        if (pauseCtx->unk_1EC == 4) {
+            label = (count == 1)   ? (indonesian ? "Lanjutkan" : "Continue")
+                    : (count == 3) ? (i == 0 ? (indonesian ? "Lanjutkan" : "Continue")
+                                      : i == 1 ? (indonesian ? "Ulangi" : "Restart")
+                                               : (indonesian ? "Kembali ke Awal" : "Return to Spawn"))
+                                   : (i == 0 ? (indonesian ? "Lanjutkan" : "Continue")
+                                             : (indonesian ? "Kembali ke Awal" : "Return to Spawn"));
+        } else {
+            label = (i == 0) ? (indonesian ? "Ya" : "Yes") : (indonesian ? "Tidak" : "No");
+        }
+        KaleidoScope_SavePanelRect(i, &x0, &y0, &x1, &y1);
+        KaleidoScope_SetupFillState(play);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, focused ? 92 : 30, focused ? 68 : 32, focused ? 40 : 44,
+                                alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 236, 200, 116, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 236, 200, 116, alpha);
+        KaleidoScope_FontDrawCentered(play, label, cx * 4, y0 + 7, 84, 255, 244, 214, alpha);
+    }
+}
+
 // Called at the top of KaleidoScope_Update so injected presses are seen by the update and draw paths
 static void KaleidoScope_TouchUpdate(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
@@ -7524,7 +7635,43 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
         return;
     }
 
-    if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
+    if (tabbed && pauseCtx->state == 7) {
+        // Tappable save panel (Better Save Menu textbox is suppressed here).
+        s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
+        s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+        float nx, ny;
+        int phase, pointerId;
+        Input* input = &play->state.input[0];
+
+        KaleidoScope_SavePanelSync(play);
+        if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
+            sTabbedSaveIndex =
+                (sTabbedSaveIndex + KaleidoScope_SaveChoiceCount(play) - 1) % KaleidoScope_SaveChoiceCount(play);
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN)) {
+            sTabbedSaveIndex = (sTabbedSaveIndex + 1) % KaleidoScope_SaveChoiceCount(play);
+        }
+        KaleidoScope_SavePanelSync(play);
+        while (TouchMenu_PollPointer(&nx, &ny, &phase, &pointerId)) {
+            if (phase == TOUCH_PHASE_UP) {
+                f32 x = leftEdge + nx * (rightEdge - leftEdge);
+                f32 y = ny * SCREEN_HEIGHT;
+                s32 i;
+
+                for (i = 0; i < KaleidoScope_SaveChoiceCount(play); i++) {
+                    s32 x0, y0, x1, y1;
+                    KaleidoScope_SavePanelRect(i, &x0, &y0, &x1, &y1);
+                    if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+                        sTabbedSaveIndex = i;
+                        KaleidoScope_SavePanelSync(play);
+                        KaleidoScope_TouchInject(play, BTN_A);
+                        if (pauseCtx->unk_1EC <= 1 && i == 0) {
+                            sTabbedSaveIndex = 0;
+                        }
+                    }
+                }
+            }
+        }
+    } else if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
         s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
         s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
         float nx;
@@ -7626,7 +7773,10 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             sTouchDeferredAction = 0;
             if (action == TOUCH_MENU_ACTION_BACK) {
                 if (pauseCtx->state == 7) {
-                    KaleidoScope_TouchInject(play, BTN_B);
+                    // Back always exits the prompt: No, or Continue after saving.
+                    sTabbedSaveIndex = (pauseCtx->unk_1EC == 4) ? 0 : 1;
+                    KaleidoScope_SavePanelSync(play);
+                    KaleidoScope_TouchInject(play, BTN_A);
                 } else if (!KaleidoScope_MapSidebarHandleBack(play)) {
                     KaleidoScope_TouchInject(play, BTN_START); // close like Start
                 }
@@ -7875,6 +8025,11 @@ void KaleidoScope_Draw(PlayState* play) {
 
         if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6)) {
             KaleidoScope_DrawTouchHitboxes(play);
+        }
+
+        if (KaleidoScope_TabbedSavePanelActive(play)) {
+            KaleidoScope_SetView(pauseCtx, 0.0f, 0.0f, 64.0f);
+            KaleidoScope_DrawTabbedSavePanel(play);
         }
     }
 

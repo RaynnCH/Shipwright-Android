@@ -48,7 +48,7 @@ final class IntegratedTouchView extends View {
         swipePointer = -1; removeCallbacks(swipeTick);
         host.integratedLook(0, 0, false);
     }
-    private final RectF[] editorButtons = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private final RectF[] editorButtons = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private final float[] anchors = new float[30]; // B, three C items, four D-pad items, Navi/C-up, A action
     private TouchLayout placement = new TouchLayout(), saved;
     private int mode, dragPointer = -1, state;
@@ -132,7 +132,7 @@ final class IntegratedTouchView extends View {
         if (!enabled || editing) return;
         cancelInputs(); saved = placement.copy(); editing = true; selected = "";
         layoutControls(); invalidate();
-        announceForAccessibility("Drag controls to move them. Select a control and drag a corner handle to resize. Save, Reset, Cancel and Hide or Show are at the top.");
+        announceForAccessibility("Drag controls to move them. Add brings back a removed control, Remove hides the selected one, minus and plus resize it, corner handles also resize. Save, Reset and Cancel are at the top.");
     }
     private void finishEditing(boolean save) {
         if (save) preferences.edit().putString("preset" + mode, placement.encode()).apply();
@@ -278,7 +278,7 @@ final class IntegratedTouchView extends View {
     private void drawChromeButton(Canvas canvas, RectF bounds, String label, boolean pressed) {
         float radius = bounds.height()/2;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x2b3a4b | (Math.round(255*opacity*(pressed ? .95f : .70f)) << 24));
+        paint.setColor(0x10141c | (Math.round(255*opacity*(pressed ? .95f : .78f)) << 24));
         canvas.drawRoundRect(bounds, radius, radius, paint);
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth((pressed ? 2.5f : 1.5f)*unit);
         paint.setColor(pressed ? 0xffffcf64 : ((Math.round(opacity*255) << 24) | 0xe6c97a));
@@ -634,27 +634,34 @@ final class IntegratedTouchView extends View {
                     : Math.round(255 * opacity * (hasContent ? .12f : footer ? .38f : .70f));
             boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing;
             if (transparentBase) alpha = 0;
-            paint.setColor((c.color&0xffffff)|(alpha<<24));
-            if(c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f)canvas.drawOval(c.bounds,paint);
-            else canvas.drawRoundRect(c.bounds,12*unit,12*unit,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth((selected.equals(c.key)?3:1.5f)*unit);
-            paint.setColor(editing&&selected.equals(c.key)?0xffffcf64:editing&&!visible?0xff777777:((Math.round(opacity*255)<<24)|(c.color&0xffffff)));
+            boolean round = c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f;
+            paint.setColor((down?0x2e3a2a:0x10141c)|(alpha<<24));
+            if(round)canvas.drawOval(c.bounds,paint);
+            else canvas.drawRoundRect(c.bounds,c.bounds.height()/2,c.bounds.height()/2,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth((selected.equals(c.key)?3:1.6f)*unit);
+            paint.setColor(editing&&selected.equals(c.key)?0xffffcf64:editing&&!visible?0xff777777:((Math.round(opacity*255)<<24)|0xe6c97a));
             if (transparentBase) paint.setColor(Color.TRANSPARENT);
-            if(c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f)canvas.drawOval(c.bounds,paint);
-            else canvas.drawRoundRect(c.bounds,12*unit,12*unit,paint);
-            boolean ring = mode == 4 && !editing && c.stick < 0 && Math.abs(c.bounds.width()-c.bounds.height())<.5f && badgeFor(c.key) != null;
-            if (ring) {
-                paint.setStrokeWidth(1.2f*unit);
-                paint.setColor((Math.round(opacity*200)<<24)|0xe6c97a);
+            if(round)canvas.drawOval(c.bounds,paint);
+            else canvas.drawRoundRect(c.bounds,c.bounds.height()/2,c.bounds.height()/2,paint);
+            if (!transparentBase && round && c.stick<0) {
+                // Style accent as a thin inner ring inside the gold ring.
+                paint.setStrokeWidth(1.1f*unit);
+                paint.setColor(((Math.round(opacity*210))<<24)|(c.color&0xffffff));
                 canvas.drawCircle(c.bounds.centerX(),c.bounds.centerY(),c.bounds.width()/2-3.5f*unit,paint);
             }
+            boolean ring = mode == 4 && !editing && c.stick < 0 && round && badgeFor(c.key) != null;
             paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && mode==2 ? 74*unit : 58*unit);
             boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000) && c.label.length() == 1;
             paint.setTextAlign(hasContent ? Paint.Align.RIGHT : Paint.Align.CENTER);
             paint.setTextSize((faceLetter ? (hasContent ? 13 : c.key.equals("a") && mode==2 ? 31 : 24)*buttonScale : 13)*unit);
             if(c.stick>=0&&!editing) {
-                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,12*unit,paint);
+                paint.setColor((Math.round(opacity*235)<<24)|0x1a2029);
+                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,13*unit,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.6f*unit);
+                paint.setColor((Math.round(opacity*255)<<24)|0xe6c97a);
+                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,13*unit,paint);
+                paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             } else if ((c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"))) && (c.slot == 8 || c.mask == 0x10000)) {
                 Typeface letters = paint.getTypeface();
                 if (iconTypeface != null) paint.setTypeface(iconTypeface);
@@ -693,21 +700,23 @@ final class IntegratedTouchView extends View {
                 }
             }
             boolean canHide = !selected.isEmpty() && !selected.equals("settings") && !selected.equals("eye");
-            String[] names={"Save","Reset","Cancel",canHide&&!controlVisible(selected)?"Show":"Hide"};
+            String[] names={"Save","Add",canHide&&!controlVisible(selected)?"Show":"Remove","-","+","Reset","Cancel"};
             float panelUnit = Math.min(unit, getWidth()/500f);
-            float gap=8*panelUnit,width=Math.min(90*panelUnit,(getWidth()-left-right-3*gap)/4);
-            float start=(getWidth()-4*width-3*gap)/2, panelY=top+32*panelUnit;
-            for(int i=0;i<4;i++) {
+            float gap=6*panelUnit,width=Math.min(84*panelUnit,(getWidth()-left-right-6*gap)/7);
+            float start=(getWidth()-7*width-6*gap)/2, panelY=top+32*panelUnit;
+            for(int i=0;i<7;i++) {
                 RectF b=editorButtons[i];b.set(start+i*(width+gap),panelY,start+i*(width+gap)+width,panelY+40*panelUnit);
-                paint.setColor(i==0?0xff66572c:i==3&&!canHide?0xff20252d:0xff2b3a4b);
-                canvas.drawRoundRect(b,5*unit,5*unit,paint);
-                paint.setColor(i==3&&!canHide?0xff888888:Color.WHITE);paint.setTextSize(14*panelUnit);
+                paint.setColor(i==0?0xff66572c:(i==2&&!canHide)||((i==3||i==4)&&selected.isEmpty())?0xff20252d:0xff141a24);
+                canvas.drawRoundRect(b,b.height()/2,b.height()/2,paint);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.2f*unit);paint.setColor(0xffe6c97a);
+                canvas.drawRoundRect(b,b.height()/2,b.height()/2,paint);paint.setStyle(Paint.Style.FILL);
+                paint.setColor((i==2&&!canHide)||((i==3||i==4)&&selected.isEmpty())?0xff888888:Color.WHITE);paint.setTextSize(14*panelUnit);
                 float textWidth=paint.measureText(names[i]);
                 if(textWidth>width-10*panelUnit)paint.setTextSize(paint.getTextSize()*(width-10*panelUnit)/textWidth);
                 canvas.drawText(names[i],b.centerX(),b.centerY()-(paint.ascent()+paint.descent())/2,paint);
             }
             paint.setColor(Color.WHITE);paint.setTextSize(12*panelUnit);
-            canvas.drawText(selectedControl==null?"Select a control · Drag to move · Drag corner handles to resize":
+            canvas.drawText(selectedControl==null?"Drag to move · Add/Remove controls · -/+ or corner handles resize":
                     "Selected: "+controlName(selectedControl)+" · "+(controlVisible(selected)?"On":"Off"),
                     getWidth()/2,panelY-12*panelUnit,paint);
         }
@@ -718,11 +727,14 @@ final class IntegratedTouchView extends View {
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN) {
             float x=e.getX(),y=e.getY();
-            for(int i=0;i<4;i++)if(editorButtons[i].contains(x,y)) {
+            for(int i=0;i<7;i++)if(editorButtons[i].contains(x,y)) {
                 if(i==0)finishEditing(true);
-                else if(i==1){placement.clear();selected="";layoutControls();}
-                else if(i==2)finishEditing(false);
-                else if(i==3)toggleSelectedVisibility();
+                else if(i==1)addHiddenControl();
+                else if(i==2)toggleSelectedVisibility();
+                else if(i==3)resizeSelected(0.9f);
+                else if(i==4)resizeSelected(1.1f);
+                else if(i==5){placement.clear();selected="";layoutControls();}
+                else if(i==6)finishEditing(false);
                 invalidate();return true;
             }
             dragged=null;resizeCorner=-1;gestureStart=placement.copy();
@@ -757,7 +769,10 @@ final class IntegratedTouchView extends View {
                             (fixedY+sy*resizeHeight*ratio/2)/getHeight(),next);
                 } else {
                     float[] old=placement.get(selected);
-                    placement.set(selected,(e.getX(index)-dragX)/getWidth(),(e.getY(index)-dragY)/getHeight(),old==null?1:old[2]);
+                    float cx=e.getX(index)-dragX, cy=e.getY(index)-dragY;
+                    if (Math.abs(cx-getWidth()/2f)<8*unit) cx=getWidth()/2f;
+                    if (Math.abs(cy-getHeight()/2f)<8*unit) cy=getHeight()/2f;
+                    placement.set(selected,cx/getWidth(),cy/getHeight(),old==null?1:old[2]);
                 }
                 layoutControls();
             }
@@ -777,6 +792,29 @@ final class IntegratedTouchView extends View {
             case "dl": return "D-pad left"; case "dr": return "D-pad right";
             default: return c.label;
         }
+    }
+    // Add: bring back the next removed control (and select it for placing).
+    private void addHiddenControl() {
+        for (Control c : controls) {
+            if (!controlVisible(c.key) && !c.key.equals("settings") && !c.key.equals("eye")) {
+                selected = c.key;
+                if (c.key.equals("pad")) placement.setDpadVisible(true);
+                else placement.setVisible(c.key, true);
+                layoutControls(); invalidate();
+                announceForAccessibility("Added " + controlName(c));
+                return;
+            }
+        }
+        announceForAccessibility("No removed controls to add");
+    }
+    private void resizeSelected(float factor) {
+        Control c = find(selected);
+        if (!editing || c == null) return;
+        float[] old = placement.get(selected);
+        float scale = Math.max(.5f, Math.min(2f, (old == null ? 1 : old[2]) * factor));
+        placement.set(selected, c.bounds.centerX()/getWidth(), c.bounds.centerY()/getHeight(), scale);
+        layoutControls(); invalidate();
+        announceForAccessibility(controlName(c) + " size " + Math.round(scale*100) + "%");
     }
     private void toggleSelectedVisibility() {
         final String key=selected;
