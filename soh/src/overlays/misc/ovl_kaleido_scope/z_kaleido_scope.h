@@ -85,6 +85,7 @@ void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt);
 // All of these draw colour fills, polygon shapes, the tab font or verified item
 // icons only; the IA8 quest disc texture is never used by Glass.
 bool KaleidoScope_GlassEnabled(void);
+bool KaleidoScope_TabbedSavePanelActive(PlayState* play);
 void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 right, s32 bottom, u8 r, u8 g, u8 b, u8 a);
 void KaleidoScope_SetupFillState(PlayState* play);
 s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc);

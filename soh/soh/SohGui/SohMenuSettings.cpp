@@ -796,7 +796,7 @@ void SohMenu::AddMenuSettings() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
             "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
             "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
-            "controller's symbols and colours. ReDemake uses light keys with dark letters. Face buttons always "
+            "controller's symbols and colours on dark glass gold-ring chips. ReDemake uses light keys with dark letters. Face buttons always "
             "match the gamepad button that is really bound; Original keeps the N64 look."));
     static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Default" }, { 1, "Xbox" }, { 2, "PlayStation" }, { 3, "Switch" } };
     AddWidget(path, "ReDemake Icon Layout", WIDGET_CVAR_COMBOBOX)
@@ -952,9 +952,14 @@ void SohMenu::AddMenuSettings() {
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
             "Clears the explicit Native Touch Menus choice: it follows the touch style again "
             "(on for ReDemake, off for the others)."));
-    AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
+    AddWidget(path, "Edit Touch Layout (Add / Remove / Move / Resize)", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
-        .RaceDisable(false).Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); });
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Opens the layout editor for the current touch style: drag controls to move them, Add brings back a "
+            "removed control, Remove hides the selected one, - / + or the corner handles resize it, Reset restores "
+            "the default layout. Saved per touch style. The Classic style keeps its fixed overlay."));
     AddWidget(path, "Size", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_SETTING("TouchControls.Scale"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
