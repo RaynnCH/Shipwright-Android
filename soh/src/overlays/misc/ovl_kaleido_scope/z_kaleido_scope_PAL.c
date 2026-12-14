@@ -6679,11 +6679,13 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     Gfx_SetupDL_42Opa(gfxCtx);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
     KaleidoScope_InitVertices(play, gfxCtx);
-    // Glass is settled, not mid page-turn: no unk_1FC rotation (it left the
-    // map skewed in perspective), and a smaller scale so the whole map fits
-    // inside the Glass frame with its interface strip.
-    Matrix_Translate((f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f, shiftX, MTXMODE_NEW);
-    Matrix_Scale(0.62f, 0.62f, 0.62f, MTXMODE_APPLY);
+    // Glass is screen-space with camera (0,0,64), but the map geometry only
+    // projects correctly under the Map page camera (-64,0,0): restore it for
+    // the map, with settled offsets (no page-turn rotation/WREG drift, which
+    // left the map skewed giant at the right with an empty centre).
+    KaleidoScope_SetView(pauseCtx, -64.0f, 0.0f, 0.0f);
+    Matrix_Translate(93.55f, 0.0f, shiftX, MTXMODE_NEW);
+    Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
     Matrix_RotateY(-1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     if (sInDungeonScene) {
@@ -6699,6 +6701,7 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     } else {
         KaleidoScope_DrawWorldMap(play, gfxCtx);
     }
+    KaleidoScope_SetView(pauseCtx, 0.0f, 0.0f, 64.0f);
     CLOSE_DISPS(gfxCtx);
 }
 

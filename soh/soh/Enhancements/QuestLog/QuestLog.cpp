@@ -859,6 +859,10 @@ extern "C" void QuestLog_Draw(void) {
             DrawJournal(dl, vp->Pos, W, H);
             return;
         }
+        // Glass has its own Journal in the rail; the Tabbed-positioned card/chip would float inside its map frame.
+        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1) {
+            return;
+        }
         // With the tabbed pause menu the left panel (Save / Load / Settings) leaves its lower part empty: the card
         // goes there in a narrow, short form and the Journal button above the menu entries, so the map stays free.
         const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;

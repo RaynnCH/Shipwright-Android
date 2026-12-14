@@ -925,13 +925,17 @@ void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s3
     if (phw < 8 || phh < 8) {
         return;
     }
+    // Restore the Equipment page camera too: under the Glass camera (0,0,64)
+    // the oval projected ~3.25x and Link rendered giant/cropped.
+    KaleidoScope_SetView(&play->pauseCtx, 64.0f, 0.0f, 0.0f);
     OPEN_DISPS(play->state.gfxCtx);
-    Matrix_Translate(-(f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f, 0.0f, MTXMODE_NEW);
+    Matrix_Translate(-93.55f, 0.0f, 0.0f, MTXMODE_NEW);
     Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
     Matrix_RotateY(1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     CLOSE_DISPS(play->state.gfxCtx);
     KaleidoScope_DrawEquipOvalImageAt(play, pcx, pcy, phw, phh);
+    KaleidoScope_SetView(&play->pauseCtx, 0.0f, 0.0f, 64.0f);
 }
 
 // Item id shown for an equipment slot (upgrade column included), following the
