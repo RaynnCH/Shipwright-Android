@@ -73,6 +73,8 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play);
 void PauseMapMark_Draw(PlayState* play);
 
 void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx);
+bool KaleidoScope_PauseVtxUsable(const void* vtx);
+bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY);
 
 void KaleidoScope_ResetItemCycling();
 void KaleidoScope_HandleItemCycles(PlayState* play);

@@ -133,6 +133,9 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
 }
 
 void KaleidoScope_SetCursorVtx(PauseContext* pauseCtx, u16 index, Vtx* vtx) {
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx) || !KaleidoScope_PauseVtxUsable(vtx) || index >= 512) {
+        return; // no InitVertices this frame (Glass) or a stale slot index
+    }
     pauseCtx->cursorVtx[0].v.ob[0] = vtx[index].v.ob[0];
     pauseCtx->cursorVtx[0].v.ob[1] = vtx[index].v.ob[1];
     KaleidoScope_UpdateCursorSize(pauseCtx); // OTRTODO Why is this needed?
@@ -949,7 +952,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                         }
                     }
                 }
-            } else {
+            } else if (KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx)) {
                 pauseCtx->cursorVtx[0].v.ob[0] = pauseCtx->cursorVtx[2].v.ob[0] = pauseCtx->cursorVtx[1].v.ob[0] =
                     pauseCtx->cursorVtx[3].v.ob[0] = 0;
 
