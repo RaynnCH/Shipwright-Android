@@ -338,7 +338,6 @@ void DrawSongIcon(ImDrawList* dl, ImVec2 c, float rad, int idx, ImU32 col) {
 // ---------------------------------------------------------------------------
 // Mesma ordem do enum BtnNote: A, C-baixo, C-direita, C-esquerda, C-cima
 const char* const kBtnTexNames[5] = { "OSM_BtnA", "OSM_BtnCDown", "OSM_BtnCRight", "OSM_BtnCLeft", "OSM_BtnCUp" };
-const char* const kClefTexName = "OSM_TrebleClef";
 bool sTexturesRegistered = false;
 
 std::shared_ptr<Fast::Fast3dGui> GetFastGui() {
@@ -359,7 +358,6 @@ void EnsureTexturesRegistered() {
     for (int i = 0; i < 5; i++) {
         gui->LoadGuiTexture(kBtnTexNames[i], paths[i], "", ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
     }
-    gui->LoadGuiTexture(kClefTexName, gOcarinaTrebleClefTex, "", ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 }
 
 // Nota da pauta: botão do jogo (mesmas texturas da Quest Status) tingido como no jogo.
@@ -397,30 +395,6 @@ void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n) {
     dl->AddRect(ImVec2(c.x - 13, c.y - 11), ImVec2(c.x + 13, c.y + 11), IM_COL32(40, 30, 20, 255), 4.0f, 0, 1.5f);
     ImVec2 ts = ImGui::CalcTextSize(labels[n]);
     dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), fg, labels[n]);
-}
-
-// Clave de sol no início da pauta (textura do jogo); sem textura, não desenha nada
-void DrawClef(ImDrawList* dl, float left, float staffTop, float gap) {
-    auto gui = GetFastGui();
-    if (gui == nullptr) {
-        return;
-    }
-    auto clef = gui->GetTextureByName(kClefTexName);
-    if (!clef) {
-        return;
-    }
-    ImVec2 sz = gui->GetTextureSize(kClefTexName);
-    float ch = gap * 6.0f;
-    float cw = (sz.x > 0.0f && sz.y > 0.0f) ? ch * sz.x / sz.y : ch * 0.5f;
-    const float maxW = 56.0f;
-    if (cw > maxW) {
-        ch *= maxW / cw;
-        cw = maxW;
-    }
-    float ccx = left + 32.0f;
-    float ccy = staffTop + gap * 2.0f;
-    dl->AddImage(clef, ImVec2(ccx - cw * 0.5f, ccy - ch * 0.5f), ImVec2(ccx + cw * 0.5f, ccy + ch * 0.5f),
-                 ImVec2(0, 0), ImVec2(1, 1), IM_COL32(70, 48, 28, 255));
 }
 
 // Dica discreta no rodapé enquanto a Ocarina está em uso e o menu está fechado
@@ -520,7 +494,7 @@ void DrawMenu() {
             dl->AddCircleFilled(c, chipR, IM_COL32(16, 18, 26, 235), 32);
             dl->AddCircle(c, chipR, gold, 32, 2.5f);
             DrawNoteBlock(dl, c, notes[i]);
-            const char* label = kNoteLabels[notes[i]];
+            const char* label = (notes[i] >= BN_A && notes[i] <= BN_UP) ? kNoteLabels[notes[i]] : "?";
             ImVec2 lsz = ImGui::CalcTextSize(label);
             dl->AddText(ImVec2(c.x - lsz.x * 0.5f, c.y + chipR + 3), cream, label);
         }

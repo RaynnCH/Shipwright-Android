@@ -54,6 +54,8 @@ final class IntegratedTouchView extends View {
     private int mode, dragPointer = -1, state;
     // Native-touch menu chrome state bits: pause touch, journal, save prompt.
     private static final int MENU_CHROME_MASK = (1 << 19) | (1 << 20) | (1 << 21);
+    // Glass pause draws its own Back/OK bar, so the touch chrome pills stay off.
+    private static final int MENU_GLASS_BIT = 1 << 22;
     private final RectF chromeBack = new RectF(), chromeOk = new RectF();
     private int chromePointer = -1, chromeAction; // owner finger; action 1=Back, 2=OK, 0=forwarded pointer
     private boolean chromeForwarded;
@@ -251,8 +253,7 @@ final class IntegratedTouchView extends View {
     private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
 
     private boolean chromeActive() {
-        // Glass pause (bit 22) draws its own Back/OK bar: no second pair.
-        return (state & MENU_CHROME_MASK) != 0 && (state & (1 << 22)) == 0 && (state & 1) == 0 && !editing;
+        return (state & MENU_CHROME_MASK) != 0 && (state & MENU_GLASS_BIT) == 0 && (state & 1) == 0 && !editing;
     }
     // Compact Back/OK pills in the bottom corners, inside the safe insets. Kept small so they
     // never cover the equip chips or menu content (the old 96x64 pills did).
@@ -590,9 +591,9 @@ final class IntegratedTouchView extends View {
         int next = host.integratedTouchState();
         if (next != state) {
             // Icon/action changes affect lettering, not pointer ownership or held input.
-            // Menu chrome transitions (bits 19-21) are scene changes too: they cancel
+            // Menu chrome transitions (bits 19-22) are scene changes too: they cancel
             // held gameplay input and any forwarded chrome pointer.
-            boolean sceneChanged = ((next ^ state) & (1 | 2 | 64 | MENU_CHROME_MASK)) != 0;
+            boolean sceneChanged = ((next ^ state) & (1 | 2 | 64 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0;
             if (((next ^ state) & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }
