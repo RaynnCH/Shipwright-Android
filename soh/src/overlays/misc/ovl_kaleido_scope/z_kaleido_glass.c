@@ -46,7 +46,7 @@ void QuestLog_OpenFromPause(void);
 #define GLASS_CONTENT_Y1 208
 
 enum GlassZone { GLASS_ZONE_CONTENT, GLASS_ZONE_RAIL, GLASS_ZONE_BAR, GLASS_ZONE_PICKER, GLASS_ZONE_PANEL };
-enum GlassPanel { GLASS_PANEL_NONE, GLASS_PANEL_SLOTS, GLASS_PANEL_CONFIRM };
+enum GlassPanel { GLASS_PANEL_NONE, GLASS_PANEL_SLOTS, GLASS_PANEL_CONFIRM, GLASS_PANEL_SAVE, GLASS_PANEL_CONTINUE };
 
 static const u8 sGlassRailPages[GLASS_RAIL_COUNT] = { PAUSE_QUEST, PAUSE_EQUIP, PAUSE_ITEM, PAUSE_MAP, 0xFF };
 
@@ -74,6 +74,7 @@ static f32 sTouchMaxDevX = 0.0f;
 static f32 sTouchMaxDevY = 0.0f;
 
 static void GlassClosePicker(void);
+static void GlassSaveSync(PlayState* play);
 
 static bool GlassIndonesian(void) {
     return gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
@@ -234,6 +235,13 @@ static void GlassEquipChoiceCenter(s32 category, s32 col, s32* cx, s32* cy) {
 
     GlassEquipCategoryCenter(category, &catCx, &catCy);
     GlassEquipLayout(&ovalCx, &ovalCy, &ovalHw, &ovalHh, &detailX, &detailW);
+    if (category == 0 || category == 3) {
+        // Sword/boots choices are a horizontal row clear of the title and the
+        // bottom bar; a vertical arc clamped all three onto the bar.
+        *cx = ovalCx + (col - 2) * 40;
+        *cy = (category == 0) ? GLASS_CONTENT_Y0 + 30 : GLASS_CONTENT_Y1 - 20;
+        return;
+    }
     baseAngle = atan2f((f32)(catCy - ovalCy), (f32)(catCx - ovalCx));
     angle = baseAngle + (f32)(col - 2) * 0.62f;
     *cx = catCx + (s32)(cosf(angle) * 40.0f);
@@ -247,8 +255,8 @@ static void GlassEquipChoiceCenter(s32 category, s32 col, s32* cx, s32* cy) {
     if (*cy < GLASS_CONTENT_Y0 + 28) {
         *cy = GLASS_CONTENT_Y0 + 28;
     }
-    if (*cy > GLASS_CONTENT_Y1 - 14) {
-        *cy = GLASS_CONTENT_Y1 - 14;
+    if (*cy > GLASS_CONTENT_Y1 - 20) {
+        *cy = GLASS_CONTENT_Y1 - 20;
     }
 }
 
@@ -276,8 +284,8 @@ static bool GlassQuestSlotCenter(s32 slot, s32* cx, s32* cy, s32* radius) {
     GlassContentRect(&x0, &x1);
     areaW = (x1 - detailW) - x0;
     hexCx = x0 + areaW * 38 / 100 + sSlideOffset;
-    hexCy = 96;
-    hexR = 46;
+    hexCy = 104;
+    hexR = 42;
     *radius = 15;
     if (slot >= 0 && slot < 6) {
         f32 angle = -1.5708f + (f32)slot * 1.0472f;
@@ -304,8 +312,8 @@ static void GlassPanelRect(s32* x0, s32* y0, s32* x1, s32* y1) {
     GlassEdges(&left, &right);
     *x0 = (left + right) / 2 - 86;
     *x1 = (left + right) / 2 + 86;
-    *y0 = 62;
-    *y1 = 182;
+    *y0 = 54;
+    *y1 = 196;
 }
 
 static void GlassPanelButtonRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
@@ -314,12 +322,20 @@ static void GlassPanelButtonRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) 
     GlassPanelRect(&px0, &py0, &px1, &py1);
     *x0 = px0 + 16;
     *x1 = px1 - 16;
-    *y0 = py0 + 40 + index * 30;
-    *y1 = *y0 + 24;
+    *y0 = py0 + 38 + index * 27;
+    *y1 = *y0 + 22;
 }
 
+static s32 sSaveChoiceCount = 2;
+
 static s32 GlassPanelButtonCount(void) {
-    return (sPanelView == GLASS_PANEL_CONFIRM) ? 2 : 4;
+    if (sPanelView == GLASS_PANEL_CONFIRM || sPanelView == GLASS_PANEL_SAVE) {
+        return 2;
+    }
+    if (sPanelView == GLASS_PANEL_CONTINUE) {
+        return sSaveChoiceCount;
+    }
+    return 4;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -458,17 +474,26 @@ static void GlassIcon(PlayState* play, u16 item, s32 cx, s32 cy, s32 size, u8 ti
     if (item >= ARRAY_COUNT(gItemIcons) || gItemIcons[item] == NULL || size < 4) {
         return;
     }
+    // Quest icons (medallions, stones, dungeon items) are 24x24 textures;
+    // loading them as 32x32 shears them into diagonal stripes.
+    s32 texSize = (item >= ITEM_MEDALLION_FOREST && item <= ITEM_KEY_SMALL && item != ITEM_HEART_CONTAINER &&
+                   item != ITEM_HEART_PIECE)
+                      ? 24
+                      : 32;
+
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
-    // Upscaled detail icons stay crisp with point filtering; small grid icons smooth.
-    gDPSetTextureFilter(POLY_OPA_DISP++, (size > 40) ? G_TF_POINT : G_TF_BILERP);
+    // Upscaled 32x32 detail icons stay crisp with point filtering; 24x24
+    // quest icons and small grid icons smooth instead of chunking up.
+    gDPSetTextureFilter(POLY_OPA_DISP++, (size > 40 && texSize == 32) ? G_TF_POINT : G_TF_BILERP);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, tintR, tintG, tintB, alpha);
-    gDPLoadTextureBlock(POLY_OPA_DISP++, gItemIcons[item], G_IM_FMT_RGBA, G_IM_SIZ_32b, 32, 32, 0,
+    gDPLoadTextureBlock(POLY_OPA_DISP++, gItemIcons[item], G_IM_FMT_RGBA, G_IM_SIZ_32b, texSize, texSize, 0,
                         G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMIRROR | G_TX_WRAP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD,
                         G_TX_NOLOD);
     gSPWideTextureRectangle(POLY_OPA_DISP++, (cx - size / 2) << 2, (cy - size / 2) << 2, (cx + size / 2) << 2,
-                            (cy + size / 2) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10) * 32 / size, (1 << 10) * 32 / size);
+                            (cy + size / 2) << 2, G_TX_RENDERTILE, 0, 0, (1 << 10) * texSize / size,
+                            (1 << 10) * texSize / size);
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPPipeSync(POLY_OPA_DISP++);
@@ -566,17 +591,18 @@ static void GlassDrawHearts(PlayState* play, u8 alpha) {
     if (capacity < 0) {
         capacity = 0;
     }
-    // Ten small hearts per row above the rail, clear of the page title.
+    // Five hearts per row above the rail, clear of the page title (ten per
+    // row ran under the title and read as stacked red pixels).
     for (i = 0; i < capacity; i++) {
-        s32 row = i / 10;
-        s32 col = i % 10;
+        s32 row = i / 5;
+        s32 col = i % 5;
         f32 fill = 0.0f;
         if (gSaveContext.health >= (i + 1) * 16) {
             fill = 1.0f;
         } else if (gSaveContext.health > i * 16) {
             fill = (gSaveContext.health - i * 16 >= 8) ? 0.5f : 0.25f;
         }
-        GlassHeart(play, left + 9 + col * 8, 7 + row * 8, 3, fill, alpha);
+        GlassHeart(play, left + 10 + col * 11, 7 + row * 9, 4, fill, alpha);
     }
     // Rupees, top right
     {
@@ -903,7 +929,7 @@ static void GlassDrawEquipment(PlayState* play, u8 alpha) {
                 KaleidoScope_DrawDiamond(play, cx, cy + 18, 3, 140, 230, 150, alpha);
             }
             if (!owned) {
-                GlassTextFit(play, GlassText("Locked", "Terkunci"), cx, cy + 20, 44, 55, 190, 170, 150, alpha);
+                GlassTextFit(play, GlassText("Locked", "Terkunci"), cx, cy + 7, 30, 45, 230, 210, 180, alpha);
             }
         }
     }
@@ -989,7 +1015,7 @@ static void GlassDrawSongs(PlayState* play, u8 alpha) {
         s32 col = i / 6;
         s32 row = i % 6;
         s32 rx = x0 + sSlideOffset + col * ((x1 - x0) / 2);
-        s32 ry = GLASS_CONTENT_Y0 + 26 + row * 27;
+        s32 ry = GLASS_CONTENT_Y0 + 24 + row * 26;
         bool learned = CHECK_QUEST_ITEM(kSongs[i].questItem) != 0;
         s32 pitches[8];
         s32 pitchCount = 0;
@@ -1007,8 +1033,8 @@ static void GlassDrawSongs(PlayState* play, u8 alpha) {
         }
         OPEN_DISPS(play->state.gfxCtx);
         KaleidoScope_SetupFillState(play);
-        GlassFill(play, rx, ry, rx + (x1 - x0) / 2 - 8, ry + 23, 14, 16, 24, (u8)(alpha * 190 / 255));
-        GlassRectBorder(play, rx, ry, rx + (x1 - x0) / 2 - 8, ry + 23, 120, 94, 54, alpha);
+        GlassFill(play, rx, ry, rx + (x1 - x0) / 2 - 8, ry + 22, 14, 16, 24, (u8)(alpha * 190 / 255));
+        GlassRectBorder(play, rx, ry, rx + (x1 - x0) / 2 - 8, ry + 22, 120, 94, 54, alpha);
         gDPPipeSync(POLY_OPA_DISP++);
         CLOSE_DISPS(play->state.gfxCtx);
         KaleidoScope_FontDraw(play, learned ? kSongs[i].name : "???", -1, (rx + 6) * 4, ry + 2, 74,
@@ -1071,9 +1097,9 @@ static void GlassDrawCollection(PlayState* play, u8 alpha) {
     {
         s32 cx, cy, radius;
         GlassQuestSlotCenter(0, &cx, &cy, &radius);
-        // centre of the six medallions is 46 units below the top one
-        GlassHexagon(play, cx, cy + 46, 66, 18, 20, 30, (u8)(alpha * 200 / 255));
-        GlassHexagon(play, cx, cy + 46, 63, 12, 14, 22, (u8)(alpha * 200 / 255));
+        // centre of the six medallions is 42 units below the top one
+        GlassHexagon(play, cx, cy + 42, 60, 18, 20, 30, (u8)(alpha * 200 / 255));
+        GlassHexagon(play, cx, cy + 42, 57, 12, 14, 22, (u8)(alpha * 200 / 255));
     }
     for (i = 0; i < GLASS_QUEST_COUNT; i++) {
         s32 slot = sGlassQuestSlots[i];
@@ -1160,8 +1186,40 @@ static void GlassDrawMap(PlayState* play, u8 alpha) {
     KaleidoScope_SetupFillState(play);
     GlassFill(play, x0 + sSlideOffset, GLASS_CONTENT_Y0, x1 + sSlideOffset, GLASS_CONTENT_Y0 + 15, 14, 16, 24,
               (u8)(alpha * 230 / 255));
-    GlassTextFit(play, GlassText("Tap left / right to browse places", "Tap kiri / kanan untuk melihat tempat"),
-                 (x0 + x1) / 2 + sSlideOffset, GLASS_CONTENT_Y0 + 4, x1 - x0 - 16, 70, 222, 212, 186, alpha);
+    {
+        char buf[64];
+        s32 point = play->pauseCtx.cursorPoint[PAUSE_WORLD_MAP];
+        s32 visited = 0;
+        s32 i;
+
+        for (i = 0; i < 12; i++) {
+            if (play->pauseCtx.worldMapPoints[i] != 0) {
+                visited++;
+            }
+        }
+        if (point < 0 || point > 11) {
+            point = 0;
+        }
+        snprintf(buf, sizeof(buf), "%s  %d / %d", GlassText("Tap left / right to browse places",
+                                                             "Tap kiri / kanan untuk melihat tempat"),
+                 (int)point + 1, (int)visited);
+        GlassTextFit(play, buf, (x0 + x1) / 2 + sSlideOffset, GLASS_CONTENT_Y0 + 4, x1 - x0 - 16, 70, 222, 212, 186,
+                     alpha);
+        // Edge arrow chips: the tap targets, drawn where they are tapped.
+        for (i = 0; i < 2; i++) {
+            s32 cx = (i == 0) ? x0 + 16 + sSlideOffset : x1 - 16 + sSlideOffset;
+            s32 cy = (GLASS_CONTENT_Y0 + GLASS_CONTENT_Y1) / 2;
+            s32 dir = (i == 0) ? -1 : 1;
+            s32 r;
+
+            GlassDisc(play, cx, cy, 12, 14, 16, 24, (u8)(alpha * 220 / 255));
+            GlassRing(play, cx, cy, 13, 2, 236, 200, 116, alpha);
+            for (r = 0; r < 5; r++) {
+                GlassFill(play, cx + dir * (4 - r), cy - 4 + r, cx + dir * (5 - r), cy - 3 + r, 255, 244, 214, alpha);
+                GlassFill(play, cx + dir * (4 - r), cy + 4 - r, cx + dir * (5 - r), cy + 5 - r, 255, 244, 214, alpha);
+            }
+        }
+    }
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
     // The map itself (dungeon/world, cursor, marks) inside the Glass frame, shifted
@@ -1180,11 +1238,14 @@ static void GlassDrawPanel(PlayState* play, u8 alpha) {
     GlassPanelRect(&px0, &py0, &px1, &py1);
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
-    GlassFill(play, left, 0, right, SCREEN_HEIGHT, 4, 5, 8, (u8)(alpha * 170 / 255));
+    GlassFill(play, left, 0, right, SCREEN_HEIGHT, 4, 5, 8, (u8)(alpha * 235 / 255));
     GlassFill(play, px0, py0, px1, py1, 14, 16, 24, alpha);
     GlassRectBorder(play, px0, py0, px1, py1, 236, 200, 116, alpha);
-    title = (sPanelView == GLASS_PANEL_CONFIRM) ? GlassText("Load this file?", "Muat file ini?")
-                                                : GlassText("Load file", "Muat file");
+    title = (sPanelView == GLASS_PANEL_CONFIRM)  ? GlassText("Load this file?", "Muat file ini?")
+            : (sPanelView == GLASS_PANEL_SAVE)   ? GlassText("Would you like to save?", "Simpan permainan?")
+            : (sPanelView == GLASS_PANEL_CONTINUE)
+                ? (sSaveChoiceCount == 1 ? GlassText("Saved!", "Tersimpan!") : GlassText("Continue?", "Lanjutkan?"))
+                : GlassText("Load file", "Muat file");
     GlassTextFit(play, title, (px0 + px1) / 2, py0 + 12, px1 - px0 - 12, 100, 255, 244, 214, alpha);
     if (sPanelView == GLASS_PANEL_CONFIRM) {
         char buf[32];
@@ -1206,6 +1267,18 @@ static void GlassDrawPanel(PlayState* play, u8 alpha) {
                 usable = KaleidoScope_MapSidebarSlotUsable(i);
             } else {
                 label = GlassText("Back", "Kembali");
+            }
+        } else if (sPanelView == GLASS_PANEL_SAVE) {
+            label = (i == 0) ? GlassText("Yes", "Ya") : GlassText("No", "Tidak");
+        } else if (sPanelView == GLASS_PANEL_CONTINUE) {
+            if (sSaveChoiceCount == 1) {
+                label = GlassText("Continue", "Lanjutkan");
+            } else if (sSaveChoiceCount == 3) {
+                label = (i == 0)   ? GlassText("Continue", "Lanjutkan")
+                        : (i == 1) ? GlassText("Restart", "Ulangi")
+                                   : GlassText("Return to Spawn", "Kembali ke Awal");
+            } else {
+                label = (i == 0) ? GlassText("Continue", "Lanjutkan") : GlassText("Return to Spawn", "Kembali ke Awal");
             }
         } else {
             label = (i == 0) ? GlassText("Load", "Muat") : GlassText("Cancel", "Batal");
@@ -1256,7 +1329,30 @@ void KaleidoScope_GlassDraw(PlayState* play) {
     GlassDrawRail(play, alpha);
     GlassDrawBar(play, alpha);
     if (pauseCtx->state == 7) {
-        return; // save prompt draws over this chrome
+        // The save prompt is a Glass panel, not the blue textbox: sync the
+        // panel view with the prompt state machine and draw it over chrome.
+        if (pauseCtx->unk_1EC == 4) {
+            sPanelView = GLASS_PANEL_CONTINUE;
+        } else if (pauseCtx->unk_1EC <= 1) {
+            sPanelView = GLASS_PANEL_SAVE;
+        }
+        if (sPanelView == GLASS_PANEL_SAVE || sPanelView == GLASS_PANEL_CONTINUE) {
+            GlassSaveSync(play);
+            GlassDrawPanel(play, alpha);
+        }
+        return;
+    }
+    if (sPanelView == GLASS_PANEL_SAVE || sPanelView == GLASS_PANEL_CONTINUE) {
+        sPanelView = GLASS_PANEL_NONE; // prompt finished: back to the page
+        sZone = GLASS_ZONE_CONTENT;
+    }
+    if (sPendingPage >= 0 || sPanelView != GLASS_PANEL_NONE) {
+        // Stepping between tabs draws chrome only (intermediate pages used
+        // to flash/ghost), and an open panel replaces the page under it.
+        if (sPanelView != GLASS_PANEL_NONE) {
+            GlassDrawPanel(play, alpha);
+        }
+        return;
     }
     switch (pauseCtx->pageIndex) {
         case PAUSE_ITEM:
@@ -1420,6 +1516,42 @@ static void GlassEquipPreviewCommit(PlayState* play) {
     }
 }
 
+// Mirror the save prompt state machine (BetterSaveMenu or vanilla) in the
+// Glass panel: how many choices it has, and keep its choice in sync.
+static void GlassSaveSync(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    bool betterSave = CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) != 0;
+
+    if (pauseCtx->unk_1EC == 4 && !betterSave) {
+        sSaveChoiceCount = 1; // vanilla "saved" confirmation
+    } else if (pauseCtx->unk_1EC == 4) {
+        s16 scene = gSaveContext.savedSceneNum;
+        bool dungeon = scene == SCENE_DEKU_TREE || scene == SCENE_DEKU_TREE_BOSS || scene == SCENE_DODONGOS_CAVERN ||
+                       scene == SCENE_DODONGOS_CAVERN_BOSS || scene == SCENE_JABU_JABU ||
+                       scene == SCENE_JABU_JABU_BOSS || scene == SCENE_FOREST_TEMPLE ||
+                       scene == SCENE_FOREST_TEMPLE_BOSS || scene == SCENE_FIRE_TEMPLE ||
+                       scene == SCENE_FIRE_TEMPLE_BOSS || scene == SCENE_WATER_TEMPLE ||
+                       scene == SCENE_WATER_TEMPLE_BOSS || scene == SCENE_SPIRIT_TEMPLE ||
+                       scene == SCENE_SPIRIT_TEMPLE_BOSS || scene == SCENE_SHADOW_TEMPLE ||
+                       scene == SCENE_SHADOW_TEMPLE_BOSS || scene == SCENE_BOTTOM_OF_THE_WELL ||
+                       scene == SCENE_GERUDO_TRAINING_GROUND || scene == SCENE_ICE_CAVERN ||
+                       scene == SCENE_INSIDE_GANONS_CASTLE || scene == SCENE_GANONS_TOWER ||
+                       scene == SCENE_GANONS_TOWER_COLLAPSE_EXTERIOR || scene == SCENE_GANONS_TOWER_COLLAPSE_INTERIOR ||
+                       scene == SCENE_GANONDORF_BOSS || scene == SCENE_GANON_BOSS ||
+                       scene == SCENE_INSIDE_GANONS_CASTLE_COLLAPSE;
+        sSaveChoiceCount = (dungeon || CVarGetInteger(CVAR_ENHANCEMENT("RememberSaveLocation"), 0) != 0) ? 3 : 2;
+    } else {
+        sSaveChoiceCount = 2;
+    }
+    if (sPanelIndex < 0) {
+        sPanelIndex = 0;
+    } else if (sPanelIndex >= GlassPanelButtonCount()) {
+        sPanelIndex = GlassPanelButtonCount() - 1;
+    }
+    play->msgCtx.choiceIndex = (u8)sPanelIndex;
+    pauseCtx->promptChoice = (s16)sPanelIndex;
+}
+
 static void GlassPanelActivate(PlayState* play) {
     if (sPanelView == GLASS_PANEL_SLOTS) {
         if (sPanelIndex < 3) {
@@ -1445,11 +1577,24 @@ static void GlassPanelActivate(PlayState* play) {
             sPanelIndex = sPanelSlot;
             GlassSfx(NA_SE_SY_CANCEL);
         }
+    } else if (sPanelView == GLASS_PANEL_SAVE || sPanelView == GLASS_PANEL_CONTINUE) {
+        GlassSaveSync(play);
+        GlassSfx(NA_SE_SY_DECIDE);
+        GlassInject(play, BTN_A); // the prompt state machine advances on A
+        if (sPanelView == GLASS_PANEL_SAVE && sPanelIndex == 0) {
+            sPanelIndex = 0; // Continue panel starts on Continue
+        }
     }
 }
 
 static void GlassBack(PlayState* play) {
-    if (sPanelView == GLASS_PANEL_CONFIRM) {
+    if (sPanelView == GLASS_PANEL_SAVE) {
+        sPanelIndex = 1; // No
+        GlassPanelActivate(play);
+    } else if (sPanelView == GLASS_PANEL_CONTINUE) {
+        sPanelIndex = 0; // Continue
+        GlassPanelActivate(play);
+    } else if (sPanelView == GLASS_PANEL_CONFIRM) {
         sPanelView = GLASS_PANEL_SLOTS;
         sPanelIndex = sPanelSlot;
         GlassSfx(NA_SE_SY_CANCEL);
@@ -1499,6 +1644,9 @@ static void GlassBarActivate(PlayState* play, s32 index) {
             }
             break;
         case 1:
+            sPanelView = GLASS_PANEL_SAVE;
+            sPanelIndex = 0;
+            sZone = GLASS_ZONE_PANEL;
             KaleidoScope_MapSidebarOpenSavePrompt(play);
             break;
         case 2:
@@ -1599,6 +1747,34 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
     if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 7) {
         KaleidoScope_EquipTimerTick(play); // equipment equip timer normally ticks in the old draw
     }
+    if (pauseCtx->state == 7) {
+        // Save prompt panel: gamepad moves/activates, B always steps out
+        // (No on the save question, Continue after saving).
+        s32 press7 = input->press.button;
+
+        if (sPanelView != GLASS_PANEL_SAVE && sPanelView != GLASS_PANEL_CONTINUE) {
+            sPanelView = (pauseCtx->unk_1EC == 4) ? GLASS_PANEL_CONTINUE : GLASS_PANEL_SAVE;
+            sPanelIndex = 0;
+            sZone = GLASS_ZONE_PANEL;
+        }
+        GlassSaveSync(play);
+        if (CHECK_BTN_ALL(press7, BTN_DUP) || pauseCtx->stickRelY > 30) {
+            sPanelIndex = (sPanelIndex + GlassPanelButtonCount() - 1) % GlassPanelButtonCount();
+            GlassSfx(NA_SE_SY_CURSOR);
+        } else if (CHECK_BTN_ALL(press7, BTN_DDOWN) || pauseCtx->stickRelY < -30) {
+            sPanelIndex = (sPanelIndex + 1) % GlassPanelButtonCount();
+            GlassSfx(NA_SE_SY_CURSOR);
+        }
+        GlassSaveSync(play);
+        if (CHECK_BTN_ALL(press7, BTN_B)) {
+            input->press.button &= ~BTN_B;
+            input->cur.button &= ~BTN_B;
+            GlassBack(play);
+        } else if (CHECK_BTN_ALL(press7, BTN_A)) {
+            GlassSaveSync(play); // A itself advances the prompt
+        }
+        return;
+    }
     if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0) {
         return;
     }
@@ -1641,7 +1817,7 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
         pauseCtx->cursorSpecialPos = 0;
     }
 
-    press = input->press.button;
+    press = input->press.button; // capture B before consuming it below
     if (CHECK_BTN_ALL(press, BTN_B)) {
         // Glass owns B in pause: consume it so the vanilla update does not
         // also open the save prompt on the same press (double action).
@@ -1802,6 +1978,12 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
     }
     // B keeps its vanilla meaning (save prompt) outside Glass sub-views; the
     // contextual Back is the touch Back pill / bar button.
+    if (CHECK_BTN_ALL(press, BTN_B)) {
+        sPanelView = GLASS_PANEL_SAVE;
+        sPanelIndex = 0;
+        sZone = GLASS_ZONE_PANEL;
+        KaleidoScope_MapSidebarOpenSavePrompt(play);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1996,7 +2178,7 @@ void KaleidoScope_GlassTouchUpdate(PlayState* play) {
         sTouchGestureActive = false;
         return;
     }
-    if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && sPendingPage < 0) {
+    if ((pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && sPendingPage < 0) || pauseCtx->state == 7) {
         s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
         s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
         float nx, ny;
@@ -2048,7 +2230,9 @@ void KaleidoScope_GlassTouchUpdate(PlayState* play) {
                             }
                         }
                         index = (index + ((dx < 0.0f) ? 1 : 3)) % 4;
-                        GlassGoToPage(play, order[index]);
+                        if (pauseCtx->state == 6) {
+                            GlassGoToPage(play, order[index]);
+                        }
                     } else if (sTouchMaxDevX <= 14.0f && sTouchMaxDevY <= 14.0f) {
                         GlassHandleTap(play, sTouchDownX, sTouchDownY);
                     }
@@ -2069,7 +2253,11 @@ void KaleidoScope_GlassTouchUpdate(PlayState* play) {
                     sDeferredAction = action;
                 }
             } else if (pauseCtx->state == 7) {
-                GlassInject(play, (action == TOUCH_MENU_ACTION_BACK) ? BTN_B : BTN_A);
+                if (action == TOUCH_MENU_ACTION_BACK) {
+                    GlassBack(play); // No / Continue: Back always exits the prompt
+                } else {
+                    GlassPanelActivate(play);
+                }
             } else if (action == TOUCH_MENU_ACTION_BACK) {
                 GlassBack(play);
             } else if (action == TOUCH_MENU_ACTION_OK) {

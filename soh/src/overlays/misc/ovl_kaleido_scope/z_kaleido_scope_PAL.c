@@ -6720,7 +6720,7 @@ bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
     pauseCtx->nameDisplayTimer = 0;
 
     if (sInDungeonScene) {
-        dir = dirY;
+        dir = (dirY != 0) ? dirY : dirX; // left/right taps step floors too
         if (dir == 0) {
             return false;
         }
@@ -6768,11 +6768,13 @@ bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
     if (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] < 0 || pauseCtx->cursorPoint[PAUSE_WORLD_MAP] > 11) {
         pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (dir > 0) ? -1 : 12;
     }
-    for (i = pauseCtx->cursorPoint[PAUSE_WORLD_MAP] + dir; i >= 0 && i <= 11; i += dir) {
-        if (pauseCtx->worldMapPoints[i] != 0) {
-            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (s16)i;
-            pauseCtx->cursorItem[PAUSE_MAP] = (u16)i;
-            pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(i + 0x1F);
+    for (i = 1; i <= 12; i++) { // wrap around both ends of the point list
+        s32 point = (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] + dir * i + 24) % 12;
+
+        if (pauseCtx->worldMapPoints[point] != 0) {
+            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (s16)point;
+            pauseCtx->cursorItem[PAUSE_MAP] = (u16)point;
+            pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(point + 0x1F);
             return true;
         }
     }
@@ -7763,17 +7765,14 @@ void KaleidoScope_Draw(PlayState* play) {
         u16 bgAlpha = (pauseCtx->alpha > 255) ? 255 : pauseCtx->alpha;
 
         KaleidoScope_SetView(pauseCtx, 0.0f, 0.0f, 64.0f);
+        // Per-page interpolation child: without it frame interpolation mixes
+        // the old and new page display lists (tab-change ghosting).
+        FrameInterpolation_RecordOpenChild(NULL, 6000 + pauseCtx->pageIndex);
         KaleidoScope_GlassDrawBackdrop(play, (u8)bgAlpha);
         KaleidoScope_GlassDraw(play);
-        if (pauseCtx->state == 7) {
-            // Save prompt over the Glass backdrop. BetterSaveMenu (default) draws
-            // its own prompt and suppresses this one via VB_DRAW_SAVE_MENU.
-            sGlassPromptOnly = true;
-            Gfx_SetupDL_42Opa(play->state.gfxCtx);
-            KaleidoScope_InitVertices(play, play->state.gfxCtx);
-            KaleidoScope_DrawPages(play, play->state.gfxCtx);
-            sGlassPromptOnly = false;
-        }
+        FrameInterpolation_RecordCloseChild();
+        // State 7 (save prompt) is drawn as a Glass panel by GlassDraw; the
+        // vanilla prompt and the blue textbox stay suppressed there.
         // The Map page / save prompt allocated frame-arena vertices above; the
         // display list already captured them. Null the fields so the vanilla
         // state-6 update on the next frame cannot write through a stale arena

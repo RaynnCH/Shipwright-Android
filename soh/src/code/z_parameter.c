@@ -5270,8 +5270,8 @@ void Interface_Draw(PlayState* play) {
     // over it (native touch off / transitions) stacked on the title.
     extern bool KaleidoScope_GlassEnabled(void);
     bool glassPause = KaleidoScope_GlassEnabled() &&
-                      (play->pauseCtx.state == 4 || play->pauseCtx.state == 5 || play->pauseCtx.state == 6 ||
-                       play->pauseCtx.state == 7 || play->pauseCtx.state == 0x12);
+                      (play->pauseCtx.state == 3 || play->pauseCtx.state == 4 || play->pauseCtx.state == 5 ||
+                       play->pauseCtx.state == 6 || play->pauseCtx.state == 7 || play->pauseCtx.state == 0x12);
     bool hideHudForMapTab = Interface_HideHudForMapTab(play) || TouchMenu_PauseActive() || glassPause;
     // Remake controls: the item in focus (screen corner) is hidden while paused, or per tab with the tabbed pause menu.
     bool hideCButtons = play->pauseCtx.state != 0;

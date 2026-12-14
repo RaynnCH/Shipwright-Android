@@ -4390,7 +4390,15 @@ void Message_Draw(PlayState* play) {
     if (!GameInteractor_NoUIActive()) {
         gSPDisplayList(OVERLAY_DISP++, plusOne);
     }
-    Message_DrawMain(play, &plusOne);
+    {
+        // Glass pause draws its own save panel; the blue save textbox would
+        // cover it and its Yes/No cannot be tapped.
+        extern bool KaleidoScope_GlassEnabled(void);
+
+        if (!(play->pauseCtx.state == 7 && KaleidoScope_GlassEnabled())) {
+            Message_DrawMain(play, &plusOne);
+        }
+    }
     gSPEndDisplayList(plusOne++);
     Graph_BranchDlist(polyOpaP, plusOne);
     POLY_OPA_DISP = plusOne;
