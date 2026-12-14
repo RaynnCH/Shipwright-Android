@@ -191,7 +191,7 @@ static void GlassEquipLayout(s32* ovalCx, s32* ovalCy, s32* ovalHw, s32* ovalHh,
     *ovalCx = x0 + (*detailX - x0) / 2 + sSlideOffset;
     *ovalCy = (GLASS_CONTENT_Y0 + GLASS_CONTENT_Y1) / 2;
     *ovalHw = 40;
-    *ovalHh = 68;
+    *ovalHh = 64;
 }
 
 // Category rows: 0 sword (top), 1 shield (right), 2 tunic (left), 3 boots (bottom)
@@ -217,8 +217,8 @@ static void GlassEquipCategoryCenter(s32 category, s32* cx, s32* cy) {
             *cy = ovalCy + ovalHh + 2;
             break;
     }
-    if (*cy < GLASS_CONTENT_Y0 + 14) {
-        *cy = GLASS_CONTENT_Y0 + 14;
+    if (*cy < GLASS_CONTENT_Y0 + 28) {
+        *cy = GLASS_CONTENT_Y0 + 28;
     }
     if (*cy > GLASS_CONTENT_Y1 - 14) {
         *cy = GLASS_CONTENT_Y1 - 14;
@@ -244,8 +244,8 @@ static void GlassEquipChoiceCenter(s32 category, s32 col, s32* cx, s32* cy) {
     if (*cx > detailX - 18) {
         *cx = detailX - 18;
     }
-    if (*cy < GLASS_CONTENT_Y0 + 14) {
-        *cy = GLASS_CONTENT_Y0 + 14;
+    if (*cy < GLASS_CONTENT_Y0 + 28) {
+        *cy = GLASS_CONTENT_Y0 + 28;
     }
     if (*cy > GLASS_CONTENT_Y1 - 14) {
         *cy = GLASS_CONTENT_Y1 - 14;
@@ -627,34 +627,14 @@ static void GlassDrawRail(PlayState* play, u8 alpha) {
         }
         GlassDisc(play, cx, cy, 9, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
         GlassRing(play, cx, cy, 10, focused ? 2 : 1, 236, 200, 116, alpha);
-        // Filled glyph per tab (polygon shapes, no disc texture)
-        switch (i) {
-            case 0: // Collection: hexagon medallion
-                GlassHexagon(play, cx, cy, 6, 236, 200, 116, alpha);
-                GlassHexagon(play, cx, cy, 3, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
-                break;
-            case 1: // Equipment: shield
-                GlassFill(play, cx - 5, cy - 6, cx + 6, cy + 1, 236, 200, 116, alpha);
-                GlassFill(play, cx - 3, cy + 1, cx + 4, cy + 4, 236, 200, 116, alpha);
-                GlassFill(play, cx - 1, cy + 4, cx + 2, cy + 7, 236, 200, 116, alpha);
-                break;
-            case 2: // Items: pouch diamond
-                KaleidoScope_DrawDiamond(play, cx, cy + 1, 6, 236, 200, 116, alpha);
-                GlassFill(play, cx - 3, cy - 8, cx + 4, cy - 5, 236, 200, 116, alpha);
-                break;
-            case 3: // Map: pin
-                GlassDisc(play, cx, cy - 2, 5, 236, 200, 116, alpha);
-                GlassDisc(play, cx, cy - 2, 2, active ? 92 : 24, active ? 68 : 28, active ? 40 : 38, alpha);
-                GlassFill(play, cx - 1, cy + 2, cx + 2, cy + 8, 236, 200, 116, alpha);
-                break;
-            default: // Journal: book
-                GlassFill(play, cx - 6, cy - 6, cx, cy + 7, 236, 200, 116, alpha);
-                GlassFill(play, cx + 1, cy - 6, cx + 7, cy + 7, 190, 154, 92, alpha);
-                GlassFill(play, cx - 4, cy - 3, cx - 1, cy - 2, 60, 44, 24, alpha);
-                GlassFill(play, cx - 4, cy, cx - 1, cy + 1, 60, 44, 24, alpha);
-                break;
+        // Texture item icons (bilinear 32x32) instead of scanline glyphs: smooth rail.
+        {
+            static const u16 railIcons[GLASS_RAIL_COUNT] = { ITEM_MEDALLION_FOREST, ITEM_SHIELD_HYLIAN,
+                                                             ITEM_BOMB_BAG_20, ITEM_DUNGEON_MAP, ITEM_LETTER_ZELDA };
+            u8 tint = active ? 255 : 175;
+            GlassIcon(play, railIcons[i], cx, cy, 17, tint, tint, tint, alpha);
         }
-        GlassTextFit(play, KaleidoScope_GlassLabel(i), cx, y0 + 20, GLASS_RAIL_W - 2, 62, active ? 255 : 190,
+        GlassTextFit(play, KaleidoScope_GlassLabel(i), cx, y0 + 21, GLASS_RAIL_W - 2, 68, active ? 255 : 190,
                      active ? 244 : 176, active ? 214 : 146, alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
@@ -1186,7 +1166,7 @@ static void GlassDrawMap(PlayState* play, u8 alpha) {
     CLOSE_DISPS(play->state.gfxCtx);
     // The map itself (dungeon/world, cursor, marks) inside the Glass frame, shifted
     // right to clear the rail. No old page sections, no old sidebar.
-    KaleidoScope_GlassDrawMapContent(play, 16.0f + (f32)sSlideOffset);
+    KaleidoScope_GlassDrawMapContent(play, 30.0f + (f32)sSlideOffset);
 }
 
 static void GlassDrawPanel(PlayState* play, u8 alpha) {
