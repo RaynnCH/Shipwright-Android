@@ -472,6 +472,95 @@ void DrawParchmentMinimap() {
                           ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), IM_COL32(230, 201, 122, (int)(220.0f * alpha)));
 }
 
+// ---- Quick-select size slider -------------------------------------------------
+// Shown at the top centre of the HUD while the quick select is open (touch style
+// only: it is dragged with a second finger while LB stays held, see
+// IntegratedTouchView). The chosen scale enlarges / shrinks the strip and the
+// ring live and is persisted in the CVar on release; there is deliberately no
+// menu setting for it. Keep the range and the slider geometry in sync with
+// RemakeControls.cpp (clamp) and IntegratedTouchView.java (touch hit zone).
+namespace {
+constexpr float kQuickSizeMin = 0.70f;
+constexpr float kQuickSizeMax = 1.80f;
+constexpr float kQuickSizeDefault = 1.25f;
+
+// Current scale. Also consumes a pending slider value from the touch overlay:
+// applied to the CVar immediately (so this very frame already draws at the new
+// size) and saved to disk only on commit (finger released), not per drag step.
+float QuickSelectScale() {
+    int percent = 0;
+    bool commit = false;
+    if (RemakeControls_TouchSizePoll(&percent, &commit)) {
+        CVarSetFloat(CVAR_ENHANCEMENT("RemakeQuickSelectSize"), percent / 100.0f);
+        if (commit) {
+            auto context = Ship::Context::GetRawInstance();
+            if (context && context->GetWindow() && context->GetWindow()->GetGui()) {
+                context->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        }
+    }
+    const float scale = CVarGetFloat(CVAR_ENHANCEMENT("RemakeQuickSelectSize"), kQuickSizeDefault);
+    return fminf(kQuickSizeMax, fmaxf(kQuickSizeMin, scale));
+}
+
+// Distance between strip slot centres at this scale. Capped so the two slots
+// either side of the centre (plus half a slot) stay on screen on narrower
+// displays; the slot itself always uses the full scale. Same formula in
+// IntegratedTouchView.stripSpacing.
+float QuickStripSpacing(float W, float H, float scale) {
+    const float cap = fmaxf(0.18f, W / (4.0f * H) - 0.042f * scale);
+    return H * fminf(0.266f * scale, cap);
+}
+
+// Ring radius at this scale: grows with the slider but stops at 0.34H so the
+// top slot stays below the slider pill as much as possible. Same formula in
+// IntegratedTouchView.ringIndexAt.
+float QuickRingRadius(float H, float scale) {
+    return H * fminf(0.30f * scale, 0.34f);
+}
+
+// The slider pill: "Size  -  [track]  +  125%". Geometry (fractions of H,
+// centre x = W/2, centre y = 0.0825H) is mirrored by the touch hit zone in
+// IntegratedTouchView (sliderBegin / sliderApply): track from -0.21H to +0.21H
+// maps to kQuickSizeMin..kQuickSizeMax, the - / + buttons step by 5%.
+void DrawQuickSizeSlider(ImDrawList* dl, ImVec2 vpPos, float W, float H, float scale) {
+    if (!RemakeControls_TouchQuickActive()) {
+        return; // gamepad / keyboard carousel: no finger to drag it with
+    }
+    const float cx = vpPos.x + W * 0.5f;
+    const float cy = vpPos.y + H * 0.0825f;
+    const float halfW = H * 0.42f;
+    const float halfH = H * 0.0425f;
+    const ImVec2 mn(cx - halfW, cy - halfH);
+    const ImVec2 mx(cx + halfW, cy + halfH);
+    const int a = (int)(255.0f * sFade);
+    dl->AddRectFilled(mn, mx, IM_COL32(13, 16, 24, (int)(225.0f * sFade)), halfH);
+    dl->AddRect(mn, mx, IM_COL32(230, 201, 122, (int)(230.0f * sFade)), halfH, 0, fmaxf(1.2f, H * 0.003f));
+
+    const float fs = H * 0.034f;
+    DrawTextCentered(dl, "Size", ImVec2(cx - H * 0.345f, cy), fs, IM_COL32(255, 244, 214, a));
+    DrawTextCentered(dl, "-", ImVec2(cx - H * 0.265f, cy), H * 0.044f, IM_COL32(255, 255, 255, a));
+    DrawTextCentered(dl, "+", ImVec2(cx + H * 0.265f, cy), H * 0.044f, IM_COL32(255, 255, 255, a));
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d%%", (int)(scale * 100.0f + 0.5f));
+    DrawTextCentered(dl, buf, ImVec2(cx + H * 0.345f, cy), fs, IM_COL32(255, 244, 214, a));
+
+    // Track with the filled part and the knob at the current value.
+    const float trackL = cx - H * 0.21f;
+    const float trackR = cx + H * 0.21f;
+    const float trackH = fmaxf(2.0f, H * 0.010f);
+    const float t = (scale - kQuickSizeMin) / (kQuickSizeMax - kQuickSizeMin);
+    const float knobX = trackL + t * (trackR - trackL);
+    dl->AddRectFilled(ImVec2(trackL, cy - trackH * 0.5f), ImVec2(trackR, cy + trackH * 0.5f),
+                      IM_COL32(255, 255, 255, (int)(60.0f * sFade)), trackH * 0.5f);
+    dl->AddRectFilled(ImVec2(trackL, cy - trackH * 0.5f), ImVec2(knobX, cy + trackH * 0.5f),
+                      IM_COL32(240, 200, 110, a), trackH * 0.5f);
+    const float knobR = H * 0.026f;
+    dl->AddCircleFilled(ImVec2(knobX, cy), knobR, IM_COL32(255, 244, 214, a), 24);
+    dl->AddCircle(ImVec2(knobX, cy), knobR, IM_COL32(150, 118, 66, a), 24, fmaxf(1.0f, H * 0.003f));
+}
+} // namespace
+
 void RemakeControlsOverlay_Draw() {
     DrawParchmentMinimap();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
@@ -494,6 +583,7 @@ void RemakeControlsOverlay_Draw() {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
+    const float quickScale = QuickSelectScale(); // HUD size slider value (also applies a pending drag)
 
     // Darkened background (the blur comes in a separate step)
     dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + W, vp->Pos.y + H), IM_COL32(0, 0, 0, (int)(165.0f * sFade)));
@@ -513,7 +603,7 @@ void RemakeControlsOverlay_Draw() {
         // No usable item: shows an empty slot in the center instead of just darkening the screen
         const float ecx = vp->Pos.x + W * 0.5f;
         const float ecy = vp->Pos.y + H * 0.47f;
-        const float esize = H * 0.168f * 1.12f;
+        const float esize = H * 0.168f * 1.12f * quickScale;
         const float ehalf = esize * 0.5f;
         const ImVec2 emn(ecx - ehalf, ecy - ehalf);
         const ImVec2 emx(ecx + ehalf, ecy + ehalf);
@@ -525,6 +615,7 @@ void RemakeControlsOverlay_Draw() {
         dl->AddRect(ImVec2(emn.x + einset, emn.y + einset), ImVec2(emx.x - einset, emx.y - einset),
                     IM_COL32(96, 78, 50, (int)(170.0f * sFade)), eround, 0, 1.0f);
         dl->AddRect(emn, emx, IM_COL32(255, 255, 255, ea), eround, 0, 3.0f);
+        DrawQuickSizeSlider(dl, vp->Pos, W, H, quickScale);
         return;
     }
     if (sel < 0) {
@@ -534,12 +625,14 @@ void RemakeControlsOverlay_Draw() {
     if (RemakeControls_TouchRingActive()) {
         // Touch quick-select ring (Android ReDemake touch style). Fixed ring: item i sits at angle
         // -90 deg + 360 deg * i / count (clockwise from the top). Keep the geometry in sync with
-        // IntegratedTouchView.ringIndexAt (centre = screen centre, radius = 0.30 * H).
+        // IntegratedTouchView.ringIndexAt (centre = screen centre, radius from QuickRingRadius,
+        // i.e. 0.30 * H at 100% size, capped at 0.34 * H).
         const float rcx = vp->Pos.x + W * 0.5f;
         const float rcy = vp->Pos.y + H * 0.5f;
-        const float R = H * 0.30f;
+        const float R = QuickRingRadius(H, quickScale);
         const float kTwoPi = 6.2831853f;
-        const float slotSize = fminf(H * 0.169f, kTwoPi * R / (float)count * 0.98f);
+        // Slot grows with the slider, still capped so neighbouring slots do not overlap.
+        const float slotSize = fminf(H * 0.169f * quickScale, kTwoPi * R / (float)count * 0.98f);
         const int fadeR = (int)(255.0f * sFade);
         dl->AddCircle(ImVec2(rcx, rcy), R, IM_COL32(230, 201, 122, (int)(120.0f * sFade)), 96, 2.0f);
         auto ringPos = [&](int i) {
@@ -594,6 +687,7 @@ void RemakeControlsOverlay_Draw() {
         }
         DrawTextCentered(dl, "Tap an item, or slide across the ring", ImVec2(rcx, rcy + H * 0.06f), H * 0.03f,
                          IM_COL32(230, 215, 170, (int)(210.0f * sFade)));
+        DrawQuickSizeSlider(dl, vp->Pos, W, H, quickScale);
         return;
     }
 
@@ -628,9 +722,9 @@ void RemakeControlsOverlay_Draw() {
     // Proportional measures relative to screen height (values taken from the reference image, 1080p)
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.47f;
-    const float slotBase = H * 0.168f; // side of a regular slot (~25% larger)
-    const float spacing = H * 0.266f;  // distance between slot centers (keep in
-                                       // sync with IntegratedTouchView.stripOffsetAt)
+    const float slotBase = H * 0.168f * quickScale; // side of a regular slot (HUD size slider)
+    const float spacing = QuickStripSpacing(W, H, quickScale); // distance between slot centers
+                                       // (keep in sync with IntegratedTouchView.stripSpacing)
 
     auto drawSlot = [&](int pos) {
         const int idx = ((pos % count) + count) % count;
@@ -733,7 +827,9 @@ void RemakeControlsOverlay_Draw() {
 
     // Arrows on both sides of the selected slot
     {
-        const float ax = slotBase * 0.80f;
+        // Capped by the spacing so the arrows stay clear of the neighbouring
+        // slots when the size slider is near its maximum.
+        const float ax = fminf(slotBase * 0.80f, spacing * 0.62f);
         const float aw = slotBase * 0.08f;
         const float ah = slotBase * 0.20f;
         const ImU32 col = IM_COL32(255, 255, 255, fadeA);
@@ -843,6 +939,8 @@ void RemakeControlsOverlay_Draw() {
         DrawTextCentered(dl, sortKey, kc, r * (sortKey[1] != '\0' ? 0.95f : 1.45f),
                          IM_COL32(30, 30, 30, fadeA));
     }
+
+    DrawQuickSizeSlider(dl, vp->Pos, W, H, quickScale);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

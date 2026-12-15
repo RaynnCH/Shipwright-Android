@@ -39,6 +39,15 @@ void RemakeControls_GetRingInfo(int* count, int* sel);
 void RemakeControls_TouchSelect(int index);
 // Is the touch ring (Android ReDemake touch style) replacing the item strip?
 bool RemakeControls_TouchRingActive();
+// Quick-select size slider (drawn on the HUD while the quick select is open, touch style only):
+// the Android overlay sends the chosen size in percent (70..180) while the slider is dragged
+// (commit=false, applied live) and once more on release (commit=true, persisted to the CVar).
+void RemakeControls_TouchSetSizePercent(int percent, bool commit);
+// Current size in percent: the pending slider value if one is waiting, else the persisted CVar.
+int RemakeControls_QuickSelectSizePercent();
+// Overlay side: takes a pending slider value (false when none). The overlay applies it to the
+// CVar and saves the console variables when commit is true.
+bool RemakeControls_TouchSizePoll(int* percent, bool* commit);
 // Is the ReDemake touch style on (quick select is touch-operated, ring or slide)?
 bool RemakeControls_TouchQuickActive();
 // Does the item in this inventory slot apply to Link's current age?

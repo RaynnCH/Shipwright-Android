@@ -26,6 +26,14 @@ s32 Player_InCsMode(PlayState* play);
 // Carousel sorting: 0 = inventory slot order, 1 = grouped by type
 #define CVAR_REMAKE_SORT_NAME CVAR_ENHANCEMENT("RemakeControlsSortByType")
 
+// Quick-select size, set from the slider on the HUD itself while it is open (no menu setting):
+// a scale factor for the strip / ring, persisted here. Keep the range in sync with
+// RemakeControlsOverlay.cpp (drawing) and IntegratedTouchView.java (touch geometry).
+#define CVAR_REMAKE_QUICK_SIZE_NAME CVAR_ENHANCEMENT("RemakeQuickSelectSize")
+#define QUICK_SIZE_MIN_PERCENT 70
+#define QUICK_SIZE_MAX_PERCENT 180
+#define QUICK_SIZE_DEFAULT_PERCENT 125
+
 // Jump (X / Shift): 1 = on (default), 0 = off. Only applies with modern mode on.
 // No checkbox in the menu yet; used to turn jump off without turning off the rest.
 #define CVAR_REMAKE_JUMP_NAME CVAR_ENHANCEMENT("RemakeControlsJump")
@@ -224,6 +232,8 @@ static void ValidateFocusedItem(PlayState* play) {
 // Releasing both closes the carousel and the game resumes.
 static bool sCarouselOpen = false;
 static std::atomic<int> sTouchSelect{ -1 };
+// Pending slider value from the Android overlay (percent), -1 = none; bit 16 = commit (save).
+static std::atomic<int> sTouchSize{ -1 };
 
 static bool CanUseCarousel(PlayState* play) {
     return gSaveContext.gameMode == GAMEMODE_NORMAL && play->msgCtx.msgMode == MSGMODE_NONE &&
@@ -322,6 +332,39 @@ void RemakeControls_GetRingInfo(int* count, int* sel) {
 
 void RemakeControls_TouchSelect(int index) {
     sTouchSelect = index;
+}
+
+static int ClampQuickSizePercent(int percent) {
+    return percent < QUICK_SIZE_MIN_PERCENT ? QUICK_SIZE_MIN_PERCENT
+           : percent > QUICK_SIZE_MAX_PERCENT ? QUICK_SIZE_MAX_PERCENT
+                                              : percent;
+}
+
+void RemakeControls_TouchSetSizePercent(int percent, bool commit) {
+    sTouchSize = ClampQuickSizePercent(percent) | (commit ? 1 << 16 : 0);
+}
+
+int RemakeControls_QuickSelectSizePercent() {
+    const int pending = sTouchSize.load();
+    if (pending >= 0) {
+        return ClampQuickSizePercent(pending & 0xFFFF);
+    }
+    const float scale = CVarGetFloat(CVAR_REMAKE_QUICK_SIZE_NAME, QUICK_SIZE_DEFAULT_PERCENT / 100.0f);
+    return ClampQuickSizePercent((int)(scale * 100.0f + 0.5f));
+}
+
+bool RemakeControls_TouchSizePoll(int* percent, bool* commit) {
+    const int pending = sTouchSize.exchange(-1);
+    if (pending < 0) {
+        return false;
+    }
+    if (percent) {
+        *percent = ClampQuickSizePercent(pending & 0xFFFF);
+    }
+    if (commit) {
+        *commit = (pending & (1 << 16)) != 0;
+    }
+    return true;
 }
 
 bool RemakeControls_TouchQuickActive() {

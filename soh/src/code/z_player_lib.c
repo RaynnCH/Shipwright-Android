@@ -1257,10 +1257,16 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                                           void* thisx) {
     Player* this = (Player*)thisx;
 
-    // Procedural ragdoll: simulate once per draw (root limb), then layer
-    // the joint offsets over the animation rotation of every limb.
+    // Full-body procedural ragdoll: simulate once per draw (root limb),
+    // collapse the root (pitch/roll/drop - pos is jointTable[0], rot is
+    // jointTable[1], both rewritten before SkelAnime_DrawFlexLod applies
+    // Matrix_TranslateRotateZYX), then layer the loose-joint offsets
+    // over the animation rotation of every other limb. Root collapse is
+    // the part the old limb-only flail lacked, which is why it read as
+    // the vanilla bonk animation.
     if (limbIndex == PLAYER_LIMB_ROOT) {
         Ragdoll_Update(this);
+        Ragdoll_ApplyRoot(this, pos, rot);
     } else {
         Ragdoll_ApplyLimb(this, limbIndex, rot);
     }

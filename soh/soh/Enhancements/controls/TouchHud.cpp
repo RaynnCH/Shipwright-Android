@@ -376,16 +376,22 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integrate
     return TouchHud_SetRightStick(x, y);
 }
 extern "C" JNIEXPORT jintArray JNICALL Java_com_dishii_soh_MainActivity_integratedTouchRing(JNIEnv* env, jobject) {
-    jint values[3] = { 0, -1, 0 };
+    jint values[4] = { 0, -1, 0, 125 };
     int count = 0, sel = -1;
     RemakeControls_GetRingInfo(&count, &sel);
     values[0] = count; values[1] = sel; values[2] = RemakeControls_TouchRingActive() ? 1 : 0; // 1 = ring, 0 = slide
-    const auto result = env->NewIntArray(3);
-    if (result) env->SetIntArrayRegion(result, 0, 3, values);
+    values[3] = RemakeControls_QuickSelectSizePercent(); // HUD size slider value, percent
+    const auto result = env->NewIntArray(4);
+    if (result) env->SetIntArrayRegion(result, 0, 4, values);
     return result;
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedRingSelect(JNIEnv*, jobject, jint index) {
     RemakeControls_TouchSelect(index);
+}
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedQuickSelectSize(JNIEnv*, jobject,
+                                                                                             jint percent,
+                                                                                             jboolean commit) {
+    RemakeControls_TouchSetSizePercent(percent, commit);
 }
 extern "C" JNIEXPORT jint JNICALL Java_com_dishii_soh_MainActivity_integratedTouchState(JNIEnv*, jobject) {
     return TouchHud_GetState();

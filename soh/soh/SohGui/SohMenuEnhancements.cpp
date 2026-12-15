@@ -2596,7 +2596,8 @@ void SohMenu::AddMenuReDemake() {
             "Hold The Sprint Button: sprint only while the Sprint button is held.\n"
             "Hold A After Rolling: roll with A as usual and keep A held to keep running fast.\n"
             "Tap A To Sprint, Hold A To Keep Going: tap A while running - Link rolls and comes out of it "
-            "already sprinting at roll speed; keep A held to keep sprinting, let go to wind down. Tap A "
+            "already sprinting faster than the roll for about 3 seconds; keep A held to keep sprinting "
+            "without a time limit, let go to wind down. Tap A "
             "again mid-sprint to roll and chain straight back into the sprint.\n"
             "The Sprint button is set under Controls (right column)."));
 
@@ -2605,21 +2606,22 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(150).Format("%d%%").ShowButtons(true).Tooltip(
-            "Running speed at full sprint compared with a normal run (100% = no change). Above about 150% wall and "
+        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(165).Format("%d%%").ShowButtons(true).Tooltip(
+            "Running speed at full sprint compared with a normal run (100% = no change, 150% = roll speed). "
+            "Above about 165% wall and "
             "ledge collisions become less reliable."));
     AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindUp"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(10).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(6).Format("%d").ShowButtons(true).Tooltip(
             "How long Link takes to reach top speed when a sprint starts (the game runs at 20 frames per second). "
             "0 jumps straight to top speed."));
     AddWidget(path, "Slow-Down Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindDown"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
             "How long Link takes to slow back to a normal run when the sprint ends. 0 stops the sprint at once."));
     AddWidget(path, "Start Sensitivity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintSensitivity"))
@@ -2739,8 +2741,8 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintPoseIntensity"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How strong the lean and the arm and leg swing are. 100% is the designed pose."));
+        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(115).Format("%d%%").ShowButtons(true).Tooltip(
+            "How strong the lean and the arm and leg swing are. 115% is the designed pose."));
 
     AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintWinded"))
@@ -2762,7 +2764,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintDustAmount"))
         .RaceDisable(false)
         .PreFunc(dustOff)
-        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(sprintDustAmounts).Tooltip(
+        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(sprintDustAmounts).Tooltip(
             "How often dust puffs appear."));
     AddWidget(path, "Dust Color Follows The Ground", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintSurfaceDust"))
@@ -2780,13 +2782,13 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintFovBoost"))
         .RaceDisable(false)
         .PreFunc(cameraOff)
-        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(6).Format("+%d degrees").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(11).Format("+%d degrees").ShowButtons(true).Tooltip(
             "Degrees added to the field of view at full sprint."));
     AddWidget(path, "Footstep Intensity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintStepSound"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(60).DefaultValue(25).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(80).DefaultValue(50).Format("%d%%").ShowButtons(true).Tooltip(
             "Footsteps sound faster and heavier while sprinting. 0 keeps the normal footstep sound."));
 
     AddWidget(path, "When Sprint Is Blocked", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
@@ -2848,20 +2850,20 @@ void SohMenu::AddMenuReDemake() {
     path.column = SECTION_COLUMN_1;
     AddWidget(path, "General", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Enable Ragdoll", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("Ragdoll"))
+        .CVar(CVAR_ENHANCEMENT("RagdollFull"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Procedural ragdoll (on by default): when Link bonks a wall while rolling, is knocked back, or "
-            "falls hard, his limbs flail with spring-damper "
-            "joint physics layered over the normal animation, then settle back. This is an approximation - the "
-            "original model has no physics skeleton, so there is no per-limb collision and gameplay, root motion "
-            "and hitboxes are unchanged."));
+            "Full-body ragdoll (on by default): when Link bonks a wall while rolling, is knocked back, or "
+            "falls hard, his whole body collapses - root pitches/rolls toward the throw and drops, limbs go "
+            "loose on spring-damper joints for about a second, then he settles back into the animation. "
+            "This is an approximation - the original model has no physics skeleton, so there is no per-limb "
+            "collision (limbs can clip the ground) and gameplay, actor position and hitboxes are unchanged."));
     AddWidget(path, "Ragdoll Strength", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RagdollStrength"))
         .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Ragdoll"), 1); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RagdollFull"), 1); })
         .Options(IntSliderOptions().Min(10).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How hard roll bonks, knockbacks and hard landings throw Link's limbs. 100% is the tuned default."));
+            "How hard roll bonks, knockbacks and hard landings throw Link's whole body. 100% is the tuned default."));
 
 }
 

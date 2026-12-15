@@ -334,6 +334,7 @@ static void GlassPanelButtonRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) 
 }
 
 static s32 sSaveChoiceCount = 2;
+static s32 sGlassSavePending = -1; // choice tapped during the opening animation, -1 = none
 
 static s32 GlassPanelButtonCount(void) {
     if (sPanelView == GLASS_PANEL_CONFIRM || sPanelView == GLASS_PANEL_SAVE) {
@@ -1569,9 +1570,14 @@ static void GlassPanelActivate(PlayState* play) {
             GlassSfx(NA_SE_SY_CANCEL);
         }
     } else if (sPanelView == GLASS_PANEL_SAVE || sPanelView == GLASS_PANEL_CONTINUE) {
+        // Run the Better Save state machine directly: injecting BTN_A
+        // never worked here, because the suppressed Better Save textbox
+        // never reaches TEXT_STATE_CHOICE (see KaleidoScope_SavePanelConfirm).
         GlassSaveSync(play);
         GlassSfx(NA_SE_SY_DECIDE);
-        GlassInject(play, BTN_A); // the prompt state machine advances on A
+        if (!KaleidoScope_SavePanelConfirm(play, sPanelIndex)) {
+            sGlassSavePending = sPanelIndex; // opening animation: fire when it can accept
+        }
         if (sPanelView == GLASS_PANEL_SAVE && sPanelIndex == 0) {
             sPanelIndex = 0; // Continue panel starts on Continue
         }
@@ -1739,6 +1745,9 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
     s32 dirY = 0;
     s32 stickX, stickY;
 
+    if (pauseCtx->state != 7) {
+        sGlassSavePending = -1; // a queued choice never survives its prompt
+    }
     if (sSlideOffset > 0) {
         sSlideOffset -= 2;
         if (sSlideOffset < 0) {
@@ -1767,12 +1776,20 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
             GlassSfx(NA_SE_SY_CURSOR);
         }
         GlassSaveSync(play);
+        if (sGlassSavePending >= 0 && KaleidoScope_SavePanelConfirm(play, sGlassSavePending)) {
+            sGlassSavePending = -1;
+            sPanelIndex = 0; // Continue panel starts on Continue
+        }
         if (CHECK_BTN_ALL(press7, BTN_B)) {
             input->press.button &= ~BTN_B;
             input->cur.button &= ~BTN_B;
+            sGlassSavePending = -1;
             GlassBack(play);
         } else if (CHECK_BTN_ALL(press7, BTN_A)) {
-            GlassSaveSync(play); // A itself advances the prompt
+            input->press.button &= ~BTN_A;
+            input->cur.button &= ~BTN_A;
+            sGlassSavePending = -1;
+            GlassPanelActivate(play);
         }
         return;
     }

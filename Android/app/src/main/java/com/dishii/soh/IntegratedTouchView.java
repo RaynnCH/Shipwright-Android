@@ -191,14 +191,26 @@ final class IntegratedTouchView extends View {
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
     }
 
-    private int ringPointer = -1;     // finger dragging on the item strip
+    private int ringPointer = -1;     // finger dragging on the item strip (or on the size slider)
     private float stripStartX;         // where that drag started
     private int stripBase;             // item that was selected when the drag started (or was tapped)
     private int stripCount;
-    /** The item strip (OoT Remake style) is centred at (W/2, .47H); slots are .266H apart and .168H wide. Keep in
-     *  sync with RemakeControlsOverlay. Returns the strip offset (-3..3) of the slot under (x,y), or MIN_VALUE. */
+    // Quick-select size from the HUD slider (percent, 70..180; 125 = first-run default). Refreshed
+    // from native on every strip/ring/slider touch; the strip and ring geometry below scales with it.
+    private int quickSizePercent = 125;
+    private float quickScale() { return quickSizePercent / 100f; }
+    /** Distance between strip slot centres at the current slider size. Same formula (including the
+     *  narrow-screen cap) as QuickStripSpacing in RemakeControlsOverlay. */
+    private float stripSpacing() {
+        float h = getHeight(), s = quickScale();
+        float cap = Math.max(.18f, getWidth() / (4f * h) - .042f * s);
+        return h * Math.min(.266f * s, cap);
+    }
+    /** The item strip (OoT Remake style) is centred at (W/2, .47H); at 100% size slots are .266H apart
+     *  and .168H wide, both scaled by the HUD size slider. Keep in sync with RemakeControlsOverlay.
+     *  Returns the strip offset (-3..3) of the slot under (x,y), or MIN_VALUE. */
     private int stripOffsetAt(float x, float y) {
-        float h = getHeight(), spacing = h*.266f, half = h*.168f*.6f;
+        float h = getHeight(), spacing = stripSpacing(), half = h*.168f*quickScale()*.6f;
         if (Math.abs(y - h*.47f) > half) return Integer.MIN_VALUE;
         int k = Math.round((x - getWidth()*.5f) / spacing);
         if (k < -3 || k > 3 || Math.abs(x - (getWidth()*.5f + k*spacing)) > half) return Integer.MIN_VALUE;
@@ -211,10 +223,12 @@ final class IntegratedTouchView extends View {
     private boolean stripMoved;       // the drag moved far enough to count as a slide, not a tap
     private int stripTapOffset;        // slot that was pressed; picked on release if the finger did not slide
     private boolean stripRing;        // true while the drag is on the ring (not the slide strip)
-    /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H), or -1. Keep in sync
-     *  with the ring drawn by RemakeControlsOverlay. */
+    /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H at 100%
+     *  size, scaled by the HUD size slider and capped at .34*H), or -1. Keep in sync with
+     *  QuickRingRadius in RemakeControlsOverlay. */
     private int ringIndexAt(float x, float y, int count) {
-        float dx = x - getWidth()*.5f, dy = y - getHeight()*.5f, radius = getHeight()*.30f;
+        float dx = x - getWidth()*.5f, dy = y - getHeight()*.5f;
+        float radius = getHeight() * Math.min(.30f * quickScale(), .34f);
         float dist = (float)Math.hypot(dx, dy);
         if (count <= 0 || dist < radius*.30f || dist > radius*1.7f) return -1;
         double angle = Math.atan2(dy, dx) + Math.PI/2; // 0 = straight up, clockwise
@@ -227,6 +241,7 @@ final class IntegratedTouchView extends View {
         int[] info = host.integratedTouchRing();
         if (info == null || info.length < 2 || info[0] <= 0) return false;
         stripCount = info[0];
+        if (info.length >= 4) quickSizePercent = Math.max(70, Math.min(180, info[3]));
         if (info.length >= 3 && info[2] == 1) {
             int hit = ringIndexAt(x, y, stripCount);
             if (hit < 0) return false;
@@ -251,7 +266,37 @@ final class IntegratedTouchView extends View {
         // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
         if (!stripMoved && Math.abs(x - stripStartX) < getHeight()*.04f) return;
         stripMoved = true;
-        stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.266f)));
+        stripSelect(stripBase - Math.round((x - stripStartX) / stripSpacing()));
+    }
+    private boolean stripSlider;       // true while the ring finger is dragging the size slider
+    private boolean stripSliderStep;   // gesture started on - / + : one 5% step, moves are ignored
+    /** Size slider pill at the top centre of the quick-select HUD ("Size - [track] + 125%"), drawn by
+     *  RemakeControlsOverlay.DrawQuickSizeSlider: centre (W/2, .0825H), half width .42H, track from
+     *  -.21H to +.21H mapping to 70..180%, - / + buttons at -/+ .265H stepping 5%. Keep in sync.
+     *  A second finger drags it while LB stays held; the size applies live and is saved on release. */
+    private boolean sliderBegin(float x, float y) {
+        float h = getHeight(), cx = getWidth()*.5f, cy = h*.0825f;
+        if (Math.abs(y - cy) > h*.055f || Math.abs(x - cx) > h*.44f) return false;
+        int[] info = host.integratedTouchRing();
+        if (info != null && info.length >= 4) quickSizePercent = Math.max(70, Math.min(180, info[3]));
+        stripSlider = true;
+        stripSliderStep = Math.abs(Math.abs(x - cx) - h*.265f) < h*.035f;
+        sliderApply(x, false, true);
+        return true;
+    }
+    private void sliderApply(float x, boolean commit, boolean initial) {
+        float h = getHeight(), cx = getWidth()*.5f;
+        // The - / + buttons step once (on the initial touch) from the current value instead of
+        // jumping to an end of the track; a track drag maps the finger position onto the range.
+        // Commit (release) keeps the last value and only asks native to save it.
+        if (!commit && stripSliderStep) {
+            if (initial) quickSizePercent += x < cx ? -5 : 5;
+        } else if (!commit) {
+            float t = (x - (cx - h*.21f)) / (h*.42f);
+            quickSizePercent = Math.round(70f + Math.max(0f, Math.min(1f, t)) * 110f);
+        }
+        quickSizePercent = Math.max(70, Math.min(180, quickSizePercent));
+        host.integratedQuickSelectSize(quickSizePercent, commit);
     }
     /** ReDemake style while an ocarina song is being played: A, C-down, C-right, C-left, C-up are the five notes. */
     private boolean ocarinaNotes() { return mode == 4 && (state & 128) != 0 && (state & 1) == 0; }
@@ -271,35 +316,39 @@ final class IntegratedTouchView extends View {
     private boolean chromePillsActive() {
         return menuTouchActive() && (state & MENU_GLASS_BIT) == 0;
     }
-    // Pause confirm/back as round touchscreen face buttons in the bottom
-    // corners, inside the safe insets, instead of OK/Back pills. Labels and
-    // colours follow the active layout: Xbox/Modern (3) and the other pads
-    // confirm with A and go back with B; ReDemake (4) confirms with A and
-    // goes back with X. The actions sent (1=Back, 2=OK) are unchanged.
+    // OK/Back berkelompok di kanan-bawah seperti footer pause Bluetufie
+    // ("Select (A)" lalu "Back (B)"): icon kecil berwarna tombol HUD layout
+    // aktif + tulisan OK/Back, bukan lingkaran besar di dua sudut.
+    // Aksi yang dikirim (1=Back, 2=OK) tidak berubah.
     private void layoutChrome() {
-        float size = 56*unit, bottomEdge = getHeight()-bottom;
-        chromeBack.set(left, bottomEdge-size, left+size, bottomEdge);
-        chromeOk.set(getWidth()-right-size, bottomEdge-size, getWidth()-right, bottomEdge);
+        float h = 36*unit, gap = 8*unit, bottomEdge = getHeight()-bottom;
+        float okW = 66*unit, backW = 82*unit;
+        float rightEdge = getWidth()-right;
+        chromeBack.set(rightEdge-backW, bottomEdge-h, rightEdge, bottomEdge);
+        chromeOk.set(rightEdge-backW-gap-okW, bottomEdge-h, rightEdge-backW-gap, bottomEdge);
     }
     private void drawChrome(Canvas canvas) {
         // Colours match each layout's face buttons in layoutControls().
         int okColor = mode == 1 ? 0xff346bcc : mode == 3 ? 0xff426e54 : 0xff22707b;
         int backColor = mode == 4 ? 0xff537397 : mode == 1 ? 0xff38a05f
                 : mode == 3 ? 0xff85535b : 0xffa13d42;
-        drawChromeButton(canvas, chromeBack, mode == 4 ? "X" : "B", backColor, chromeAction == 1);
-        drawChromeButton(canvas, chromeOk, "A", okColor, chromeAction == 2);
+        drawChromeButton(canvas, chromeOk, "A", "OK", okColor, chromeAction == 2);
+        drawChromeButton(canvas, chromeBack, mode == 4 ? "X" : "B", "Back", backColor, chromeAction == 1);
     }
-    private void drawChromeButton(Canvas canvas, RectF bounds, String label, int color, boolean pressed) {
-        float cx = bounds.centerX(), cy = bounds.centerY(), r = bounds.width()/2;
+    private void drawChromeButton(Canvas canvas, RectF bounds, String icon, String label, int color, boolean pressed) {
+        float cx = bounds.left + 18*unit, cy = bounds.centerY(), r = 13*unit;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor((color & 0xffffff) | (Math.round(255*opacity*(pressed ? .95f : .62f)) << 24));
+        paint.setColor((color & 0xffffff) | (Math.round(255*opacity*(pressed ? .95f : .80f)) << 24));
         canvas.drawCircle(cx, cy, r, paint);
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth((pressed ? 2.5f : 1.5f)*unit);
         paint.setColor(pressed ? 0xffffffff : ((Math.round(opacity*200) << 24) | 0xffffff));
         canvas.drawCircle(cx, cy, r - paint.getStrokeWidth()/2, paint);
         paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
-        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(24*unit);
-        canvas.drawText(label, cx, cy-(paint.ascent()+paint.descent())/2, paint);
+        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(15*unit);
+        canvas.drawText(icon, cx, cy-(paint.ascent()+paint.descent())/2, paint);
+        paint.setTextAlign(Paint.Align.LEFT); paint.setTextSize(16*unit);
+        paint.setColor((Math.round(255*opacity) << 24) | 0xf2e8d0);
+        canvas.drawText(label, bounds.left + 36*unit, cy-(paint.ascent()+paint.descent())/2, paint);
     }
     private void sendChromePointerNormalized(float x, float y, int phase, int pointerId) {
         chromeLastX = x; chromeLastY = y;
@@ -930,6 +979,9 @@ final class IntegratedTouchView extends View {
         int action=e.getActionMasked(),index=e.getActionIndex(),id=e.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;
+            // The size slider sits over the quick-select HUD: while it is open, a finger on the
+            // slider pill owns the gesture before any gameplay control underneath it.
+            if(ringOpen() && ringPointer<0 && sliderBegin(x,y)){ringPointer=id;return true;}
             for(Control c:controls)if(!c.key.equals("pad")&&placement.isVisible(c.key)&&c.stick<0&&c.pointer<0&&c.bounds.contains(x,y)&&
                     ((state&1)==0||c.key.equals("settings")||c.key.equals("eye"))){chosen=c;break;}
             if(chosen==null && ringOpen() && ringPointer<0){
@@ -968,19 +1020,24 @@ final class IntegratedTouchView extends View {
         if(action==MotionEvent.ACTION_MOVE){
             for(int i=0;i<e.getPointerCount();i++){
                 Control c=fingers.get(e.getPointerId(i));if(c!=null&&c.stick>=0)move(c,e.getX(i),e.getY(i));
-                if(ringOpen()){
-                    // A second finger taps a slot or drags along the strip while LB stays held.
-                    if(e.getPointerId(i)==ringPointer)stripDrag(e.getX(i),e.getY(i));
+                if(ringOpen() && e.getPointerId(i)==ringPointer){
+                    // A second finger taps a slot, drags along the strip, or drags the size
+                    // slider while LB stays held.
+                    if(stripSlider)sliderApply(e.getX(i),false,false); else stripDrag(e.getX(i),e.getY(i));
                 }
             }
             invalidate();return fingers.size()>0||ringPointer>=0;
         }
         if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==ringPointer){
-            if(!stripRing&&!stripMoved&&stripTapOffset!=0)stripSelect(stripBase+stripTapOffset);
+            if(stripSlider){sliderApply(e.getX(index),true,false);stripSlider=false;} // release: save the size
+            else if(!stripRing&&!stripMoved&&stripTapOffset!=0)stripSelect(stripBase+stripTapOffset);
             ringPointer=-1;return true;
         }
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){Control c=fingers.get(id);if(c!=null){host.integratedMenuButton(c.mask,false);release(c);fingers.remove(id);invalidate();return true;}}
-        if(action==MotionEvent.ACTION_CANCEL){ringPointer=-1;cancelInputs();layoutControls();return true;}
+        if(action==MotionEvent.ACTION_CANCEL){
+            if(stripSlider){sliderApply(getWidth()*.5f,true,false);stripSlider=false;}
+            ringPointer=-1;cancelInputs();layoutControls();return true;
+        }
         return fingers.size()>0;
     }
 }
