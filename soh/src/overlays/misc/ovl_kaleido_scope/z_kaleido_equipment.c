@@ -677,39 +677,33 @@ static void KaleidoScope_EquipDrawPoly(PlayState* play, s16 cx, s16 cy, s16 hw, 
 // Frame of a slot: border + inner fill
 static void KaleidoScope_EquipDrawFrame(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh, bool selected,
                                         bool equipped, bool owned, u8 alpha) {
-    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // corner cut (octagon) proportional to size
+    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // octagon corner cut, proportional to size
     if (cut < 5) {
         cut = 5;
     }
     u8 br, bg, bb; // border
     u8 fr, fg, fb; // inner fill
 
-    // Reference slot language: dark fill, thin gold border; equipped is
-    // bright gold; selected adds a white outline over the gold.
     if (selected) {
-        br = 255; bg = 252; bb = 240;
+        br = 255; bg = 250; bb = 230;
         if (equipped) {
-            fr = 204; fg = 152; fb = 40;
+            fr = 176; fg = 128; fb = 24;
         } else {
-            fr = 88; fg = 66; fb = 38;
+            fr = 70; fg = 54; fb = 34;
         }
     } else if (equipped) {
-        br = 226; bg = 182; bb = 84;
-        fr = 188; fg = 138; fb = 28;
+        br = 214; bg = 170; bb = 70;
+        fr = 176; fg = 128; fb = 24;
     } else if (owned) {
-        br = 140; bg = 110; bb = 64;
-        fr = 24; fg = 18; fb = 13;
+        br = 96; bg = 76; bb = 50;
+        fr = 22; fg = 17; fb = 13;
     } else {
-        br = 84; bg = 66; bb = 44;
-        fr = 16; fg = 12; fb = 9;
+        br = 62; bg = 49; bb = 34;
+        fr = 14; fg = 11; fb = 9;
     }
 
-    {
-        s16 inset = selected ? 2 : 1; // thin gold line; thicker white when selected
-
-        KaleidoScope_EquipDrawPoly(play, cx, cy, hw, hh, cut, br, bg, bb, alpha);
-        KaleidoScope_EquipDrawPoly(play, cx, cy, hw - inset, hh - inset, cut - inset, fr, fg, fb, alpha);
-    }
+    KaleidoScope_EquipDrawPoly(play, cx, cy, hw, hh, cut, br, bg, bb, alpha);
+    KaleidoScope_EquipDrawPoly(play, cx, cy, hw - 2, hh - 2, cut - 1, fr, fg, fb, alpha);
 }
 
 // Link panel and slot frames, drawn before the icons (same matrix as the icons, so they follow

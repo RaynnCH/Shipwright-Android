@@ -476,30 +476,30 @@ void KaleidoScope_ResetItemCycling() {
 // ---------------------------------------------------------------------------------------------
 // CAUTION: the order below is the SLOT order (0 to 23). Do not reorder the lines; only change the numbers.
 s16 gKaleidoItemSlotLayout[24][2] = {
-    { -88, 47 }, // 0
-    { -56, 47 }, // 1
-    { -24, 47 }, // 2
-    { 8, 47 }, // 3
-    { 40, 47 }, // 4
-    { 72, 47 }, // 5
-    { -88, 15 }, // 6
-    { -56, 15 }, // 7
-    { -24, 15 }, // 8
-    { 8, 15 }, // 9
-    { 40, 15 }, // 10
-    { 72, 15 }, // 11
-    { -88, -17 }, // 12
-    { -56, -17 }, // 13
-    { -24, -17 }, // 14
-    { 8, -17 }, // 15
-    { 40, -17 }, // 16
-    { 72, -17 }, // 17
-    { -88, -49 }, // 18
-    { -56, -49 }, // 19
-    { -24, -49 }, // 20
-    { 8, -49 }, // 21
-    { 40, -49 }, // 22
-    { 72, -49 }, // 23
+    { -88, 31 },  //  0 SLOT_DEKU_STICK (alto, 2 linhas)
+    { -56, -49 }, //  1 SLOT_DEKU_NUT
+    { -88, -49 }, //  2 SLOT_BOMB
+    { 24, 31 },   //  3 SLOT_BOW (grande, 2x2)
+    { -24, 47 },  //  4 SLOT_ARROW_FIRE
+    { -24, -49 }, //  5 SLOT_DINS_FIRE
+    { -56, 47 },  //  6 SLOT_SLINGSHOT
+    { 40, -17 },  //  7 SLOT_OCARINA
+    { -56, -17 }, //  8 SLOT_BOMBCHU
+    { 88, -33 },  //  9 SLOT_HOOKSHOT (grande, 2 colunas)
+    { -24, 15 },  // 10 SLOT_ARROW_ICE
+    { 8, -49 },   // 11 SLOT_FARORES_WIND
+    { -56, 15 },  // 12 SLOT_BOOMERANG
+    { 8, -17 },   // 13 SLOT_LENS_OF_TRUTH
+    { -88, -17 }, // 14 SLOT_MAGIC_BEAN
+    { 88, 31 },   // 15 SLOT_HAMMER (gigante, 2x2)
+    { -24, -17 }, // 16 SLOT_ARROW_LIGHT
+    { 40, -49 },  // 17 SLOT_NAYRUS_LOVE
+    { -88, -81 }, // 18 SLOT_BOTTLE_1
+    { -56, -81 }, // 19 SLOT_BOTTLE_2
+    { -24, -81 }, // 20 SLOT_BOTTLE_3
+    { 8, -81 },   // 21 SLOT_BOTTLE_4
+    { 40, -81 },  // 22 SLOT_TRADE_ADULT
+    { 72, -81 },  // 23 SLOT_TRADE_CHILD
 };
 
 // Finds the slot closest to "from" in direction (dx, dy). dx/dy are -1, 0 or 1 (dy > 0 = up).
@@ -599,34 +599,34 @@ typedef struct {
 #define STYLE_HUGE { 54, 62, 62, 10, 10 }
 
 static const KaleidoSlotStyle sSlotStyle[24] = {
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_HEX, // bottom row: hexagons, as in the reference
-    STYLE_HEX,
-    STYLE_HEX,
-    STYLE_HEX,
-    STYLE_HEX,
-    STYLE_HEX,
+    { 28, 30, 62, 8, 8 },     //  0 SLOT_DEKU_STICK (alto)
+    STYLE_HEX,                //  1 SLOT_DEKU_NUT
+    STYLE_NORMAL,             //  2 SLOT_BOMB
+    STYLE_HUGE,               //  3 SLOT_BOW
+    STYLE_ARROW,              //  4 SLOT_ARROW_FIRE
+    STYLE_HEX,                //  5 SLOT_DINS_FIRE
+    STYLE_NORMAL,             //  6 SLOT_SLINGSHOT
+    STYLE_NORMAL,             //  7 SLOT_OCARINA
+    STYLE_NORMAL,             //  8 SLOT_BOMBCHU
+    { 44, 62, 50, 9, 9 },     //  9 SLOT_HOOKSHOT (largo)
+    STYLE_ARROW,              // 10 SLOT_ARROW_ICE
+    STYLE_HEX,                // 11 SLOT_FARORES_WIND
+    STYLE_NORMAL,             // 12 SLOT_BOOMERANG
+    STYLE_NORMAL,             // 13 SLOT_LENS_OF_TRUTH
+    STYLE_HEX,                // 14 SLOT_MAGIC_BEAN
+    STYLE_HUGE,               // 15 SLOT_HAMMER
+    STYLE_ARROW,              // 16 SLOT_ARROW_LIGHT
+    STYLE_HEX,                // 17 SLOT_NAYRUS_LOVE
+    STYLE_NORMAL,             // 18 SLOT_BOTTLE_1
+    STYLE_NORMAL,             // 19 SLOT_BOTTLE_2
+    STYLE_NORMAL,             // 20 SLOT_BOTTLE_3
+    STYLE_NORMAL,             // 21 SLOT_BOTTLE_4
+    STYLE_NORMAL,             // 22 SLOT_TRADE_ADULT
+    STYLE_NORMAL,             // 23 SLOT_TRADE_CHILD
 };
 
 // 1 = also draws a frame on empty slots (as the remake does with bottles), 0 = only where there is an item
-#define KALEIDO_DRAW_EMPTY_FRAMES 1
+#define KALEIDO_DRAW_EMPTY_FRAMES 0
 // 1 = the gold frame replaces the yellow-corner cursor in the tabbed menu
 #define KALEIDO_FRAME_AS_CURSOR 1
 
@@ -728,18 +728,18 @@ static void KaleidoScope_DrawItemFrames(PlayState* play) {
         // Border
         gDPPipeSync(POLY_OPA_DISP++);
         if (isSel) {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 252, 240, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 250, 230, alpha);
         } else {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 140, 110, 64, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 96, 76, 50, alpha);
         }
         KaleidoScope_DrawPoly(&POLY_OPA_DISP, v);
 
         // Inner fill
         gDPPipeSync(POLY_OPA_DISP++);
         if (isSel) {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 204, 152, 40, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 176, 128, 24, alpha);
         } else {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 24, 18, 13, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 22, 17, 13, alpha);
         }
         KaleidoScope_DrawPoly(&POLY_OPA_DISP, v + 8);
     }
