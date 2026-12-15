@@ -52,7 +52,7 @@ struct Layout {
     void build(int style,float w,float h,std::array<float,4> safe,float scale,int state,bool editing,
                bool shown,const Placement& placement,const std::array<int32_t,BindingCount>& bindings) {
         controls.clear(); width=w; height=h;
-        const bool modern=style==3||style==4;
+        const bool modern=style==3; // style 4 is built on the GameCube (2) basis
         if(style<1||style>4||w<=0||h<=0) return;
         unit=std::clamp(scale,.75f,1.5f)*std::clamp(h/390.f,.82f,1.35f);
         left=safe[0]+(modern?16:12)*unit; top=safe[1]+(modern?16:12)*unit;
@@ -96,23 +96,20 @@ struct Layout {
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
                 add("l","Extra",.10,.25,52,27);
             } else if(style==4) {
-                // ReDemake in native GameCube dress, functions unchanged: big green A
-                // (Action), red B (Put Away) left-below, purple Y (Jump) upper-left,
-                // dark X item chip (Attack) upper-right, wide L/R pills on top, purple
-                // Z pill under R. Pills carry the shoulder functions by key: L = z
-                // (Target), LB = cl (quick-select), R = fairy (use item), Z = r (quick
-                // item), round button under Z = cr (next quick item). Keep in sync
-                // with IntegratedTouchView (mode 4); dock offsets are from the screen
-                // edge to the bounds edge, exactly like the Java dockedFace.
-                auto dock=[&](const char* k,const char* label,float ro,float bo,float bw,float bh,uint32_t color){
-                    add(k,label,(w-(ro+bw/2)*unit)/w,(h-(bo+bh/2)*unit)/h,bw,bh,color);};
-                dock("a","A",64,78,82,82,0x1e9e6a);dock("l","B",158,58,56,56,0xc23b2e);
-                dock("b","X",22,162,60,60,0x3d4a57);dock("cd","Y",150,140,60,60,0x7b5ea7);
-                add("z","L",(left+46*unit)/w,(top+26*unit)/h,92,34,0x232a33);
-                add("cl","LB",(left+42*unit)/w,(top+62*unit)/h,84,30,0x232a33);
-                add("fairy","R",(w-right-46*unit)/w,(top+26*unit)/h,92,34,0x232a33);
-                add("r","Z",(w-right-42*unit)/w,(top+62*unit)/h,84,30,0x7b5ea7);
-                face("cr","▶",(w-right-42*unit)/w,(top+96*unit)/h,32,0x232a33);
+                // ReDemake = the GameCube (style 2) layout itself: same slots,
+                // offsets, sizes and colours as the style 2 block above. Only
+                // the key in each slot changes so ReDemake functions stay
+                // synced: A=a (Action), B=l (Put Away), Y=cd (Jump), X=b
+                // (Attack), Z=fairy (use item), C-up slot=cr (next quick
+                // item), L=z (Target), R=r (quick item), Extra slot=cl (LB
+                // quick-select). Keep in sync with IntegratedTouchView mode 4.
+                auto dock=[&](const char* k,const char* label,float ro,float bo,float size,uint32_t color){face(k,label,(w-safe[2]-(ro+size/2)*unit)/w,(h-(bo+size/2)*unit)/h,size,color);};
+                dock("a","A",62,64,74,0x22707b);dock("l","B",158,48,58,0xa13d42);
+                dock("cd","Y",124,138,58,0x715b96);dock("b","X",28,144,58,0x537397);
+                float rx=(w-safe[2]-63*unit)/w;
+                add("fairy","Z",rx,95*unit/h,78,46,0x764f9e);face("cr","\u25b6",.69,.47,28,yellow);
+                add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
+                add("cl","LB",.10,.25,52,27);
             } else {
                 float fx=w-right-93*unit,fy=h-bottom-93*unit;
                 face("a","A",(fx+44*unit)/w,fy/h,44,0x426e54);face("b","B",fx/w,(fy+44*unit)/h,44,0x85535b);
@@ -123,10 +120,7 @@ struct Layout {
             }
             if(modern) {
                 float pt=std::max(top+114*unit,h-bottom-252*unit);
-                if(style==4) // compact cross between the LB pill and the stick
-                    add("pad","D-pad",(left+38*unit)/w,(top+122*unit)/h,76,76);
-                else
-                    add("pad","D-pad",(left+48*unit)/w,(pt+48*unit)/h,96,96);
+                add("pad","D-pad",(left+48*unit)/w,(pt+48*unit)/h,96,96);
                 auto b=find("pad")->bounds;float arm=b.w/3;
                 face("du","▲",b.cx()/w,(b.y+arm/2)/h,arm/unit,gray);face("dd","▼",b.cx()/w,(b.y+b.h-arm/2)/h,arm/unit,gray);
                 face("dl","◀",(b.x+arm/2)/w,b.cy()/h,arm/unit,gray);face("dr","▶",(b.x+b.w-arm/2)/w,b.cy()/h,arm/unit,gray);
@@ -138,15 +132,17 @@ struct Layout {
                 face("dr","▶",(dcx+step)/w,dcy/h,28,gray);
             }
             if(style==4) {
-                // Bottom utility bar: Pause, first-person, Map page, Journal, Navi,
-                // Settings. Aim/Map/Journal/Navi are fixed semantic masks (see
-                // TouchHud.h); Start keeps its binding, Settings is platform-handled.
+                // Bottom utility bar, the one addition to the GameCube basis,
+                // centred on the footer row: Pause, first-person, Map page,
+                // Journal, Navi, Settings. Aim/Map/Journal/Navi are fixed
+                // semantic masks (see TouchHud.h); Start keeps its binding,
+                // Settings is platform-handled.
                 const char* barKeys[6]={"start","aim","openmap","journal","navi","settings"};
                 const char* barLabels[6]={"Pause","Aim","Map","Journal","Navi","Settings"};
                 const uint32_t barMasks[6]={0,TOUCH_MASK_FIRST_PERSON,TOUCH_MASK_OPEN_MAP,
                                             TOUCH_MASK_OPEN_JOURNAL,TOUCH_MASK_NAVI,0};
                 for(int i=0;i<6;i++) {
-                    add(barKeys[i],barLabels[i],(left+(28+i*56)*unit)/w,(h-bottom-21*unit)/h,56,38,0x141a24);
+                    add(barKeys[i],barLabels[i],(w/2+(i-2.5f)*52*unit)/w,(h-bottom-20*unit)/h,52,36,0x141a24);
                     if(barMasks[i]&&find(barKeys[i])) find(barKeys[i])->mask=barMasks[i];
                 }
             } else {
@@ -160,13 +156,8 @@ struct Layout {
                 add("map","Map",mapX,mapY,36,28);
                 if(style==2||style==3) add(style==3?"cu":"fairy","Fairy",fairyX,fairyY,36,28);
             }
-            if(style==4) // big left stick, clear of the D-pad above and the bar below
-                add("move","Move",(left+76*unit)/w,(h-bottom-118*unit)/h,140,140,gray,0);
-            else
-                add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
-            if(style==4) // camera stick home clear of cluster/bar (no ghost base in Java)
-                add("look","Look",.60f,(h-bottom-52*unit)/h,72,72,yellow,1);
-            else if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:.59f,style==3?.62f:.69f,modern?150:120,modern?150:120,gray,1);
+            add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
+            if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:.59f,style==3?.62f:.69f,modern?150:120,modern?150:120,gray,1);
         }
         face("eye","◉",modern?(w-right-15*unit)/w:.95f,modern?(h-bottom-15*unit)/h:.92f,modern?30:28,gray);
     }

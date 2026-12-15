@@ -1177,61 +1177,15 @@ static void GlassDrawMap(PlayState* play, u8 alpha) {
                     alpha);
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
-    // Interface strip inside the frame: what the map is and how to move it.
-    OPEN_DISPS(play->state.gfxCtx);
-    KaleidoScope_SetupFillState(play);
-    GlassFill(play, x0 + sSlideOffset, GLASS_CONTENT_Y0, x1 + sSlideOffset, GLASS_CONTENT_Y0 + 15, 14, 16, 24,
-              (u8)(alpha * 230 / 255));
-    {
-        char buf[64];
-        s32 point = play->pauseCtx.cursorPoint[PAUSE_WORLD_MAP];
-        s32 visited = 0;
-        s32 i;
-
-        for (i = 0; i < 12; i++) {
-            if (play->pauseCtx.worldMapPoints[i] != 0) {
-                visited++;
-            }
-        }
-        if (point < 0 || point > 11) {
-            point = 0;
-        }
-        snprintf(buf, sizeof(buf), "%s  %s %d/12  •  %s %d",
-                 GlassText("Tap left / right to browse places", "Tap kiri / kanan untuk melihat tempat"),
-                 GlassText("Place", "Tempat"), (int)point + 1, GlassText("visited", "terkunjungi"), (int)visited);
-        GlassTextFit(play, buf, (x0 + x1) / 2 + sSlideOffset, GLASS_CONTENT_Y0 + 4, x1 - x0 - 16, 70, 222, 212, 186,
-                     alpha);
-        // Edge arrow chips: the tap targets, drawn where they are tapped.
-        for (i = 0; i < 2; i++) {
-            s32 cx = (i == 0) ? x0 + 16 + sSlideOffset : x1 - 16 + sSlideOffset;
-            s32 cy = (GLASS_CONTENT_Y0 + GLASS_CONTENT_Y1) / 2;
-            s32 dir = (i == 0) ? -1 : 1;
-            s32 r;
-
-            GlassDisc(play, cx, cy, 12, 14, 16, 24, (u8)(alpha * 220 / 255));
-            GlassRing(play, cx, cy, 13, 2, 236, 200, 116, alpha);
-            for (r = 0; r < 5; r++) {
-                GlassFill(play, cx + dir * (4 - r), cy - 4 + r, cx + dir * (5 - r), cy - 3 + r, 255, 244, 214, alpha);
-                GlassFill(play, cx + dir * (4 - r), cy + 4 - r, cx + dir * (5 - r), cy + 5 - r, 255, 244, 214, alpha);
-            }
-        }
-    }
-    gDPPipeSync(POLY_OPA_DISP++);
-    CLOSE_DISPS(play->state.gfxCtx);
-    // The map itself (dungeon/world, cursor, marks) inside the Glass frame, shifted
-    // right to clear the rail. No old page sections, no old sidebar.
+    // The map itself (dungeon/world, cursor, marks, MapView pins) inside
+    // the Glass frame. No old page sections, no old sidebar.
     KaleidoScope_GlassDrawMapContent(play, (f32)sSlideOffset);
-    // Mark / Style pill inside the frame (reference Map interface).
-    OPEN_DISPS(play->state.gfxCtx);
-    KaleidoScope_SetupFillState(play);
-    GlassFill(play, x0 + 10 + sSlideOffset, GLASS_CONTENT_Y0 + 20, x0 + 118 + sSlideOffset, GLASS_CONTENT_Y0 + 36, 10,
-              12, 18, (u8)(alpha * 215 / 255));
-    GlassRectBorder(play, x0 + 10 + sSlideOffset, GLASS_CONTENT_Y0 + 20, x0 + 118 + sSlideOffset,
-                    GLASS_CONTENT_Y0 + 36, 150, 118, 66, alpha);
-    GlassTextFit(play, GlassText("Y  Mark    X  Style", "Y  Tandai    X  Gaya"), x0 + 64 + sSlideOffset,
-                 GLASS_CONTENT_Y0 + 25, 104, 68, 236, 226, 196, alpha);
-    gDPPipeSync(POLY_OPA_DISP++);
-    CLOSE_DISPS(play->state.gfxCtx);
+    // MapView native map interface: current-position chip, zoom/marker/list
+    // buttons and info strip, shared with the Tabbed map. It replaces the
+    // old browse strip, edge arrows and Mark/Style pill.
+    if (sSlideOffset == 0) {
+        KaleidoScope_MapViewDrawOverlay(play, 1);
+    }
 }
 
 static void GlassDrawPanel(PlayState* play, u8 alpha) {
@@ -1641,6 +1595,9 @@ static void GlassBack(PlayState* play) {
         GlassSfx(NA_SE_SY_CANCEL);
     } else if (sZone == GLASS_ZONE_PICKER) {
         GlassClosePicker();
+        GlassSfx(NA_SE_SY_CANCEL);
+    } else if (KaleidoScope_MapViewListOpen()) {
+        KaleidoScope_MapViewCloseList(); // Back closes the area list first
         GlassSfx(NA_SE_SY_CANCEL);
     } else if (sZone == GLASS_ZONE_RAIL || sZone == GLASS_ZONE_BAR) {
         if (sSettingsView) {
@@ -2215,34 +2172,11 @@ static void GlassHandleTap(PlayState* play, f32 x, f32 y) {
             }
         }
     } else if (pauseCtx->pageIndex == PAUSE_MAP) {
-        s32 x0, x1;
-        s32 dirX = 0;
-        s32 dirY = 0;
-
-        GlassContentRect(&x0, &x1);
-        if (!GlassInRect(x, y, x0, GLASS_CONTENT_Y0, x1, GLASS_CONTENT_Y1)) {
-            return;
-        }
-        // Edge thirds step the map cursor (world point / dungeon floor);
-        // the middle third only takes focus back from the rail/bar.
-        if (x < x0 + (x1 - x0) / 3) {
-            dirX = -1;
-        } else if (x > x1 - (x1 - x0) / 3) {
-            dirX = 1;
-        }
-        if (y < GLASS_CONTENT_Y0 + (GLASS_CONTENT_Y1 - GLASS_CONTENT_Y0) / 3) {
-            dirY = -1;
-        } else if (y > GLASS_CONTENT_Y1 - (GLASS_CONTENT_Y1 - GLASS_CONTENT_Y0) / 3) {
-            dirY = 1;
-        }
+        // Map taps (marker, zoom buttons, area list, drag, pinch) are owned
+        // by MapView in GlassTouchUpdate; a tap that still lands here only
+        // takes focus back from the rail/bar.
         sZone = GLASS_ZONE_CONTENT;
-        if (KaleidoScope_GlassMapTapStep(play, dirX, dirY)) {
-            GlassSfx(NA_SE_SY_CURSOR);
-        } else if (dirX != 0 || dirY != 0) {
-            GlassSfx(NA_SE_SY_ERROR);
-        } else {
-            GlassSfx(NA_SE_SY_CURSOR);
-        }
+        GlassSfx(NA_SE_SY_CURSOR);
     }
 }
 
@@ -2278,6 +2212,26 @@ void KaleidoScope_GlassTouchUpdate(PlayState* play) {
             }
             x = leftEdge + nx * (rightEdge - leftEdge);
             y = ny * SCREEN_HEIGHT;
+            // MapView owns tap/drag/pinch on the map frame; rail tabs and
+            // the A/B hints fall through to the gesture below.
+            if (pauseCtx->state == 6 && pauseCtx->pageIndex == PAUSE_MAP && !sSettingsView &&
+                sPanelView == GLASS_PANEL_NONE) {
+                s32 mapResult = KaleidoScope_MapViewPointer(play, 1, x, y, phase, pointerId);
+
+                if (mapResult == 2 || mapResult == 3) {
+                    s32 order[4] = { PAUSE_EQUIP, PAUSE_ITEM, PAUSE_MAP, PAUSE_QUEST };
+                    s32 index = 2;
+
+                    index = (index + ((mapResult == 2) ? 1 : 3)) % 4;
+                    sZone = GLASS_ZONE_CONTENT;
+                    GlassGoToPage(play, order[index]);
+                    continue;
+                }
+                if (mapResult != 0) {
+                    sZone = GLASS_ZONE_CONTENT;
+                    continue;
+                }
+            }
             if (phase == 0) { // down
                 if (!sTouchGestureActive) {
                     sTouchGestureActive = true;

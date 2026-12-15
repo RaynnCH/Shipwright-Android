@@ -1977,10 +1977,21 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 KaleidoScope_DrawItemSelect(play);
                 break;
 
-            case PAUSE_MAP:
-                Matrix_Translate((f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f,
-                                 KaleidoScope_GetMapPageShiftX(pauseCtx), MTXMODE_NEW);
-                Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+            case PAUSE_MAP: {
+                // MapView zoom/pan only on the settled interactive page;
+                // opening/closing and the save prompt keep the vanilla
+                // framing so the page never jumps mid-animation.
+                f32 mapScale = 0.78f;
+                f32 mapTransY = 0.0f;
+                f32 mapTransZ = 0.0f;
+
+                if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
+                    KaleidoScope_MapViewSetDungeon(sInDungeonScene);
+                    KaleidoScope_MapViewTransform(&mapScale, &mapTransY, &mapTransZ);
+                }
+                Matrix_Translate((f32)WREG(3) / 100.0f, (f32)WREG(2) / 100.0f + mapTransY,
+                                 KaleidoScope_GetMapPageShiftX(pauseCtx) + mapTransZ, MTXMODE_NEW);
+                Matrix_Scale(mapScale, mapScale, mapScale, MTXMODE_APPLY);
                 Matrix_RotateZ(-pauseCtx->unk_1FC / 100.0f, MTXMODE_APPLY);
                 Matrix_RotateY(-1.57f, MTXMODE_APPLY);
 
@@ -2007,6 +2018,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                     KaleidoScope_DrawWorldMap(play, gfxCtx);
                 }
                 break;
+            }
 
             case PAUSE_QUEST:
                 gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
@@ -6714,8 +6726,19 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     // the map, with settled offsets (no page-turn rotation/WREG drift, which
     // left the map skewed giant at the right with an empty centre).
     KaleidoScope_SetView(pauseCtx, -64.0f, 0.0f, 0.0f);
-    Matrix_Translate(93.55f, 0.0f, shiftX, MTXMODE_NEW);
-    Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+    {
+        // MapView zoom/pan (identity until the user zooms).
+        f32 mapScale = 0.78f;
+        f32 mapTransY = 0.0f;
+        f32 mapTransZ = 0.0f;
+
+        KaleidoScope_MapViewSetDungeon(sInDungeonScene);
+        if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
+            KaleidoScope_MapViewTransform(&mapScale, &mapTransY, &mapTransZ);
+        }
+        Matrix_Translate(93.55f, mapTransY, shiftX + mapTransZ, MTXMODE_NEW);
+        Matrix_Scale(mapScale, mapScale, mapScale, MTXMODE_APPLY);
+    }
     Matrix_RotateY(-1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
     // The map draw polls stick/D-pad itself; mute that input unless Glass
@@ -7797,6 +7820,21 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             x = leftEdge + nx * (rightEdge - leftEdge);
             y = ny * SCREEN_HEIGHT;
 
+            // MapView owns tap/drag/pinch on the map area and its buttons;
+            // tab bar / sidebar events fall through to the gesture below.
+            if (pauseCtx->pageIndex == PAUSE_MAP) {
+                s32 mapResult = KaleidoScope_MapViewPointer(play, 0, x, y, phase, pointerId);
+
+                if (mapResult == 2 || mapResult == 3) {
+                    sTouchPendingPage = (pauseCtx->pageIndex + ((mapResult == 2) ? 1 : 3)) % 4;
+                    KaleidoScope_SwitchPage(pauseCtx, (mapResult == 2) ? 2 : 0);
+                    continue;
+                }
+                if (mapResult != 0) {
+                    continue;
+                }
+            }
+
             if (phase == TOUCH_PHASE_DOWN) {
                 if (!sTouchGestureActive) { // first pointer owns the gesture
                     sTouchGestureActive = true;
@@ -7892,6 +7930,8 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                     sTabbedSaveIndex = (pauseCtx->unk_1EC == 4) ? 0 : 1;
                     sTabbedSavePendingIndex = sTabbedSaveIndex;
                     KaleidoScope_SavePanelSync(play);
+                } else if (KaleidoScope_MapViewListOpen()) {
+                    KaleidoScope_MapViewCloseList(); // Back closes the area list first
                 } else if (!KaleidoScope_MapSidebarHandleBack(play)) {
                     KaleidoScope_TouchInject(play, BTN_START); // close like Start
                 }
@@ -8134,6 +8174,14 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && (pauseCtx->state == 6 || KaleidoScope_SaveLayoutActive(pauseCtx)) &&
             KaleidoScope_IsTabbedMapPage(pauseCtx)) {
             KaleidoScope_DrawMapSidebar(play);
+        }
+
+        // MapView native map interface (position chip, zoom/marker/list
+        // buttons, info strip) over the Tabbed map; the save prompt keeps
+        // the plain map + panel.
+        if (tabbedMenu && pauseCtx->state == 6 && KaleidoScope_IsTabbedMapPage(pauseCtx)) {
+            KaleidoScope_MapViewSetDungeon(sInDungeonScene);
+            KaleidoScope_MapViewDrawOverlay(play, 0);
         }
 
         // Equipment name inside the oval (equipment page with menu open)
@@ -8501,6 +8549,10 @@ void KaleidoScope_Update(PlayState* play) {
     s16 stepA;
     s32 pad;
 
+    // MapView first: an open area list owns B/A/stick, and zoom/pan input
+    // must be consumed before Glass/Touch or the map draw react to it.
+    KaleidoScope_MapViewSetDungeon(sInDungeonScene);
+    KaleidoScope_MapViewUpdate(play);
     if (KaleidoScope_GlassEnabled()) {
         KaleidoScope_GlassUpdateInput(play);
     }

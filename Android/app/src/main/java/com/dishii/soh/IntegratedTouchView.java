@@ -58,6 +58,7 @@ final class IntegratedTouchView extends View {
     private static final int MENU_GLASS_BIT = 1 << 22;
     private final RectF chromeBack = new RectF(), chromeOk = new RectF();
     private int chromePointer = -1, chromeAction; // owner finger; action 1=Back, 2=OK, 0=forwarded pointer
+    private int chromePointer2 = -1; // second forwarded finger (map pinch); never a chrome action
     private boolean chromeForwarded;
     private float chromeLastX, chromeLastY;
     private int[] bindings;
@@ -104,7 +105,7 @@ final class IntegratedTouchView extends View {
                    boolean swipeLook, float swipeSens, boolean swipeInvertY) {
         if (mode != nextMode) {
             cancelInputs(); editing = false; mode = nextMode;
-            placement = TouchLayout.decode(preferences.getString("preset" + mode, ""));
+            placement = TouchLayout.decode(preferences.getString(placementKey(), ""));
             shown = true;
         }
         boolean nextEnabled = enabled && nextMode > 0;
@@ -125,6 +126,12 @@ final class IntegratedTouchView extends View {
         layoutControls(); invalidate();
     }
 
+    // Mode 4 moved onto the exact GameCube (mode 2) geometry in fix4: saved
+    // preset4 positions from the old ReDemake dress would override every slot
+    // and hide the new layout, so mode 4 placements live under a fresh key.
+    // The editor still works the same; Reset returns to the GameCube basis.
+    private String placementKey() { return mode == 4 ? "preset4gc" : "preset" + mode; }
+
     void resume() { suspended = false; invalidate(); }
     void suspend() { suspended = true; if (editing) finishEditing(false); cancelInputs(); host.integratedTouchReset(); }
     boolean cancelEditing() { if (!editing) return false; finishEditing(false); return true; }
@@ -135,7 +142,7 @@ final class IntegratedTouchView extends View {
         announceForAccessibility("Drag controls to move them. Add brings back a removed control, Remove hides the selected one, minus and plus resize it, corner handles also resize. Save, Reset and Cancel are at the top.");
     }
     private void finishEditing(boolean save) {
-        if (save) preferences.edit().putString("preset" + mode, placement.encode()).apply();
+        if (save) preferences.edit().putString(placementKey(), placement.encode()).apply();
         else placement = saved;
         editing = false; dragged = null; dragPointer = -1; resizeCorner = -1; gestureStart = null;
         cancelInputs(); layoutControls(); invalidate();
@@ -298,15 +305,23 @@ final class IntegratedTouchView extends View {
                 Math.max(0f, Math.min(1f, y/Math.max(1, getHeight()))), phase, pointerId);
     }
     // One owner finger: chrome buttons fire their action, everything else is forwarded
-    // to native as a normalized pointer. Extra fingers are swallowed, and the owner's
-    // release stays swallowed even if the chrome ended mid-gesture.
+    // to native as a normalized pointer. A second forwarded finger is also sent (map
+    // pinch zoom); it never fires a chrome action. Further fingers are swallowed, and
+    // the owner's release stays swallowed even if the chrome ended mid-gesture.
     private boolean chromeTouch(MotionEvent e) {
         int action = e.getActionMasked(), index = e.getActionIndex(), id = e.getPointerId(index);
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
-                if (chromePointer >= 0 || !menuTouchActive()) return true;
+                if (!menuTouchActive()) return true;
                 float x = e.getX(index), y = e.getY(index);
+                if (chromePointer >= 0) {
+                    if (chromeForwarded && chromePointer2 < 0 && id != chromePointer) {
+                        chromePointer2 = id;
+                        sendChromePointer(x, y, 0, id);
+                    }
+                    return true;
+                }
                 chromePointer = id;
                 if (chromePillsActive() && chromeBack.contains(x, y)) chromeAction = 1;
                 else if (chromePillsActive() && chromeOk.contains(x, y)) chromeAction = 2;
@@ -324,12 +339,19 @@ final class IntegratedTouchView extends View {
                 if (chromeForwarded) {
                     int owner = e.findPointerIndex(chromePointer);
                     if (owner >= 0) sendChromePointer(e.getX(owner), e.getY(owner), 1, chromePointer);
+                    if (chromePointer2 >= 0) {
+                        int second = e.findPointerIndex(chromePointer2);
+                        if (second >= 0) sendChromePointer(e.getX(second), e.getY(second), 1, chromePointer2);
+                    }
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_POINTER_UP: {
-                if (id == chromePointer) {
+                if (id == chromePointer2) {
+                    if (chromeForwarded) sendChromePointer(e.getX(index), e.getY(index), 2, id);
+                    chromePointer2 = -1;
+                } else if (id == chromePointer) {
                     if (chromeForwarded) sendChromePointer(e.getX(index), e.getY(index), 2, id);
                     chromeForwarded = false; chromePointer = -1; chromeAction = 0;
                     invalidate();
@@ -337,8 +359,11 @@ final class IntegratedTouchView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
-                if (chromeForwarded) sendChromePointer(e.getX(index), e.getY(index), 3, chromePointer);
-                chromeForwarded = false; chromePointer = -1; chromeAction = 0;
+                if (chromeForwarded) {
+                    sendChromePointer(e.getX(index), e.getY(index), 3, chromePointer);
+                    if (chromePointer2 >= 0) sendChromePointer(e.getX(index), e.getY(index), 3, chromePointer2);
+                }
+                chromeForwarded = false; chromePointer = -1; chromePointer2 = -1; chromeAction = 0;
                 invalidate();
                 return true;
             }
@@ -347,7 +372,9 @@ final class IntegratedTouchView extends View {
         }
     }
 
-    private boolean modern() { return mode == 3 || mode == 4; }
+    // Only Modern (3) is "modern": ReDemake (4) is built on the GameCube (2)
+    // basis, so margins, D-pad, sticks and the eye follow mode 2 exactly.
+    private boolean modern() { return mode == 3; }
 
     private void layoutControls() {
         controls.clear();
@@ -385,26 +412,26 @@ final class IntegratedTouchView extends View {
                 add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.055f,.40f,52,27,-1);
             } else if (mode == 4) {
-                // ReDemake in the reference's native GameCube dress, functions unchanged:
-                // big green A (Action), red B (Put Away) left-below it, purple Y (Jump)
-                // upper-left, dark X item chip (Attack; the sword/item icon anchors in its
-                // centre) upper-right, wide L/R pills on top, purple Z pill under R.
-                // The pills carry the ReDemake shoulder functions by key, so bindings,
-                // remapping, ocarina notes and item anchors keep working: L = z key
-                // (Target), LB under it = cl key (quick-select hold), R = fairy key
-                // (use item, icon in the pill), Z = r key (quick item), small round
-                // button under Z = cr key (next quick item). Keep the offsets in sync
-                // with TouchHudLayout.h style 4.
-                float W=getWidth(),H=getHeight();
-                dockedFace("a","A",0x8000,9,0xff1e9e6a,64,78,82);
-                dockedFace("l","B",0x20,-1,0xffc23b2e,158,58,56);
-                dockedFace("b","X",0x4000,0,0xff3d4a57,22,162,60);
-                dockedFace("cd","Y",4,2,0xff7b5ea7,150,140,60);
-                add("z","L",0x2000,-1,0xff232a33,(left+46*unit)/W,(top+26*unit)/H,92,34,-1);
-                add("cl","LB",2,1,0xff232a33,(left+42*unit)/W,(top+62*unit)/H,84,30,-1);
-                add("fairy","R",8,8,0xff232a33,(W-right-46*unit)/W,(top+26*unit)/H,92,34,-1);
-                add("r","Z",0x10,-1,0xff7b5ea7,(W-right-42*unit)/W,(top+62*unit)/H,84,30,-1);
-                face("cr","\u25b6",1,3,0xff232a33,(W-right-42*unit)/W,(top+96*unit)/H,32);
+                // ReDemake = the GameCube (mode 2) layout itself: same slots,
+                // offsets, sizes and colours as the mode 2 block above. Only
+                // the key in each slot changes so the ReDemake functions stay
+                // synced (bindings/remap/ocarina notes follow the key):
+                // A slot = a (Action), B slot = l (Put Away), Y slot = cd
+                // (Jump), X slot = b (Attack), Z pill = fairy (use item,
+                // ItemDown like GameCube's Z), C-up slot = cr (next quick
+                // item, ocarina note), L pill = z (Target, as GameCube),
+                // R pill = r (quick item), Extra slot = cl (LB quick-select
+                // hold). Keep in sync with TouchHudLayout.h style 4.
+                dockedFace("a", "A",0x8000,9,0xff22707b,62,64,74);
+                dockedFace("l", "B",0x20,-1,0xffa13d42,158,48,58);
+                dockedFace("cd", "Y",4,2,0xff715b96,124,138,58);
+                dockedFace("b", "X",0x4000,0,0xff537397,28,144,58);
+                float triggerX=(getWidth()-63*unit)/getWidth();
+                add("fairy", "Z",8,8,0xff764f9e,triggerX,.40f,78,46,-1);
+                face("cr", "\u25b6", 1,3,yellow,.69f,.47f,28);
+                add("z", "L",0x2000,-1,gray,63*unit/getWidth(),.30f,78,46,-1);
+                add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
+                add("cl", "LB",2,1,gray,.055f,.40f,52,27,-1);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -422,10 +449,7 @@ final class IntegratedTouchView extends View {
             // D-pad items use SOH's four existing extra equipment slots.
             if (modern()) {
                 float padTop=TouchLayout.modernDpadTop(getHeight(),top,bottom,unit);
-                if (mode == 4) // compact cross between the LB pill and the stick
-                    add("pad","D-pad",0,-1,gray,(left+38*unit)/getWidth(),(top+122*unit)/getHeight(),76,76,-1);
-                else
-                    add("pad","D-pad",0,-1,gray,(left+42*unit)/getWidth(),(padTop+42*unit)/getHeight(),84,84,-1);
+                add("pad","D-pad",0,-1,gray,(left+42*unit)/getWidth(),(padTop+42*unit)/getHeight(),84,84,-1);
                 modernDpad.set(find("pad").bounds);
                 float arm=modernDpad.width()/3, armUnits=arm/unit;
                 face("du","▲",0x800,4,gray,modernDpad.centerX()/getWidth(),(modernDpad.top+arm/2)/getHeight(),armUnits);
@@ -439,17 +463,19 @@ final class IntegratedTouchView extends View {
                 face("dr","▶",0x100,7,gray,.165f,.51f,28);
             }
             if (mode == 4) {
-                // Bottom utility bar (reference): Pause, first-person look, Map page,
-                // Quest Journal, Navi, Settings. Aim/Map/Journal/Navi send semantic
-                // masks TouchHud_SetButton translates to real actions (plain C-up,
-                // pause-to-Map, pause+Journal, Navi talk); Start keeps its binding.
-                float barY=(getHeight()-bottom-21*unit)/getHeight();
+                // Bottom utility bar, the one addition to the GameCube basis:
+                // Pause, first-person look, Map page, Quest Journal, Navi,
+                // Settings, centred on the GameCube footer row so it clears
+                // the left stick and the face cluster. Aim/Map/Journal/Navi
+                // send semantic masks TouchHud_SetButton translates to real
+                // actions; Pause keeps its Start binding.
+                float barY=(getHeight()-bottom-20*unit)/getHeight();
                 String[] barKeys={"start","aim","openmap","journal","navi","settings"};
                 String[] barLabels={"Pause","Aim","Map","Journal","Navi","Settings"};
                 int[] barMasks={0x1000,0x40000,0x100000,0x80000,0x20000,0};
                 for (int i=0;i<barKeys.length;i++)
                     add(barKeys[i],barLabels[i],barMasks[i],-1,0xff141a24,
-                            (left+(28+i*56)*unit)/getWidth(),barY,56,38,-1);
+                            (getWidth()/2f+(i-2.5f)*52*unit)/getWidth(),barY,52,36,-1);
             } else {
                 add("start","Start",0x1000,-1,gray,.54f,.925f,54,22,-1);
                 add("settings","Settings",0,-1,gray,.43f,.925f,58,22,-1);
@@ -467,17 +493,9 @@ final class IntegratedTouchView extends View {
                     add(mode==3?"cu":"fairy","Fairy",8,8,gray,fairyX,fairyY,36,28,-1);
                 }
             }
-            if (mode == 4) // big left stick, clear of the D-pad above and the bar below
-                add("move","Move",0,-1,gray,(left+76*unit)/getWidth(),
-                        (getHeight()-bottom-118*unit)/getHeight(),140,140,0);
-            else
-                add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
-                        modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
-            if (mode == 4) // camera stick home clear of the cluster and bar; floating
-                           // touch still owns the right half, swipe-look covers the rest
-                add("look","Look",0,-1,yellow,.60f,
-                        (getHeight()-bottom-52*unit)/getHeight(),72,72,1);
-            else if (mode != 1 || editing || (state & 16) != 0)
+            add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
+                    modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
+            if (mode != 1 || editing || (state & 16) != 0)
                 add("look","Look",0,-1,gray,mode==3?.62f:.59f,mode==3?.62f:.69f,modern()?150:120,modern()?150:120,1);
         }
         face("eye","◉",0,-1,gray,modern()?(getWidth()-right-15*unit)/getWidth():.95f,
@@ -514,6 +532,10 @@ final class IntegratedTouchView extends View {
         if (chromeForwarded) {
             chromeForwarded = false;
             sendChromePointerNormalized(chromeLastX, chromeLastY, 3, chromePointer);
+            if (chromePointer2 >= 0) {
+                sendChromePointerNormalized(chromeLastX, chromeLastY, 3, chromePointer2);
+                chromePointer2 = -1;
+            }
         }
     }
     private void move(Control c, float x, float y) {
@@ -615,9 +637,9 @@ final class IntegratedTouchView extends View {
         }
     }
 
-    // ReDemake (mode 4) draws plain GameCube shapes instead of the ornate gold chips:
-    // green A, red B, purple Y, dark X item chip, dark L/R pills, purple Z pill,
-    // octagon Move gate, bottom utility bar. Other styles keep drawOrnamentChip.
+    // ReDemake (mode 4) renders exactly like GameCube (mode 2): the same
+    // ornament chips, stick knobs and lettering. Only the bottom utility
+    // bar below is drawn specially.
     private static boolean isBarKey(String key) {
         return key.equals("start") || key.equals("aim") || key.equals("openmap") ||
                key.equals("journal") || key.equals("navi") || key.equals("settings");
@@ -690,112 +712,6 @@ final class IntegratedTouchView extends View {
             paint.setTextSize(paint.getTextSize()*(c.bounds.width()-6*unit)/fit);
         canvas.drawText(c.label, cx, c.bounds.bottom-4*unit-paint.descent(), paint);
     }
-    private void drawGameCubeShape(Canvas canvas, Control c) {
-        if (c.stick == 0) { // octagon gate for the main stick
-            float cx = c.bounds.centerX(), cy = c.bounds.centerY();
-            float r = Math.min(c.bounds.width(), c.bounds.height()) / 2f;
-            android.graphics.Path path = new android.graphics.Path();
-            for (int i = 0; i < 8; i++) {
-                double a = Math.PI / 8 + i * Math.PI / 4;
-                float x = cx + (float) Math.cos(a) * r, y = cy + (float) Math.sin(a) * r;
-                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-            }
-            path.close(); canvas.drawPath(path, paint);
-        } else if (isBarKey(c.key)) { // bottom-bar segment
-            canvas.drawRoundRect(c.bounds, 9*unit, 9*unit, paint);
-        } else if (c.bounds.width() > c.bounds.height() * 1.4f) { // shoulder pills
-            float radius = c.bounds.height() / 2f;
-            canvas.drawRoundRect(c.bounds, radius, radius, paint);
-        } else {
-            canvas.drawOval(c.bounds, paint);
-        }
-    }
-    private void drawGameCubeChip(Canvas canvas, Control c, boolean down, int alpha, boolean hasContent) {
-        int fillAlpha = editing || c.stick >= 0 ? alpha
-                : hasContent ? Math.min(alpha, 40) : Math.max(alpha, Math.round(opacity * 205));
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor((c.color & 0xffffff) | (fillAlpha << 24));
-        drawGameCubeShape(canvas, c);
-        if (down && !editing) {
-            paint.setColor(0x40ffffff);
-            drawGameCubeShape(canvas, c);
-        }
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth((editing && selected.equals(c.key) ? 3 : 1.6f) * unit);
-        paint.setColor(editing && selected.equals(c.key) ? 0xffffcf64
-                : (Math.round(opacity * 230) << 24) | 0x20262e);
-        drawGameCubeShape(canvas, c);
-        paint.setStyle(Paint.Style.FILL);
-    }
-    // Short function word for the bound action, drawn on the button itself so no
-    // separate hint bar is needed. Follows remapping because it reads c.action.
-    private static String actionWord(Control c) {
-        switch (c.action) {
-            case 1: return "Action";
-            case 2: return "Attack";
-            case 3: return "Target";
-            case 4: return "Shield";
-            case 5: return "Navi";
-            case 6: case 8: return c.key.equals("cl") || c.key.equals("r") || c.key.equals("cr") ? "Quick" : "Item";
-            case 7: return "Item";
-            case 9: return "Put Away";
-            case 10: return "Look";
-            case 11: return "Pause";
-            case 16: return "Map";
-            case 17: return "Jump";
-            case 20: return "Sprint";
-            default: return null;
-        }
-    }
-    private void drawGameCubeLabel(Canvas canvas, Control c, boolean hasContent) {
-        String word = actionWord(c);
-        String text = c.label;
-        if (ocarinaNotes()) { // note letters replace the pad button while playing
-            switch (c.key) {
-                case "a": text = "D"; word = null; break;
-                case "cd": text = "F"; word = null; break;
-                case "cr": text = "A"; word = null; break;
-                case "cl": text = "B"; word = null; break;
-                case "fairy": text = "D\u2191"; word = null; break;
-                default: break;
-            }
-        }
-        float cx = c.bounds.centerX(), cy = c.bounds.centerY();
-        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
-        paint.setTextAlign(Paint.Align.CENTER);
-        boolean pill = c.key.equals("cl") || c.key.equals("z") || c.key.equals("r") || c.key.equals("fairy");
-        if (pill) {
-            String line = word == null ? text : text + " " + word;
-            paint.setTextSize(13*unit);
-            if (hasContent) { // live item icon in the middle (R/Z pills); label on the rim
-                paint.setTextAlign(Paint.Align.LEFT);
-                canvas.drawText(text, c.bounds.left + 8*unit, cy-(paint.ascent()+paint.descent())/2, paint);
-                paint.setTextAlign(Paint.Align.CENTER);
-                return;
-            }
-            float fit = paint.measureText(line);
-            if (fit > c.bounds.width() - 10*unit) paint.setTextSize(paint.getTextSize()*(c.bounds.width()-10*unit)/fit);
-            canvas.drawText(line, cx, cy-(paint.ascent()+paint.descent())/2, paint);
-            return;
-        }
-        if (hasContent) { // live item icon owns the centre; letter sits on the rim
-            paint.setTextSize(12*unit);
-            canvas.drawText(text, cx, c.bounds.bottom - 4*unit - paint.descent(), paint);
-            return;
-        }
-        float letterSize = Math.min(c.bounds.width(), c.bounds.height()) * .40f;
-        paint.setTextSize(letterSize);
-        float letterY = word == null ? cy-(paint.ascent()+paint.descent())/2
-                : cy - 2*unit - paint.descent();
-        canvas.drawText(text, cx, letterY, paint);
-        if (word != null) {
-            paint.setTextSize(10.5f*unit);
-            float fit = paint.measureText(word);
-            if (fit > c.bounds.width() - 6*unit) paint.setTextSize(paint.getTextSize()*(c.bounds.width()-6*unit)/fit);
-            canvas.drawText(word, cx, cy + 12*unit - paint.descent(), paint);
-        }
-    }
-
     private static boolean isDpadDirection(String key) {
         return key.equals("du") || key.equals("dd") || key.equals("dl") || key.equals("dr");
     }
@@ -851,56 +767,51 @@ final class IntegratedTouchView extends View {
                     !c.key.equals("eye") && !c.key.equals("start") && !c.key.equals("map") && !c.key.equals("pad") &&
                     !isDpadDirection(c.key)) continue; // only the note buttons stay while playing
             boolean down=c.pointer>=0;
-            // ReDemake shows the GameCube stick bases even while the sticks float:
-            // the base is a ghost at its home position, touch still floats.
-            boolean ghostStick = mode==4 && c.stick==0 && !editing && isFloating(c) && !down && !transparentSticks;
-            if(c.stick>=0 && !editing && isFloating(c) && !down && !ghostStick) continue;
+            if(c.stick>=0 && !editing && isFloating(c) && !down) continue;
             // Item-bearing centers remain transparent so native HD icon textures show through.
             boolean hasContent = !editing && c.slot >= 0 && (state & (1 << (8+c.slot))) != 0;
             boolean footer = c.key.equals("settings") || c.key.equals("start") || c.key.equals("map");
             int alpha = editing ? (visible ? 190 : 45)
                     : Math.round(255 * opacity * (hasContent ? .12f : footer ? .34f : .58f));
-            boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing && !ghostStick;
+            boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing;
             if (transparentBase) alpha = 0;
-            if (ghostStick) alpha = Math.round(opacity * 90);
             boolean round = c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f;
-            if (mode == 4 && !transparentBase) drawGameCubeChip(canvas, c, down, alpha, hasContent);
-            else drawOrnamentChip(canvas, c, down, alpha, hasContent, footer, round, transparentBase);
-            boolean gcLabel = mode == 4 && !editing && c.stick < 0 && !(c.key.equals("fairy") && c.slot == 8)
-                    && (c.key.equals("a") || c.key.equals("b") || c.key.equals("cd") || c.key.equals("l")
-                        || c.key.equals("cl") || c.key.equals("z") || c.key.equals("r")
-                        || c.key.equals("fairy") || c.key.equals("cr"));
+            boolean barSegment = mode == 4 && !editing && !ocarinaNotes() && isBarKey(c.key);
+            if (barSegment) { // container + icon/label are the bar's own drawing
+                if (down) {
+                    paint.setStyle(Paint.Style.FILL); paint.setColor(0x40ffffff);
+                    canvas.drawRoundRect(c.bounds, 9*unit, 9*unit, paint);
+                }
+            } else drawOrnamentChip(canvas, c, down, alpha, hasContent, footer, round, transparentBase);
             paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
-            float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && mode==2 ? 74*unit : 58*unit);
-            boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000) && c.label.length() == 1;
+            float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && (mode==2||mode==4) ? 74*unit : 58*unit);
+            // Mode 4's B slot holds the Put Away key (no item slot): letter it
+            // like GameCube's B, not like a small footer label.
+            boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000 || (mode==4 && c.key.equals("l"))) && c.label.length() == 1;
             paint.setTextAlign(hasContent ? Paint.Align.RIGHT : Paint.Align.CENTER);
-            paint.setTextSize((faceLetter ? (hasContent ? 13 : c.key.equals("a") && mode==2 ? 31 : 24)*buttonScale : 13)*unit);
+            paint.setTextSize((faceLetter ? (hasContent ? 13 : c.key.equals("a") && (mode==2||mode==4) ? 31 : 24)*buttonScale : 13)*unit);
             if(c.stick>=0&&!editing) {
-                float baseX = ghostStick ? c.bounds.centerX() : c.cx;
-                float baseY = ghostStick ? c.bounds.centerY() : c.cy;
-                float knobX = baseX+(ghostStick?0:c.dx*c.bounds.width()*.34f);
-                float knobY = baseY+(ghostStick?0:c.dy*c.bounds.height()*.34f);
-                int knobFill = mode==4 ? (c.stick==1 ? 0xdfb52b : 0x4a5158) : 0x1a2029;
-                int knobRing = mode==4 ? 0x20262e : 0xe6c97a;
-                paint.setColor((Math.round(opacity*(ghostStick?150:235))<<24)|knobFill);
+                float knobX = c.cx+c.dx*c.bounds.width()*.34f;
+                float knobY = c.cy+c.dy*c.bounds.height()*.34f;
+                paint.setColor((Math.round(opacity*235)<<24)|0x1a2029);
                 canvas.drawCircle(knobX,knobY,13*unit,paint);
                 paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.6f*unit);
-                paint.setColor((Math.round(opacity*255)<<24)|knobRing);
+                paint.setColor((Math.round(opacity*255)<<24)|0xe6c97a);
                 canvas.drawCircle(knobX,knobY,13*unit,paint);
-                if (mode != 4) {
-                    canvas.drawCircle(knobX,knobY,9.5f*unit,paint);
-                    drawDiamond(canvas,knobX,knobY,3.2f*unit,
-                            (Math.round(opacity*255)<<24)|0xe6c97a);
-                }
+                canvas.drawCircle(knobX,knobY,9.5f*unit,paint);
+                drawDiamond(canvas,knobX,knobY,3.2f*unit,
+                        (Math.round(opacity*255)<<24)|0xe6c97a);
                 paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
-                if (mode==4 && !transparentBase && (c.stick==0 || !isFloating(c))) {
-                    paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(10.5f*unit);
-                    canvas.drawText(c.label,baseX,baseY+Math.min(c.bounds.width(),c.bounds.height())*.36f-paint.descent(),paint);
-                }
-            } else if (mode == 4 && !editing && isBarKey(c.key)) {
+            } else if (barSegment) {
                 drawBarSegment(canvas,c);
-            } else if (gcLabel) {
-                drawGameCubeLabel(canvas,c,hasContent);
+            } else if (ocarinaNotes() && isNoteKey(c.key)) {
+                // Note letters replace the pad labels while playing the ocarina.
+                String note = c.key.equals("a") ? "D" : c.key.equals("cd") ? "F"
+                        : c.key.equals("cr") ? "A" : c.key.equals("cl") ? "B" : "D\u2191";
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTextSize(Math.min(c.bounds.width(),c.bounds.height())*.44f);
+                canvas.drawText(note,c.bounds.centerX(),
+                        c.bounds.centerY()-(paint.ascent()+paint.descent())/2,paint);
             } else if ((c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"))) && (c.slot == 8 || c.mask == 0x10000)) {
                 Typeface letters = paint.getTypeface();
                 if (iconTypeface != null) paint.setTypeface(iconTypeface);

@@ -1,4 +1,8 @@
 #include "z_kaleido_scope.h"
+#include "soh/Enhancements/controls/TouchHud.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
 #include "textures/icon_item_24_static/icon_item_24_static.h"
 #include "textures/icon_item_nes_static/icon_item_nes_static.h"
 #include "textures/icon_item_ger_static/icon_item_ger_static.h"
@@ -452,6 +456,9 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
 
     CLOSE_DISPS(gfxCtx);
+
+    // MapView pins (Link's floor + destination marker) over the map image.
+    KaleidoScope_MapViewDrawDungeonPins(play, gfxCtx);
 }
 
 void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
@@ -906,10 +913,1173 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
     gDPPipeSync(POLY_OPA_DISP++);
 
+    CLOSE_DISPS(gfxCtx);
+
+    // MapView pins (Link's area + destination marker) over the map image,
+    // still under the mirrored-world matrix flip so they mirror with it.
+    KaleidoScope_MapViewDrawWorldPins(play, gfxCtx);
+
+    OPEN_DISPS(gfxCtx);
     if (mirroredWorld) {
         // Revert the inversion
         gSPClearExtraGeometryMode(POLY_OPA_DISP++, G_EX_INVERT_CULLING);
     }
-
     CLOSE_DISPS(gfxCtx);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// MapView: native map interface shared by the Tabbed and Glass pause Map pages.
+//
+// The vanilla map only steps a cursor between 12 world points (or dungeon
+// floors) with the stick. MapView adds what a native game map has: a clear
+// "you are here" pin + current area name, zoom in/out (tappable +/- buttons,
+// pinch, C-up/C-down), pan while zoomed (drag, stick, D-pad), a destination
+// marker (tap the map, or A/OK on the selected place; tap it again or the
+// flag button to clear), and a tappable area/floor list.
+//
+// Pins are drawn in map (vertex) space inside DrawWorldMap/DrawDungeonMap, so
+// they stay glued to the map under the zoom/pan matrix. The buttons, list and
+// info strip are screen-space (TabBarFill + tab font, same helpers as Glass).
+// Zoom/pan itself is applied by the two matrix call sites (Tabbed PAUSE_MAP
+// page and GlassDrawMapContent) through KaleidoScope_MapViewTransform; the
+// inactive-page preview and the opening/closing states always use identity.
+//
+// Screen<->map conversion for taps uses the empirical page projection the
+// touch hit-tests already rely on (TOUCH_PAGE_TO_SCREEN in
+// z_kaleido_scope_PAL.c: screen = centre + vertex * 1.03 at scale 0.78).
+// The centres below are the one place to calibrate on device if a tap lands
+// offset from where the marker appears: the marker itself is exact, only
+// the tap inverse uses them.
+// ---------------------------------------------------------------------------------------------------------------
+
+#define MAPVIEW_K 1.03f              // screen units per map vertex unit at zoom 1
+#define MAPVIEW_CENTER_X_TABBED 244.0f // page centre 160 + sidebar shift (64 translate units)
+#define MAPVIEW_CENTER_X_GLASS 160.0f
+#define MAPVIEW_CENTER_Y 120.0f
+#define MAPVIEW_ZOOM_MIN 1.0f
+#define MAPVIEW_ZOOM_MAX 3.0f
+#define MAPVIEW_BTN_COUNT 5 // zoom in, zoom out, centre on Link, marker, area list
+
+s16 OTRGetRectDimensionFromLeftEdge(f32 v);
+s16 OTRGetRectDimensionFromRightEdge(f32 v);
+int QuestLog_IsOpen(void);
+
+static bool sMapViewDungeon = false;
+static bool sMapViewDungeonKnown = false;
+static f32 sMapViewZoom = 1.0f;
+static f32 sMapViewPanX = 0.0f; // screen units
+static f32 sMapViewPanY = 0.0f;
+static bool sMapViewListOpen = false;
+static s32 sMapViewListIndex = 0;
+// Destination marker, kept across pause sessions (not in the save file).
+// World and dungeon markers are separate so one never shows on the other map.
+static bool sMapViewWorldMarker = false;
+static f32 sMapViewWorldMarkerX = 0.0f;
+static f32 sMapViewWorldMarkerY = 0.0f;
+static s32 sMapViewWorldMarkerPoint = -1;
+static bool sMapViewDungeonMarker = false;
+static f32 sMapViewDungeonMarkerX = 0.0f;
+static f32 sMapViewDungeonMarkerY = 0.0f;
+static s32 sMapViewDungeonMarkerMap = -1;
+static s32 sMapViewDungeonMarkerSlot = -1;
+
+// World-map point centres in map vertex space (the 8x8 dot quads built by
+// func_80823A0C page 4, entries 16..27: top-left + 4, top - 4).
+static const s16 sMapViewPointX[12] = { -89, -63, -52, -29, -6, 5, 18, 28, 39, 62, 78, 93 };
+static const s16 sMapViewPointY[12] = { 27, 23, 11, -53, 4, 34, 3, 43, 26, -3, -13, 21 };
+static const char* sMapViewPointNames[12] = {
+    "Haunted Wasteland", "Gerudo's Fortress", "Gerudo Valley", "Lake Hylia",
+    "Lon Lon Ranch",     "Market",            "Hyrule Field",  "Death Mountain",
+    "Kakariko Village",  "Lost Woods",        "Kokiri Forest", "Zora's Domain",
+};
+// Current-position area names, indexed by gSaveContext.worldMapArea (same
+// order as the position-name textures in z_kaleido_scope_PAL.c).
+static const char* sMapViewAreaNames[22] = {
+    "Hyrule Field",       "Kakariko Village",   "Graveyard",        "Zora's River",
+    "Kokiri Forest",      "Sacred Forest Meadow", "Lake Hylia",     "Zora's Domain",
+    "Zora's Fountain",    "Gerudo Valley",      "Lost Woods",       "Desert Colossus",
+    "Gerudo's Fortress",  "Haunted Wasteland",  "Market",           "Hyrule Castle",
+    "Death Mountain Trail", "Death Mountain Crater", "Goron City",  "Lon Lon Ranch",
+    "???",                "Ganon's Castle",
+};
+// Current-area highlight box centres (areaBoxPos/Widths/Heights in
+// DrawWorldMap, centre = pos + size/2, Y down from the top edge).
+static const s16 sMapViewAreaCenterX[22] = { 7, 35, 60, 64, 73, 67, -25, 99, 96, -51, 58,
+                                             -93, -60, -78, 6, 10, 35, 40, 27,  -1, 45, 10 };
+static const s16 sMapViewAreaCenterY[22] = { 1, 27, 29, 17, -12, 3, -50, 22, 32, 10, -6,
+                                             29, 27, 24, 29, 42, 44, 52, 43, 4, 28, 42 };
+static const char* sMapViewDungeonNames[10] = {
+    "Inside the Deku Tree", "Dodongo's Cavern", "Inside Jabu-Jabu's Belly", "Forest Temple",
+    "Fire Temple",          "Water Temple",     "Spirit Temple",            "Shadow Temple",
+    "Bottom of the Well",   "Ice Cavern",
+};
+static const char* sMapViewFloorNames[17] = { "",   "8F", "7F", "6F", "5F", "4F", "3F", "2F", "1F",
+                                              "B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8" };
+
+static const char* MapViewText(const char* en, const char* id) {
+    return (gSaveContext.language == LANGUAGE_INDONESIAN_SETTING) ? id : en;
+}
+
+static void MapViewSfx(u16 sfxId) {
+    Audio_PlaySfxGeneral(sfxId, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultReverb);
+}
+
+static f32 MapViewCenterX(s32 mode) {
+    return (mode == 1) ? MAPVIEW_CENTER_X_GLASS : MAPVIEW_CENTER_X_TABBED;
+}
+
+// Map-space centre the zoom scales around (world image centre / dungeon
+// image centre in vertex space).
+static void MapViewMapCenter(f32* cx, f32* cy) {
+    if (sMapViewDungeon) {
+        *cx = 12.0f;
+        *cy = -14.0f;
+    } else {
+        *cx = 0.0f;
+        *cy = -9.0f;
+    }
+}
+
+static void MapViewClampPan(void) {
+    f32 maxX = (sMapViewZoom - 1.0f) * 115.0f;
+    f32 maxY = (sMapViewZoom - 1.0f) * 75.0f;
+
+    if (sMapViewPanX > maxX) {
+        sMapViewPanX = maxX;
+    } else if (sMapViewPanX < -maxX) {
+        sMapViewPanX = -maxX;
+    }
+    if (sMapViewPanY > maxY) {
+        sMapViewPanY = maxY;
+    } else if (sMapViewPanY < -maxY) {
+        sMapViewPanY = -maxY;
+    }
+}
+
+static void MapViewResetView(void) {
+    sMapViewZoom = 1.0f;
+    sMapViewPanX = 0.0f;
+    sMapViewPanY = 0.0f;
+    sMapViewListOpen = false;
+}
+
+void KaleidoScope_MapViewSetDungeon(bool dungeon) {
+    if (!sMapViewDungeonKnown || sMapViewDungeon != dungeon) {
+        // World <-> dungeon is a different map: a zoomed pan from one must
+        // not carry into the other. Markers are kept per map.
+        MapViewResetView();
+        sMapViewDungeon = dungeon;
+        sMapViewDungeonKnown = true;
+    }
+}
+
+bool KaleidoScope_MapViewListOpen(void) {
+    return sMapViewListOpen;
+}
+
+void KaleidoScope_MapViewCloseList(void) {
+    sMapViewListOpen = false;
+}
+
+// Scale + translate offsets for the map matrix call sites. Translate units
+// reach the screen unscaled by the page scale, so screen pan converts by
+// 0.78 / MAPVIEW_K; the centre terms keep the map centre fixed while the
+// scale grows around the page origin.
+void KaleidoScope_MapViewTransform(f32* scale, f32* transY, f32* transZ) {
+    f32 cx;
+    f32 cy;
+
+    MapViewMapCenter(&cx, &cy);
+    *scale = 0.78f * sMapViewZoom;
+    *transZ = sMapViewPanX * (0.78f / MAPVIEW_K) - 0.78f * (sMapViewZoom - 1.0f) * cx;
+    *transY = -sMapViewPanY * (0.78f / MAPVIEW_K) - 0.78f * (sMapViewZoom - 1.0f) * cy;
+}
+
+static void MapViewSetZoom(f32 zoom, f32 anchorX, f32 anchorY, s32 mode) {
+    f32 old = sMapViewZoom;
+
+    if (zoom < MAPVIEW_ZOOM_MIN) {
+        zoom = MAPVIEW_ZOOM_MIN;
+    } else if (zoom > MAPVIEW_ZOOM_MAX) {
+        zoom = MAPVIEW_ZOOM_MAX;
+    }
+    if (zoom == old) {
+        return;
+    }
+    // Keep the map point under the anchor (button centre / pinch centroid /
+    // screen centre) stationary.
+    sMapViewPanX = (anchorX - MapViewCenterX(mode)) - ((anchorX - MapViewCenterX(mode)) - sMapViewPanX) * (zoom / old);
+    sMapViewPanY = (anchorY - MAPVIEW_CENTER_Y) - ((anchorY - MAPVIEW_CENTER_Y) - sMapViewPanY) * (zoom / old);
+    sMapViewZoom = zoom;
+    MapViewClampPan();
+}
+
+static void MapViewZoomStep(s32 dir, s32 mode) {
+    static const f32 levels[] = { 1.0f, 1.5f, 2.25f, 3.0f };
+    s32 i;
+    f32 target = (dir > 0) ? MAPVIEW_ZOOM_MAX : MAPVIEW_ZOOM_MIN;
+
+    for (i = 0; i < 4; i++) {
+        if (dir > 0 && levels[i] > sMapViewZoom + 0.01f) {
+            target = levels[i];
+            break;
+        }
+        if (dir < 0 && levels[i] < sMapViewZoom - 0.01f) {
+            target = levels[i];
+        }
+    }
+    MapViewSetZoom(target, MapViewCenterX(mode), MAPVIEW_CENTER_Y, mode);
+}
+
+// Pan so a map-space point sits at the screen centre, zooming in at least
+// to minZoom. Used by the area list and the centre-on-Link button.
+static void MapViewCenterOn(f32 mapX, f32 mapY, f32 minZoom, s32 mode) {
+    f32 cx;
+    f32 cy;
+
+    if (sMapViewZoom < minZoom) {
+        MapViewSetZoom(minZoom, MapViewCenterX(mode), MAPVIEW_CENTER_Y, mode);
+    }
+    MapViewMapCenter(&cx, &cy);
+    if (!sMapViewDungeon && CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0) {
+        mapX = 2.0f * cx - mapX;
+    }
+    sMapViewPanX = -(mapX - cx) * MAPVIEW_K * sMapViewZoom;
+    sMapViewPanY = (mapY - cy) * MAPVIEW_K * sMapViewZoom;
+    MapViewClampPan();
+}
+
+static bool MapViewMarkerActive(void) {
+    return sMapViewDungeon ? sMapViewDungeonMarker : sMapViewWorldMarker;
+}
+
+static void MapViewClearMarker(void) {
+    if (sMapViewDungeon) {
+        sMapViewDungeonMarker = false;
+        sMapViewDungeonMarkerMap = -1;
+        sMapViewDungeonMarkerSlot = -1;
+    } else {
+        sMapViewWorldMarker = false;
+        sMapViewWorldMarkerPoint = -1;
+    }
+}
+
+// Marker at the currently selected place: the world point under the cursor,
+// or the centre of the dungeon floor being viewed.
+static void MapViewToggleMarkerAtCursor(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (sMapViewDungeon) {
+        s32 slot = pauseCtx->dungeonMapSlot;
+
+        if (slot < 3 || slot > 10) {
+            slot = 3;
+        }
+        if (sMapViewDungeonMarker && sMapViewDungeonMarkerMap == (s32)gSaveContext.mapIndex &&
+            sMapViewDungeonMarkerSlot == slot) {
+            MapViewClearMarker();
+            MapViewSfx(NA_SE_SY_CANCEL);
+        } else {
+            sMapViewDungeonMarker = true;
+            sMapViewDungeonMarkerX = 12.0f;
+            sMapViewDungeonMarkerY = -14.0f;
+            sMapViewDungeonMarkerMap = (s32)gSaveContext.mapIndex;
+            sMapViewDungeonMarkerSlot = slot;
+            MapViewSfx(NA_SE_SY_DECIDE);
+        }
+        return;
+    }
+    {
+        s32 point = pauseCtx->cursorPoint[PAUSE_WORLD_MAP];
+
+        if (point < 0 || point > 11 || pauseCtx->worldMapPoints[point] == 0) {
+            MapViewSfx(NA_SE_SY_ERROR);
+            return;
+        }
+        if (sMapViewWorldMarker && sMapViewWorldMarkerPoint == point) {
+            MapViewClearMarker();
+            MapViewSfx(NA_SE_SY_CANCEL);
+        } else {
+            sMapViewWorldMarker = true;
+            sMapViewWorldMarkerX = sMapViewPointX[point];
+            sMapViewWorldMarkerY = sMapViewPointY[point];
+            sMapViewWorldMarkerPoint = point;
+            MapViewSfx(NA_SE_SY_DECIDE);
+        }
+    }
+}
+
+static void MapViewSelectPoint(PlayState* play, s32 point, s32 mode) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (point < 0 || point > 11 || pauseCtx->worldMapPoints[point] == 0) {
+        MapViewSfx(NA_SE_SY_ERROR);
+        return;
+    }
+    pauseCtx->cursorSpecialPos = 0;
+    pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (s16)point;
+    pauseCtx->cursorItem[PAUSE_MAP] = (u16)point;
+    pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(point + 0x1F);
+    pauseCtx->nameDisplayTimer = 0;
+    MapViewCenterOn(sMapViewPointX[point], sMapViewPointY[point], 1.5f, mode);
+    MapViewSfx(NA_SE_SY_CURSOR);
+}
+
+static bool MapViewFloorAvailable(PlayState* play, s32 i) {
+    InterfaceContext* interfaceCtx = &play->interfaceCtx;
+
+    if (i < 0 || i >= 8 || gSaveContext.mapIndex >= 20) {
+        return false;
+    }
+    if (gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) {
+        return true;
+    }
+    return CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) && KaleidoScope_MapDataUsable(interfaceCtx) &&
+           gMapData->floorID[interfaceCtx->unk_25A][i] != 0;
+}
+
+static void MapViewSelectFloor(PlayState* play, s32 i) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    InterfaceContext* interfaceCtx = &play->interfaceCtx;
+    s32 oldTexIndex;
+
+    if (!MapViewFloorAvailable(play, i) || !KaleidoScope_MapDataUsable(interfaceCtx)) {
+        MapViewSfx(NA_SE_SY_ERROR);
+        return;
+    }
+    pauseCtx->cursorSpecialPos = 0;
+    pauseCtx->cursorX[PAUSE_MAP] = 0;
+    pauseCtx->cursorPoint[PAUSE_MAP] = (s16)(i + 3);
+    pauseCtx->cursorSlot[PAUSE_MAP] = pauseCtx->cursorPoint[PAUSE_MAP];
+    pauseCtx->cursorItem[PAUSE_MAP] = PAUSE_ITEM_NONE;
+    pauseCtx->dungeonMapSlot = pauseCtx->cursorPoint[PAUSE_MAP];
+    oldTexIndex = R_MAP_TEX_INDEX;
+    R_MAP_TEX_INDEX = R_MAP_TEX_INDEX_BASE + gMapData->floorTexIndexOffset[gSaveContext.mapIndex][i];
+    if (oldTexIndex != R_MAP_TEX_INDEX) {
+        KaleidoScope_UpdateDungeonMap(play);
+    }
+    MapViewSfx(NA_SE_SY_CURSOR);
+}
+
+static s32 MapViewListCount(void) {
+    return sMapViewDungeon ? 8 : 12;
+}
+
+static void MapViewListSelect(PlayState* play, s32 index, s32 mode) {
+    if (sMapViewDungeon) {
+        MapViewSelectFloor(play, index);
+    } else {
+        MapViewSelectPoint(play, index, mode);
+    }
+}
+
+// Centre the view on Link's current area (world) or reset to the full
+// dungeon map. Also the recovery path if pan/zoom ever feels lost.
+static void MapViewCenterOnLink(s32 mode) {
+    if (sMapViewDungeon) {
+        MapViewResetView();
+    } else if (gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
+        MapViewCenterOn(sMapViewAreaCenterX[gSaveContext.worldMapArea],
+                        sMapViewAreaCenterY[gSaveContext.worldMapArea], 1.5f, mode);
+    } else {
+        MapViewResetView();
+    }
+    MapViewSfx(NA_SE_SY_CURSOR);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Overlay geometry: one source for drawing and hit-testing (screen units).
+// mode 0 = Tabbed (sidebar on the left, tab bar on top), 1 = Glass (content
+// frame). Buttons sit in a column at the right edge; the area list replaces
+// them while open; the info strip runs along the bottom of the map area.
+// ---------------------------------------------------------------------------------------------------------------
+static void MapViewButtonRect(s32 mode, s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 top = (mode == 1) ? 58 : 30;
+
+    *x1 = right - 6;
+    *x0 = *x1 - 24;
+    *y0 = top + index * 28;
+    *y1 = *y0 + 24;
+}
+
+static void MapViewListRect(s32 mode, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 top = (mode == 1) ? 42 : 28;
+
+    *x1 = right - 6;
+    *x0 = *x1 - 126;
+    *y0 = top;
+    *y1 = top + 16 + MapViewListCount() * 11 + 4;
+}
+
+static void MapViewStripRect(s32 mode, s32* x0, s32* y0, s32* x1, s32* y1) {
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+
+    if (mode == 1) {
+        *x0 = left + 12;
+        *x1 = right - 12;
+        *y0 = 186;
+        *y1 = 204;
+    } else {
+        *x0 = 112;
+        *x1 = right - 72; // clear of the Java OK pill in the bottom-right corner
+        *y0 = 218;
+        *y1 = 234;
+    }
+}
+
+static void MapViewFill(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, u8 r, u8 g, u8 b, u8 a) {
+    if (x1 > x0 && y1 > y0) {
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, r, g, b, a);
+    }
+}
+
+static void MapViewBorder(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, u8 r, u8 g, u8 b, u8 a) {
+    MapViewFill(play, x0, y0, x1, y0 + 1, r, g, b, a);
+    MapViewFill(play, x0, y1 - 1, x1, y1, r, g, b, a);
+    MapViewFill(play, x0, y0, x0 + 1, y1, r, g, b, a);
+    MapViewFill(play, x1 - 1, y0, x1, y1, r, g, b, a);
+}
+
+static void MapViewTextFit(PlayState* play, const char* str, s32 cx, s32 y, s32 maxW, s32 sc, u8 r, u8 g, u8 b,
+                           u8 a) {
+    s32 wq = KaleidoScope_FontWidthQ(str, -1, sc);
+
+    if (wq > maxW * 4 && wq > 0) {
+        sc = sc * maxW * 4 / wq;
+        if (sc < 42) {
+            sc = 42;
+        }
+    }
+    KaleidoScope_FontDrawCentered(play, str, cx * 4, y, sc, r, g, b, a);
+}
+
+static const char* MapViewCurrentName(PlayState* play, char* buf, s32 bufSize) {
+    if (sMapViewDungeon) {
+        s32 slot = play->pauseCtx.dungeonMapSlot;
+        const char* floor = "";
+        InterfaceContext* interfaceCtx = &play->interfaceCtx;
+
+        if (KaleidoScope_MapDataUsable(interfaceCtx) && slot >= 3 && slot <= 10 &&
+            gMapData->floorID[interfaceCtx->unk_25A][slot - 3] < ARRAY_COUNT(sMapViewFloorNames)) {
+            floor = sMapViewFloorNames[gMapData->floorID[interfaceCtx->unk_25A][slot - 3]];
+        }
+        snprintf(buf, bufSize, "%s %s",
+                 (gSaveContext.mapIndex < 10) ? sMapViewDungeonNames[gSaveContext.mapIndex] : "Dungeon", floor);
+        return buf;
+    }
+    if (gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
+        return sMapViewAreaNames[gSaveContext.worldMapArea];
+    }
+    return "Hyrule";
+}
+
+void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 i;
+    char buf[96];
+    char nameBuf[64];
+    const char* current = MapViewCurrentName(play, nameBuf, sizeof(nameBuf));
+
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+
+    // Current-position chip, top-left of the map area.
+    {
+        s32 cx0 = (mode == 1) ? left + 20 : 112;
+        s32 cy0 = (mode == 1) ? 42 : 26;
+        s32 cw = 168;
+
+        MapViewFill(play, cx0, cy0, cx0 + cw, cy0 + 17, 10, 12, 18, (u8)(alpha * 215 / 255));
+        MapViewBorder(play, cx0, cy0, cx0 + cw, cy0 + 17, 150, 118, 66, alpha);
+        // Link pin dot in the chip.
+        MapViewFill(play, cx0 + 6, cy0 + 5, cx0 + 11, cy0 + 10, 80, 220, 120, alpha);
+        MapViewFill(play, cx0 + 7, cy0 + 10, cx0 + 10, cy0 + 13, 80, 220, 120, alpha);
+        snprintf(buf, sizeof(buf), "%s: %s", MapViewText("You are here", "Kamu di sini"), current);
+        MapViewTextFit(play, buf, cx0 + cw / 2 + 6, cy0 + 4, cw - 22, 66, 255, 244, 214, alpha);
+    }
+
+    if (sMapViewListOpen) {
+        s32 x0, y0, x1, y1;
+
+        MapViewListRect(mode, &x0, &y0, &x1, &y1);
+        MapViewFill(play, x0, y0, x1, y1, 10, 12, 18, (u8)(alpha * 232 / 255));
+        MapViewBorder(play, x0, y0, x1, y1, 236, 200, 116, alpha);
+        MapViewTextFit(play, sMapViewDungeon ? MapViewText("Floors", "Lantai") : MapViewText("Areas", "Area"),
+                       (x0 + x1) / 2, y0 + 3, x1 - x0 - 12, 72, 236, 200, 116, alpha);
+        for (i = 0; i < MapViewListCount(); i++) {
+            s32 ry0 = y0 + 16 + i * 11;
+            bool usable;
+            bool selected;
+            const char* label;
+            char floorBuf[32];
+
+            if (sMapViewDungeon) {
+                InterfaceContext* interfaceCtx = &play->interfaceCtx;
+                const char* floor = "?";
+
+                usable = MapViewFloorAvailable(play, i);
+                selected = (pauseCtx->dungeonMapSlot == i + 3);
+                if (KaleidoScope_MapDataUsable(interfaceCtx) &&
+                    gMapData->floorID[interfaceCtx->unk_25A][i] < ARRAY_COUNT(sMapViewFloorNames) &&
+                    gMapData->floorID[interfaceCtx->unk_25A][i] != 0) {
+                    floor = sMapViewFloorNames[gMapData->floorID[interfaceCtx->unk_25A][i]];
+                }
+                snprintf(floorBuf, sizeof(floorBuf), "%s%s", floor,
+                         (VREG(30) == i) ? MapViewText("  (Link)", "  (Link)") : "");
+                label = usable ? floorBuf : "???";
+            } else {
+                usable = pauseCtx->worldMapPoints[i] != 0;
+                selected = (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] == i);
+                label = usable ? sMapViewPointNames[i] : "???";
+            }
+            if (i == sMapViewListIndex) {
+                MapViewFill(play, x0 + 3, ry0, x1 - 3, ry0 + 11, 92, 68, 40, alpha);
+            }
+            if (selected) {
+                MapViewFill(play, x0 + 5, ry0 + 4, x0 + 9, ry0 + 9, 236, 200, 116, alpha);
+            }
+            if (!sMapViewDungeon && sMapViewWorldMarker && sMapViewWorldMarkerPoint == i) {
+                // Destination flag at the row's right edge.
+                MapViewFill(play, x1 - 12, ry0 + 3, x1 - 11, ry0 + 11, 255, 90, 70, alpha);
+                MapViewFill(play, x1 - 11, ry0 + 3, x1 - 6, ry0 + 7, 255, 90, 70, alpha);
+            }
+            if (usable) {
+                MapViewTextFit(play, label, (x0 + x1) / 2 + 4, ry0 + 2, x1 - x0 - 24, 64, 255, 244, 214, alpha);
+            } else {
+                MapViewTextFit(play, label, (x0 + x1) / 2 + 4, ry0 + 2, x1 - x0 - 24, 64, 120, 112, 96, alpha);
+            }
+        }
+    } else {
+        for (i = 0; i < MAPVIEW_BTN_COUNT; i++) {
+            s32 x0, y0, x1, y1;
+            s32 cx;
+            s32 cy;
+            bool dim = (i == 3 && !MapViewMarkerActive());
+            u8 fg = dim ? 120 : 255;
+            u8 fgg = dim ? 112 : 244;
+            u8 fgb = dim ? 96 : 214;
+
+            MapViewButtonRect(mode, i, &x0, &y0, &x1, &y1);
+            cx = (x0 + x1) / 2;
+            cy = (y0 + y1) / 2;
+            MapViewFill(play, x0, y0, x1, y1, 10, 12, 18, (u8)(alpha * 215 / 255));
+            MapViewBorder(play, x0, y0, x1, y1, 150, 118, 66, alpha);
+            switch (i) {
+                case 0: // zoom in: +
+                    MapViewFill(play, cx - 6, cy - 1, cx + 7, cy + 2, fg, fgg, fgb, alpha);
+                    MapViewFill(play, cx - 1, cy - 6, cx + 2, cy + 7, fg, fgg, fgb, alpha);
+                    break;
+                case 1: // zoom out: -
+                    MapViewFill(play, cx - 6, cy - 1, cx + 7, cy + 2, fg, fgg, fgb, alpha);
+                    break;
+                case 2: // centre on Link: ring + dot
+                    MapViewBorder(play, cx - 7, cy - 7, cx + 8, cy + 8, 80, 220, 120, alpha);
+                    MapViewFill(play, cx - 2, cy - 2, cx + 3, cy + 3, 80, 220, 120, alpha);
+                    break;
+                case 3: // destination marker flag (tap clears / places at cursor)
+                    MapViewFill(play, cx - 4, cy - 8, cx - 2, cy + 9, fg, fgg, fgb, alpha);
+                    MapViewFill(play, cx - 2, cy - 8, cx + 7, cy - 2, 255, 90, 70, alpha);
+                    break;
+                default: // area list: three lines
+                    MapViewFill(play, cx - 7, cy - 6, cx + 8, cy - 4, fg, fgg, fgb, alpha);
+                    MapViewFill(play, cx - 7, cy - 1, cx + 8, cy + 1, fg, fgg, fgb, alpha);
+                    MapViewFill(play, cx - 7, cy + 4, cx + 8, cy + 6, fg, fgg, fgb, alpha);
+                    break;
+            }
+        }
+    }
+
+    // Info strip: selected place, zoom level, marker state, controls hint.
+    {
+        s32 x0, y0, x1, y1;
+        const char* selected = "";
+
+        MapViewStripRect(mode, &x0, &y0, &x1, &y1);
+        MapViewFill(play, x0, y0, x1, y1, 10, 12, 18, (u8)(alpha * 215 / 255));
+        MapViewBorder(play, x0, y0, x1, y1, 150, 118, 66, alpha);
+        if (!sMapViewDungeon) {
+            s32 point = pauseCtx->cursorPoint[PAUSE_WORLD_MAP];
+
+            if (point >= 0 && point <= 11 && pauseCtx->worldMapPoints[point] != 0) {
+                selected = sMapViewPointNames[point];
+            }
+        }
+        if (sMapViewListOpen) {
+            snprintf(buf, sizeof(buf), "%s",
+                     MapViewText("Tap a place to go there - B / tap outside closes",
+                                 "Tap tempat untuk ke sana - B / tap luar untuk tutup"));
+        } else if (selected[0] != '\0') {
+            snprintf(buf, sizeof(buf), "%s  -  %d%%  -  %s", selected, (s32)(sMapViewZoom * 100.0f + 0.5f),
+                     MapViewMarkerActive() ? MapViewText("marker set, tap it to clear", "penanda terpasang, tap untuk hapus")
+                                           : MapViewText("tap map to mark, pinch to zoom", "tap peta untuk menandai, cubit untuk zoom"));
+        } else {
+            snprintf(buf, sizeof(buf), "%d%%  -  %s", (s32)(sMapViewZoom * 100.0f + 0.5f),
+                     MapViewMarkerActive() ? MapViewText("marker set, tap it to clear", "penanda terpasang, tap untuk hapus")
+                                           : MapViewText("tap map to mark, pinch to zoom", "tap peta untuk menandai, cubit untuk zoom"));
+        }
+        MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 62, 222, 212, 186, alpha);
+    }
+
+    gDPPipeSync(POLY_OPA_DISP++);
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pins in map space. Drawn inside DrawWorldMap/DrawDungeonMap under the map
+// matrix (zoom/pan included), sized inversely to zoom so they keep a
+// constant screen size like a native map pin.
+// ---------------------------------------------------------------------------------------------------------------
+static void MapViewPinQuad(GraphicsContext* gfxCtx, f32 x0, f32 y0, f32 x1, f32 y1, u8 r, u8 g, u8 b, u8 a) {
+    Vtx* vtx = Graph_Alloc(gfxCtx, 4 * sizeof(Vtx));
+    s32 i;
+
+    if (vtx == NULL) {
+        return;
+    }
+    vtx[0].v.ob[0] = (s16)x0;
+    vtx[0].v.ob[1] = (s16)y1;
+    vtx[1].v.ob[0] = (s16)x1;
+    vtx[1].v.ob[1] = (s16)y1;
+    vtx[2].v.ob[0] = (s16)x0;
+    vtx[2].v.ob[1] = (s16)y0;
+    vtx[3].v.ob[0] = (s16)x1;
+    vtx[3].v.ob[1] = (s16)y0;
+    for (i = 0; i < 4; i++) {
+        vtx[i].v.ob[2] = 0;
+        vtx[i].v.flag = 0;
+        vtx[i].v.tc[0] = 0;
+        vtx[i].v.tc[1] = 0;
+        vtx[i].v.cn[0] = r;
+        vtx[i].v.cn[1] = g;
+        vtx[i].v.cn[2] = b;
+        vtx[i].v.cn[3] = a;
+    }
+    OPEN_DISPS(gfxCtx);
+    gDPPipeSync(POLY_OPA_DISP++);
+    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
+    gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, r, g, b, a);
+    gSPVertex(POLY_OPA_DISP++, vtx, 4, 0);
+    gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
+    CLOSE_DISPS(gfxCtx);
+}
+
+// Pulsing diamond ring + dot: Link's position.
+static void MapViewDrawLinkPin(PlayState* play, GraphicsContext* gfxCtx, f32 x, f32 y) {
+    u8 alpha = (play->pauseCtx.alpha > 255) ? 255 : (u8)play->pauseCtx.alpha;
+    f32 pulse = 1.0f + 0.25f * ((play->state.frames % 40) / 40.0f);
+    f32 r = 7.0f * pulse / sMapViewZoom;
+    f32 t = 1.6f / sMapViewZoom;
+    f32 d = 2.2f / sMapViewZoom;
+    s32 i;
+
+    // Four diagonal bars forming the diamond outline.
+    for (i = 0; i < 4; i++) {
+        f32 sx = (i == 0 || i == 3) ? -1.0f : 1.0f;
+        f32 sy = (i < 2) ? 1.0f : -1.0f;
+        s32 step;
+
+        for (step = 0; step < 5; step++) {
+            f32 f = step / 5.0f;
+            f32 px = x + sx * r * f;
+            f32 py = y + sy * r * (1.0f - f);
+
+            MapViewPinQuad(gfxCtx, px - t, py - t, px + t, py + t, 80, 255, 140, alpha);
+        }
+    }
+    MapViewPinQuad(gfxCtx, x - d, y - d, x + d, y + d, 255, 255, 255, alpha);
+    MapViewPinQuad(gfxCtx, x - d * 0.55f, y - d * 0.55f, x + d * 0.55f, y + d * 0.55f, 40, 200, 90, alpha);
+}
+
+// Destination flag: stem + pennant + ground dot.
+static void MapViewDrawMarkerPin(PlayState* play, GraphicsContext* gfxCtx, f32 x, f32 y) {
+    u8 alpha = (play->pauseCtx.alpha > 255) ? 255 : (u8)play->pauseCtx.alpha;
+    f32 u = 1.0f / sMapViewZoom;
+
+    MapViewPinQuad(gfxCtx, x - 0.8f * u, y, x + 0.8f * u, y + 11.0f * u, 255, 255, 255, alpha);
+    MapViewPinQuad(gfxCtx, x + 0.8f * u, y + 6.5f * u, x + 8.5f * u, y + 11.0f * u, 255, 80, 60, alpha);
+    MapViewPinQuad(gfxCtx, x - 2.4f * u, y - 1.2f * u, x + 2.4f * u, y + 1.2f * u, 255, 80, 60, alpha);
+}
+
+void KaleidoScope_MapViewDrawWorldPins(PlayState* play, GraphicsContext* gfxCtx) {
+    if (sMapViewWorldMarker) {
+        MapViewDrawMarkerPin(play, gfxCtx, sMapViewWorldMarkerX, sMapViewWorldMarkerY);
+    }
+    if (gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
+        MapViewDrawLinkPin(play, gfxCtx, sMapViewAreaCenterX[gSaveContext.worldMapArea],
+                           sMapViewAreaCenterY[gSaveContext.worldMapArea]);
+    }
+}
+
+void KaleidoScope_MapViewDrawDungeonPins(PlayState* play, GraphicsContext* gfxCtx) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    s32 floor = VREG(30);
+
+    if (sMapViewDungeonMarker && sMapViewDungeonMarkerMap == (s32)gSaveContext.mapIndex &&
+        sMapViewDungeonMarkerSlot == pauseCtx->dungeonMapSlot) {
+        MapViewDrawMarkerPin(play, gfxCtx, sMapViewDungeonMarkerX, sMapViewDungeonMarkerY);
+    }
+    // The pause dungeon map has no exact Link XY (the texture is static per
+    // floor), so the pin sits beside the current floor's button: Link's
+    // floor is unambiguous, and the chip names dungeon + floor.
+    if (floor < 0) {
+        floor = 0;
+    } else if (floor > 7) {
+        floor = 7;
+    }
+    MapViewDrawLinkPin(play, gfxCtx, -58.0f, 42.0f - floor * 14.0f);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gamepad: C-up/C-down zoom, C-left area list, C-right centre on Link,
+// A/OK marker at the selected place, stick/D-pad pan while zoomed (the
+// vanilla cursor stepping keeps the stick at zoom 1 and the D-pad when
+// DPadOnPause is on at zoom 1). Runs before Glass/Touch input in
+// KaleidoScope_Update so an open list owns B (close) instead of the save
+// prompt, and consumed presses never reach the map draw's cursor stepping.
+// ---------------------------------------------------------------------------------------------------------------
+void KaleidoScope_MapViewUpdate(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    Input* input = &play->state.input[0];
+    s32 mode = KaleidoScope_GlassEnabled() ? 1 : 0;
+    bool focus;
+
+    if (pauseCtx->state != 6 && pauseCtx->state != 7) {
+        // Pause closed/opening: next open starts at the full map. The
+        // destination marker deliberately survives.
+        MapViewResetView();
+        return;
+    }
+    if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0 || pauseCtx->pageIndex != PAUSE_MAP ||
+        QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) {
+        return;
+    }
+    // Focus is on the map itself, not the Tabbed sidebar / Glass rail, bar
+    // or panel (those keep their own stick/D-pad/A/B meanings).
+    focus = (mode == 1) ? KaleidoScope_GlassMapInputActive() : (pauseCtx->cursorSpecialPos == 0);
+    if (mode == 1 && !focus && !sMapViewListOpen) {
+        // Glass rail/bar/panel own C-buttons there (item assignment schemes
+        // read them); Tabbed sidebar focus has no C-button meaning, so zoom
+        // stays available from it below.
+        return;
+    }
+
+    if (sMapViewListOpen) {
+        s32 dir = 0;
+
+        if (CHECK_BTN_ALL(input->press.button, BTN_DUP) || pauseCtx->stickRelY > 30) {
+            dir = -1;
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_DDOWN) || pauseCtx->stickRelY < -30) {
+            dir = 1;
+        }
+        if (dir != 0) {
+            sMapViewListIndex = (sMapViewListIndex + dir + MapViewListCount()) % MapViewListCount();
+            MapViewSfx(NA_SE_SY_CURSOR);
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
+            input->press.button &= ~BTN_A;
+            input->cur.button &= ~BTN_A;
+            MapViewListSelect(play, sMapViewListIndex, mode);
+            sMapViewListOpen = false;
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_B) || CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+            input->press.button &= ~(BTN_B | BTN_CLEFT);
+            input->cur.button &= ~(BTN_B | BTN_CLEFT);
+            sMapViewListOpen = false;
+            MapViewSfx(NA_SE_SY_CANCEL);
+        }
+        // The list owns navigation while open: the map cursor must not step
+        // underneath it in the draw.
+        pauseCtx->stickRelX = 0;
+        pauseCtx->stickRelY = 0;
+        input->press.button &= ~(BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT);
+        return;
+    }
+
+    if (CHECK_BTN_ALL(input->press.button, BTN_CUP)) {
+        input->press.button &= ~BTN_CUP;
+        MapViewZoomStep(1, mode);
+        MapViewSfx(NA_SE_SY_CURSOR);
+    }
+    if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
+        input->press.button &= ~BTN_CDOWN;
+        MapViewZoomStep(-1, mode);
+        MapViewSfx(NA_SE_SY_CURSOR);
+    }
+    if (CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+        input->press.button &= ~BTN_CLEFT;
+        sMapViewListOpen = true;
+        sMapViewListIndex = sMapViewDungeon ? (pauseCtx->dungeonMapSlot - 3)
+                                            : pauseCtx->cursorPoint[PAUSE_WORLD_MAP];
+        if (sMapViewListIndex < 0 || sMapViewListIndex >= MapViewListCount()) {
+            sMapViewListIndex = 0;
+        }
+        MapViewSfx(NA_SE_SY_CURSOR);
+        return;
+    }
+    if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
+        input->press.button &= ~BTN_CRIGHT;
+        MapViewCenterOnLink(mode);
+    }
+    if (focus && CHECK_BTN_ALL(input->press.button, BTN_A)) {
+        // A/OK on the map places/clears the marker at the selected place.
+        // Consumed so no vanilla handler also reacts to the same press.
+        input->press.button &= ~BTN_A;
+        input->cur.button &= ~BTN_A;
+        MapViewToggleMarkerAtCursor(play);
+    }
+
+    if (focus && sMapViewZoom > 1.01f) {
+        // Stick pans (dragging the map with the stick direction), D-pad
+        // pans in steps. Both are consumed so the draw does not also step
+        // the point/floor cursor; tap the list or zoom back out to step.
+        f32 panX = 0.0f;
+        f32 panY = 0.0f;
+
+        if (pauseCtx->stickRelX > 12 || pauseCtx->stickRelX < -12) {
+            panX = -pauseCtx->stickRelX * 0.045f; // stick right = view right = map left
+        }
+        if (pauseCtx->stickRelY > 12 || pauseCtx->stickRelY < -12) {
+            panY = pauseCtx->stickRelY * 0.045f; // stick up = view up = map down
+        }
+        if (CHECK_BTN_ALL(input->cur.button, BTN_DLEFT)) {
+            panX += 2.2f;
+        }
+        if (CHECK_BTN_ALL(input->cur.button, BTN_DRIGHT)) {
+            panX -= 2.2f;
+        }
+        if (CHECK_BTN_ALL(input->cur.button, BTN_DUP)) {
+            panY += 2.2f;
+        }
+        if (CHECK_BTN_ALL(input->cur.button, BTN_DDOWN)) {
+            panY -= 2.2f;
+        }
+        if (panX != 0.0f || panY != 0.0f) {
+            sMapViewPanX += panX;
+            sMapViewPanY += panY;
+            MapViewClampPan();
+            pauseCtx->stickRelX = 0;
+            pauseCtx->stickRelY = 0;
+            input->press.button &= ~(BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Touch: one/two-pointer gesture on the Map page. Tap a button, list row or
+// the map itself (place/select/clear marker); drag pans while zoomed;
+// pinch zooms around the centroid. Events outside the map UI (tab bar,
+// sidebar, Glass rail/hints) are not consumed, so the existing Tabbed/Glass
+// gesture handling (tab swipe, sidebar taps, Back/OK) keeps working.
+// Returns true when the event was consumed.
+// ---------------------------------------------------------------------------------------------------------------
+static s32 sMapViewPtrId[2] = { -1, -1 };
+static f32 sMapViewPtrX[2];
+static f32 sMapViewPtrY[2];
+static f32 sMapViewDownX;
+static f32 sMapViewDownY;
+static f32 sMapViewMaxDev;
+static bool sMapViewPinching = false;
+static f32 sMapViewPinchDist = 0.0f;
+static bool sMapViewDragging = false;
+
+static bool MapViewInRect(f32 x, f32 y, s32 x0, s32 y0, s32 x1, s32 y1) {
+    return x >= x0 && x < x1 && y >= y0 && y < y1;
+}
+
+// Is this point on MapView's own UI or the map area (vs tab bar / sidebar /
+// Glass rail and hints, which belong to the existing handlers)?
+static bool MapViewOwnsPoint(s32 mode, f32 x, f32 y) {
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 x0, y0, x1, y1;
+
+    if (sMapViewListOpen) {
+        MapViewListRect(mode, &x0, &y0, &x1, &y1);
+        return true; // tap outside closes, tap inside selects: both ours
+    }
+    if (mode == 1) {
+        // Glass content frame, minus the A/B hints row below it.
+        return x >= left + 12 && x < right - 12 && y >= 38 && y < 204;
+    }
+    // Tabbed: right of the sidebar, below the tab bar.
+    return x >= 108 && y >= 26 && y < 218;
+}
+
+static void MapViewScreenToMap(s32 mode, f32 x, f32 y, f32* mapX, f32* mapY) {
+    f32 cx;
+    f32 cy;
+
+    MapViewMapCenter(&cx, &cy);
+    *mapX = cx + (x - MapViewCenterX(mode) - sMapViewPanX) / (MAPVIEW_K * sMapViewZoom);
+    *mapY = cy - (y - MAPVIEW_CENTER_Y - sMapViewPanY) / (MAPVIEW_K * sMapViewZoom);
+    if (!sMapViewDungeon && CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0) {
+        *mapX = 2.0f * cx - *mapX;
+    }
+}
+
+static void MapViewTapMap(PlayState* play, s32 mode, f32 x, f32 y) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    f32 mapX;
+    f32 mapY;
+
+    MapViewScreenToMap(mode, x, y, &mapX, &mapY);
+    if (sMapViewDungeon) {
+        // Tap near the existing marker on this floor clears it; anywhere
+        // else on the dungeon image (re)places it.
+        if (sMapViewDungeonMarker && sMapViewDungeonMarkerMap == (s32)gSaveContext.mapIndex &&
+            sMapViewDungeonMarkerSlot == pauseCtx->dungeonMapSlot) {
+            f32 dx = mapX - sMapViewDungeonMarkerX;
+            f32 dy = mapY - sMapViewDungeonMarkerY;
+
+            if (dx * dx + dy * dy < 100.0f) {
+                MapViewClearMarker();
+                MapViewSfx(NA_SE_SY_CANCEL);
+                return;
+            }
+        }
+        if (mapX < -40.0f || mapX > 64.0f || mapY < -61.0f || mapY > 32.0f) {
+            return; // outside the dungeon image (floor buttons keep vanilla taps)
+        }
+        sMapViewDungeonMarker = true;
+        sMapViewDungeonMarkerX = mapX;
+        sMapViewDungeonMarkerY = mapY;
+        sMapViewDungeonMarkerMap = (s32)gSaveContext.mapIndex;
+        sMapViewDungeonMarkerSlot = pauseCtx->dungeonMapSlot;
+        MapViewSfx(NA_SE_SY_DECIDE);
+        return;
+    }
+    if (mapX < -112.0f || mapX > 112.0f || mapY < -81.0f || mapY > 62.0f) {
+        return;
+    }
+    if (sMapViewWorldMarker) {
+        f32 dx = mapX - sMapViewWorldMarkerX;
+        f32 dy = mapY - sMapViewWorldMarkerY;
+
+        if (dx * dx + dy * dy < 100.0f) {
+            MapViewClearMarker();
+            MapViewSfx(NA_SE_SY_CANCEL);
+            return;
+        }
+    }
+    // Near a visited place: select it and mark it in one tap. Elsewhere:
+    // a free marker exactly where tapped.
+    {
+        s32 best = -1;
+        f32 bestDist = 196.0f; // within 14 map units
+        s32 i;
+
+        for (i = 0; i < 12; i++) {
+            f32 dx;
+            f32 dy;
+            f32 dist;
+
+            if (pauseCtx->worldMapPoints[i] == 0) {
+                continue;
+            }
+            dx = mapX - sMapViewPointX[i];
+            dy = mapY - sMapViewPointY[i];
+            dist = dx * dx + dy * dy;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = i;
+            }
+        }
+        sMapViewWorldMarker = true;
+        if (best >= 0) {
+            sMapViewWorldMarkerX = sMapViewPointX[best];
+            sMapViewWorldMarkerY = sMapViewPointY[best];
+            sMapViewWorldMarkerPoint = best;
+            pauseCtx->cursorSpecialPos = 0;
+            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = (s16)best;
+            pauseCtx->cursorItem[PAUSE_MAP] = (u16)best;
+            pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(best + 0x1F);
+            pauseCtx->nameDisplayTimer = 0;
+        } else {
+            sMapViewWorldMarkerX = mapX;
+            sMapViewWorldMarkerY = mapY;
+            sMapViewWorldMarkerPoint = -1;
+        }
+        MapViewSfx(NA_SE_SY_DECIDE);
+    }
+}
+
+static bool MapViewTap(PlayState* play, s32 mode, f32 x, f32 y) {
+    s32 x0, y0, x1, y1;
+    s32 i;
+
+    if (sMapViewListOpen) {
+        MapViewListRect(mode, &x0, &y0, &x1, &y1);
+        if (MapViewInRect(x, y, x0, y0, x1, y1)) {
+            s32 row = (s32)((y - (y0 + 16)) / 11);
+
+            if (row >= 0 && row < MapViewListCount()) {
+                sMapViewListIndex = row;
+                MapViewListSelect(play, row, mode);
+                sMapViewListOpen = false;
+            }
+        } else {
+            sMapViewListOpen = false;
+            MapViewSfx(NA_SE_SY_CANCEL);
+        }
+        return true;
+    }
+    for (i = 0; i < MAPVIEW_BTN_COUNT; i++) {
+        MapViewButtonRect(mode, i, &x0, &y0, &x1, &y1);
+        if (MapViewInRect(x, y, x0 - 2, y0 - 2, x1 + 2, y1 + 2)) {
+            switch (i) {
+                case 0:
+                    MapViewZoomStep(1, mode);
+                    MapViewSfx(NA_SE_SY_CURSOR);
+                    break;
+                case 1:
+                    MapViewZoomStep(-1, mode);
+                    MapViewSfx(NA_SE_SY_CURSOR);
+                    break;
+                case 2:
+                    MapViewCenterOnLink(mode);
+                    break;
+                case 3:
+                    if (MapViewMarkerActive()) {
+                        MapViewClearMarker();
+                        MapViewSfx(NA_SE_SY_CANCEL);
+                    } else {
+                        MapViewToggleMarkerAtCursor(play);
+                    }
+                    break;
+                default:
+                    sMapViewListOpen = true;
+                    sMapViewListIndex = sMapViewDungeon ? (play->pauseCtx.dungeonMapSlot - 3)
+                                                        : play->pauseCtx.cursorPoint[PAUSE_WORLD_MAP];
+                    if (sMapViewListIndex < 0 || sMapViewListIndex >= MapViewListCount()) {
+                        sMapViewListIndex = 0;
+                    }
+                    MapViewSfx(NA_SE_SY_CURSOR);
+                    break;
+            }
+            return true;
+        }
+    }
+    MapViewTapMap(play, mode, x, y);
+    return true;
+}
+
+// Returns 0 = not consumed, 1 = consumed, 2/3 = horizontal swipe at zoom 1
+// (left/right) for the caller's tab-switch handling.
+s32 KaleidoScope_MapViewPointer(PlayState* play, s32 mode, f32 x, f32 y, s32 phase, s32 pointerId) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    s32 slot;
+
+    if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0 || pauseCtx->pageIndex != PAUSE_MAP) {
+        sMapViewPtrId[0] = sMapViewPtrId[1] = -1;
+        sMapViewPinching = false;
+        sMapViewDragging = false;
+        return 0;
+    }
+    if (phase == 0) { // down
+        if (sMapViewPtrId[0] < 0) {
+            if (!MapViewOwnsPoint(mode, x, y)) {
+                return 0;
+            }
+            sMapViewPtrId[0] = pointerId;
+            sMapViewPtrX[0] = x;
+            sMapViewPtrY[0] = y;
+            sMapViewDownX = x;
+            sMapViewDownY = y;
+            sMapViewMaxDev = 0.0f;
+            sMapViewDragging = false;
+            return 1;
+        }
+        if (sMapViewPtrId[1] < 0 && pointerId != sMapViewPtrId[0]) {
+            f32 dx;
+            f32 dy;
+
+            sMapViewPtrId[1] = pointerId;
+            sMapViewPtrX[1] = x;
+            sMapViewPtrY[1] = y;
+            dx = sMapViewPtrX[0] - x;
+            dy = sMapViewPtrY[0] - y;
+            sMapViewPinchDist = sqrtf(dx * dx + dy * dy);
+            sMapViewPinching = sMapViewPinchDist > 8.0f;
+            sMapViewDragging = false;
+            return 1;
+        }
+        return 1; // extra fingers on the map are swallowed, not tab swipes
+    }
+    slot = (pointerId == sMapViewPtrId[0]) ? 0 : (pointerId == sMapViewPtrId[1]) ? 1 : -1;
+    if (slot < 0) {
+        return 0;
+    }
+    if (phase == 1) { // move
+        f32 dx = x - sMapViewPtrX[slot];
+        f32 dy = y - sMapViewPtrY[slot];
+
+        sMapViewPtrX[slot] = x;
+        sMapViewPtrY[slot] = y;
+        if (sMapViewPinching && sMapViewPtrId[0] >= 0 && sMapViewPtrId[1] >= 0) {
+            f32 ddx = sMapViewPtrX[0] - sMapViewPtrX[1];
+            f32 ddy = sMapViewPtrY[0] - sMapViewPtrY[1];
+            f32 dist = sqrtf(ddx * ddx + ddy * ddy);
+
+            if (dist > 8.0f && sMapViewPinchDist > 8.0f) {
+                MapViewSetZoom(sMapViewZoom * (dist / sMapViewPinchDist),
+                               (sMapViewPtrX[0] + sMapViewPtrX[1]) * 0.5f,
+                               (sMapViewPtrY[0] + sMapViewPtrY[1]) * 0.5f, mode);
+                sMapViewPinchDist = dist;
+            }
+            return 1;
+        }
+        if (slot == 0) {
+            f32 devX = x - sMapViewDownX;
+            f32 devY = y - sMapViewDownY;
+            f32 dev = sqrtf(devX * devX + devY * devY);
+
+            if (dev > sMapViewMaxDev) {
+                sMapViewMaxDev = dev;
+            }
+            if (sMapViewZoom > 1.01f && sMapViewMaxDev > 6.0f) {
+                // Drag pans the map with the finger.
+                sMapViewDragging = true;
+                sMapViewPanX += dx;
+                sMapViewPanY += dy;
+                MapViewClampPan();
+            }
+        }
+        return 1;
+    }
+    // up / cancel
+    {
+        bool wasPinching = sMapViewPinching;
+        bool wasDragging = sMapViewDragging;
+
+        sMapViewPtrId[slot] = -1;
+        if (sMapViewPtrId[0] < 0 && sMapViewPtrId[1] < 0) {
+            f32 dx = x - sMapViewDownX;
+            f32 dy = y - sMapViewDownY;
+
+            sMapViewPinching = false;
+            sMapViewDragging = false;
+            if (phase == 2 && !wasPinching && !wasDragging && sMapViewZoom <= 1.01f && !sMapViewListOpen &&
+                (dx >= 40.0f || dx <= -40.0f) && (dx >= 2.0f * dy || dx <= -2.0f * dy) &&
+                (dx >= -2.0f * dy || dx <= 2.0f * dy)) {
+                // Tab swipe from the map at zoom 1, same thresholds as the
+                // Tabbed/Glass gesture handlers.
+                if ((dx < 0.0f ? -dx : dx) >= 2.0f * (dy < 0.0f ? -dy : dy)) {
+                    return (dx < 0.0f) ? 2 : 3;
+                }
+            }
+            if (phase == 2 && !wasPinching && !wasDragging && sMapViewMaxDev <= 14.0f) {
+                MapViewTap(play, mode, sMapViewDownX, sMapViewDownY);
+            }
+        } else if (wasPinching) {
+            // One pinch finger lifted: the other must not become a tap/drag.
+            sMapViewMaxDev = 999.0f;
+            sMapViewDragging = true;
+        }
+        return 1;
+    }
 }

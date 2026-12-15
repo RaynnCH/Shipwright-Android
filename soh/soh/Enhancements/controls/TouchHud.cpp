@@ -37,6 +37,7 @@ std::atomic<uint32_t> drawnContent{0};
 std::atomic<uint32_t> held{0}, pending{0};
 std::atomic<bool> pendingMap{false}, mapPressed{false};
 std::atomic<bool> pendingNavi{false}, naviPressed{false};
+std::atomic<int> naviLatchFrames{0}; // frames the Navi latch stays valid
 // Bottom-bar utility request waiting for the pause menu: 0 none, 1 Map page,
 // 2 Quest Journal. Deliberately outside ResetGameplay(): opening pause hides
 // the gameplay layout, and the request must survive until state 6 arrives.
@@ -62,8 +63,17 @@ void ClearMenuQueues() {
 // Gameplay input only. The menu pointer/action queues must survive this: while the Back/OK chrome is
 // up the Java layout reports invisible, so `active` is false and TouchHud_Buttons() resets every
 // retrace -- clearing the queues there deleted every tap before kaleido/Journal could drain them.
-void ResetGameplay() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; }
-void Reset() { ResetGameplay(); ClearMenuQueues(); pendingUtility = 0; pendingUtilityFrames = 0; pendingUtilitySeenPause = false; }
+// The Navi/Map latches also survive: they expire on their own (Navi by frame
+// count) and clearing them here ate presses whenever the layout flickered.
+void ResetGameplay() { held = pending = 0; stickX = stickY = rightX = rightY = 0; }
+// Reset() must NOT clear pendingUtility. Opening pause flips the published
+// state (pause bit + menu chrome), the Java overlay answers with
+// cancelInputs() -> integratedTouchReset() -> here, long before pause reaches
+// state 6 -- clearing the request there is exactly why the bottom bar's
+// Map/Journal opened a plain pause and never stepped anywhere. The request
+// cancels itself in ProcessPendingUtility (menu, save prompt, pause closed
+// first, timeout); it is the only state allowed to outlive a reset.
+void Reset() { ResetGameplay(); ClearMenuQueues(); }
 // Runs on the game thread once per frame. Steps the pause menu to the Map
 // page with the same KaleidoScope_SwitchPage ring steps the tab taps use
 // (never a raw pageIndex write, which would desync mode/eye), or opens the
@@ -78,7 +88,7 @@ void ProcessPendingUtility(bool menu) {
         pendingUtilitySeenPause = false;
         return;
     }
-    if (gPlayState->pauseCtx.state == 6) pendingUtilitySeenPause = true;
+    if (gPlayState->pauseCtx.state != 0) pendingUtilitySeenPause = true; // any opening state counts
     PauseContext* pauseCtx = &gPlayState->pauseCtx;
     if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0) return; // still opening / stepping
     if (utility == 2) {
@@ -110,6 +120,10 @@ void Init() {
         const auto context = Ship::Context::GetRawInstance();
         const bool menu = context && context->GetWindow() && context->GetWindow()->GetGui() &&
                           context->GetWindow()->GetGui()->GetMenuOrMenubarVisible();
+        if (naviLatchFrames.load() > 0 && naviLatchFrames.fetch_sub(1) <= 1) {
+            pendingNavi = false;
+            naviPressed = false;
+        }
         ProcessPendingUtility(menu);
         // Publish the completed frame's actual draws, not save-file assignments.
         // Hidden HUDs and title screens must retain full-sized button letters.
@@ -304,13 +318,24 @@ extern "C" void TouchHud_SetButton(uint32_t mask, int down) {
         if (pauseState == 0) pending.fetch_or(0x1000); // one-frame Start press opens pause
         return;
     }
-    if (mask == TOUCH_MASK_NAVI || mask == TOUCH_MASK_FIRST_PERSON) {
-        // Both are vanilla C-up: Navi also sets pendingNavi so z_player talks
-        // instead of looking; first-person is the plain press (look around,
-        // press again to exit). Modern Item Switching consumes C-up as "use
-        // focused item" and moves C-up to D-pad up, so send that carrier.
-        if (mask == TOUCH_MASK_NAVI && down && !(state.load() & 128)) pendingNavi = true;
-        mask = 8; // Preserve the Fairy icon, but retain normal C-up look/note behavior.
+    if (mask == TOUCH_MASK_NAVI) {
+        // Navi talk is the latch alone, with NO C-up carrier: z_player's talk
+        // gate accepts TouchHud_NaviPressed() by itself, while a plain C-up
+        // press falls through to first-person look whenever Navi is not
+        // calling -- which is why this button used to open first person.
+        if (down && !(state.load() & 128)) {
+            pendingNavi = true;
+            naviLatchFrames = 45; // ~2s of game frames to reach the talk gate
+        }
+        return;
+    }
+    if (mask == TOUCH_MASK_FIRST_PERSON) {
+        // Plain C-up: first-person look (press again to exit). Modern Item
+        // Switching consumes C-up as "use focused item" and moves C-up to
+        // D-pad up, so send that carrier instead. No Navi latch, so this
+        // never talks; if Navi is actively calling, vanilla C-up answers her
+        // first, exactly like a physical C-up.
+        mask = 8;
         if (RemakeControls_IsEnabled() && !(state.load() & 128)) mask = 0x800;
     }
     if (down) { held.fetch_or(mask); pending.fetch_or(mask); }
@@ -428,11 +453,16 @@ extern "C" uint32_t TouchHud_Buttons() {
     // ResetGameplay, not Reset: the native-touch menu queues must survive
     // frames where the gameplay layout is hidden (pause chrome / regular HUD).
     if (!TouchHud_IsActive()) { ResetGameplay(); return 0; }
-    mapPressed = pendingMap.exchange(false);
-    naviPressed = pendingNavi.exchange(false);
+    // Latch, never assign: PadMgr may poll more than once before z_player /
+    // z_map_exp consume the press, and assigning the exchanged value wiped
+    // the latch on the second poll.
+    if (pendingMap.exchange(false)) mapPressed = true;
+    if (pendingNavi.exchange(false)) naviPressed = true;
     return TouchHud::OcarinaButtons(held.load() | pending.exchange(0), (state.load() & 128) != 0,
                                    CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0) != 0);
 }
+// Do not consume the latch while the layout is inactive: the press must
+// survive until the consumer can actually act on it.
 extern "C" int TouchHud_MapPressed() { return TouchHud_IsActive() && mapPressed.exchange(false); }
 extern "C" int TouchHud_NaviPressed() { return TouchHud_IsActive() && naviPressed.exchange(false); }
 extern "C" void TouchHud_Stick(int8_t* x, int8_t* y) {

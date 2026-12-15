@@ -72,6 +72,23 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play);
 
 void PauseMapMark_Draw(PlayState* play);
 
+// Native map interface (z_kaleido_map_PAL.c): current-position pin/name,
+// zoom/pan, destination marker and area/floor list for Tabbed (mode 0) and
+// Glass (mode 1). Transform feeds the map matrix call sites; Update owns
+// gamepad C-buttons/A and stick/D-pad pan while zoomed; Pointer consumes
+// tap/drag/pinch on the map UI; returns 0 for events that belong to the
+// tab bar / sidebar / Glass rail handlers, 1 when consumed, 2/3 for a
+// zoom-1 horizontal tab swipe (left/right).
+void KaleidoScope_MapViewSetDungeon(bool dungeon);
+void KaleidoScope_MapViewTransform(f32* scale, f32* transY, f32* transZ);
+void KaleidoScope_MapViewUpdate(PlayState* play);
+s32 KaleidoScope_MapViewPointer(PlayState* play, s32 mode, f32 x, f32 y, s32 phase, s32 pointerId);
+void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode);
+void KaleidoScope_MapViewDrawWorldPins(PlayState* play, GraphicsContext* gfxCtx);
+void KaleidoScope_MapViewDrawDungeonPins(PlayState* play, GraphicsContext* gfxCtx);
+bool KaleidoScope_MapViewListOpen(void);
+void KaleidoScope_MapViewCloseList(void);
+
 void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx);
 bool KaleidoScope_PauseVtxUsable(const void* vtx);
 bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY);
