@@ -147,6 +147,8 @@ void Reset() {
     sPendingTtl = 0.0f;
     sImpulseCooldown = 0.0f;
     sWasDamaged = false;
+    sWasAirborne = false;
+    sPrevVelY = 0.0f;
     for (auto& j : sJoints) {
         j.angleX = j.angleZ = j.velX = j.velZ = 0.0f;
     }
