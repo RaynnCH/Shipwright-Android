@@ -14,8 +14,15 @@
 //                       targets 4/5/6 are PINNED to D-Down/D-Left/D-Right.
 //                       Targets 1/2/3 are dead legacy slots: hidden, never
 //                       written, but their saved contents are left untouched.
+//   RemakeControls off, Controller HUD style (Project Restoration /
+//                     Wind Waker HD) : C x3 + the style's assignable D-pad
+//                     directions (Restoration D-Up/D-Down, Wind Waker
+//                     D-Down/D-Left). The ocarina/Navi directions are not
+//                     targets; their saved items return with the Original HUD.
 //   RemakeControls off, DpadEquips on : C x3 + D x4 (targets 0..6).
 //   Vanilla           : C x3 (targets 0..2).
+// RemakeControls takes precedence over a Controller HUD style here, so
+// Modern Item Switching keeps its focus + pinned D-pad targets unchanged.
 //
 // Invariants enforced by ItemAssign_Assign:
 //   - One item lives on one target: assigning an item that is already on

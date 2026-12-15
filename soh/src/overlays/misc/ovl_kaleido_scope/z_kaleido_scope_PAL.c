@@ -1,3 +1,4 @@
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -3519,7 +3520,7 @@ void KaleidoScope_InitVertices(PlayState* play, GraphicsContext* gfxCtx) {
 
     for (phi_t3 = 1; phi_t3 < ARRAY_COUNT(gSaveContext.equips.buttonItems); phi_t3++, phi_t2 += 4) {
         if (gSaveContext.equips.cButtonSlots[phi_t3 - 1] < 24 &&
-            ((phi_t3 < 4) || RemakeControls_DpadEquipsActive())) {
+            ((phi_t3 < 4) || RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled())) {
             phi_t4 = gSaveContext.equips.cButtonSlots[phi_t3 - 1] * 4;
 
             pauseCtx->itemVtx[phi_t2 + 0].v.ob[0] = pauseCtx->itemVtx[phi_t2 + 2].v.ob[0] =
@@ -6337,6 +6338,7 @@ static s16 sMapSidebarSlot = 0; // file chosen on the confirmation screen
 static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
 static s32 sTouchDeferredAction = 0; // Back/OK held until a pending tab jump arrives
 static s16 sGlassPendingSidebar = -1; // Glass bottom-bar action to run once the Map page arrives
+static bool sSavePanelResetPending = false; // reset the Tabbed save panel choice on the next prompt frame
 
 static void KaleidoScope_MapSidebarSfx(u16 sfxId) {
     Audio_PlaySfxGeneral(sfxId, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale,
@@ -6410,6 +6412,7 @@ void KaleidoScope_MapSidebarOpenSavePrompt(PlayState* play) {
 
     pauseCtx->mode = 0;
     pauseCtx->promptChoice = 0;
+    sSavePanelResetPending = true;
     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
     gSaveContext.buttonStatus[0] = gSaveContext.buttonStatus[1] = gSaveContext.buttonStatus[2] =
         gSaveContext.buttonStatus[3] = BTN_DISABLED;
@@ -6498,6 +6501,8 @@ static bool KaleidoScope_MapSidebarHandleBack(PlayState* play) {
     return true;
 }
 
+static void KaleidoScope_MapSidebarActivate(PlayState* play);
+
 static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Input* input = &play->state.input[0];
@@ -6536,6 +6541,15 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
         return;
     }
 
+    KaleidoScope_MapSidebarActivate(play);
+}
+
+// Runs the focused sidebar button. Called from KaleidoScope_Update (via
+// KaleidoScope_MapSidebarUpdate) in the same frame the tap/OK/gamepad A
+// press was injected. This used to run only from the draw path, where the
+// injected press could already be gone, so Save/Load/Journal taps merely
+// highlighted the button and never activated it.
+static void KaleidoScope_MapSidebarActivate(PlayState* play) {
     switch (sMapSidebarView) {
         case MAP_SIDEBAR_VIEW_MAIN:
             switch (sMapSidebarIndex) {
@@ -6595,9 +6609,8 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     s32 y0Base;
     s32 i;
 
-    KaleidoScope_MapSidebarUpdate(play);
-
-    // If the action above ended the game (loading a file), there is nothing left to draw
+    // Input/activation runs in KaleidoScope_Update; drawing must not
+    // consume presses (see KaleidoScope_MapSidebarActivate).
     if (!play->state.running) {
         return;
     }
@@ -7553,6 +7566,7 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
 // z_kaleido_glass.c; this one serves the Tabbed style.
 static s32 sTabbedSaveIndex = 0;
 static s32 sTabbedSaveDownIndex = -1; // choice the current finger went down on, -1 = none in this prompt
+static s32 sTabbedSavePendingIndex = -1; // tapped choice waiting for the prompt to accept A, -1 = none
 
 bool KaleidoScope_TabbedSavePanelActive(PlayState* play) {
     return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_GlassEnabled() &&
@@ -7690,6 +7704,12 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
         int phase, pointerId;
         Input* input = &play->state.input[0];
 
+        if (sSavePanelResetPending) {
+            sSavePanelResetPending = false;
+            sTabbedSaveIndex = 0;
+            sTabbedSaveDownIndex = -1;
+            sTabbedSavePendingIndex = -1;
+        }
         KaleidoScope_SavePanelSync(play);
         if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
             sTabbedSaveIndex =
@@ -7721,17 +7741,30 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                     sTabbedSaveDownIndex = hitIndex;
                 } else {
                     if (hitIndex >= 0 && hitIndex == sTabbedSaveDownIndex) {
+                        // Queue, do not inject yet: during the opening
+                        // animation (unk_1EC == 0) or while the Better Save
+                        // textbox is still typing, an A press is swallowed
+                        // and the tap looks dead. It fires below as soon as
+                        // the prompt actually accepts a choice.
                         sTabbedSaveIndex = hitIndex;
+                        sTabbedSavePendingIndex = hitIndex;
                         KaleidoScope_SavePanelSync(play);
-                        KaleidoScope_TouchInject(play, BTN_A);
-                        if (pauseCtx->unk_1EC <= 1 && hitIndex == 0) {
-                            sTabbedSaveIndex = 0;
-                        }
                     }
                     sTabbedSaveDownIndex = -1;
                 }
             } else if (phase == TOUCH_PHASE_CANCEL) {
                 sTabbedSaveDownIndex = -1;
+            }
+        }
+        if (sTabbedSavePendingIndex >= 0 && (pauseCtx->unk_1EC == 1 || pauseCtx->unk_1EC == 4) &&
+            (CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) == 0 ||
+             Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE)) {
+            sTabbedSaveIndex = sTabbedSavePendingIndex;
+            sTabbedSavePendingIndex = -1;
+            KaleidoScope_SavePanelSync(play);
+            KaleidoScope_TouchInject(play, BTN_A);
+            if (pauseCtx->unk_1EC <= 1 && sTabbedSaveIndex == 0) {
+                sTabbedSaveIndex = 0; // Continue prompt starts on Continue
             }
         }
     } else if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
@@ -7853,15 +7886,21 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             sTouchDeferredAction = 0;
             if (action == TOUCH_MENU_ACTION_BACK) {
                 if (pauseCtx->state == 7) {
-                    // Back always exits the prompt: No, or Continue after saving.
+                    // Back always exits the prompt: No, or Continue after
+                    // saving. Queued like a tap so it also works when
+                    // pressed during the opening animation.
                     sTabbedSaveIndex = (pauseCtx->unk_1EC == 4) ? 0 : 1;
+                    sTabbedSavePendingIndex = sTabbedSaveIndex;
                     KaleidoScope_SavePanelSync(play);
-                    KaleidoScope_TouchInject(play, BTN_A);
                 } else if (!KaleidoScope_MapSidebarHandleBack(play)) {
                     KaleidoScope_TouchInject(play, BTN_START); // close like Start
                 }
             } else if (action == TOUCH_MENU_ACTION_OK) {
-                KaleidoScope_TouchInject(play, BTN_A);
+                if (pauseCtx->state == 7) {
+                    sTabbedSavePendingIndex = sTabbedSaveIndex;
+                } else {
+                    KaleidoScope_TouchInject(play, BTN_A);
+                }
             }
         }
     } else {
@@ -8481,6 +8520,17 @@ void KaleidoScope_Update(PlayState* play) {
 
         if (pauseCtx->state == 6) {
             KaleidoScope_UpdateNamePanel(play);
+        }
+    }
+
+    // Tabbed Map sidebar input (navigation + Save/Load/Journal/Settings
+    // activation) in the update path, same frame as the injected tap/OK
+    // press. Glass has its own direct activation and is excluded.
+    if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && KaleidoScope_IsTabbedMapPage(pauseCtx) &&
+        !KaleidoScope_GlassEnabled() && !QuestLog_IsOpen()) {
+        KaleidoScope_MapSidebarUpdate(play);
+        if (!play->state.running) {
+            return; // loading a file ended this PlayState
         }
     }
 

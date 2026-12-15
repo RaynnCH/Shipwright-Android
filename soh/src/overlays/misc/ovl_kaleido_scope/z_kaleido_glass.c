@@ -15,6 +15,7 @@
 // Layout reserves space for the left rail and the bottom bar; the same rect
 // functions feed drawing and hit-testing, so what is drawn is what is tapped.
 
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include <math.h>
 #include <stdio.h>
@@ -1966,7 +1967,7 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
         }
         target = ItemAssign_TargetForPress(
             (unsigned int)press,
-            RemakeControls_DpadEquipsActive() &&
+            (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
                 (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                  CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_CUP)));
         if (target >= 0) {
@@ -1986,7 +1987,7 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
         KaleidoScope_HandleItemCycles(play); // mask/trade/Nayru cycling + bomb-arrow mode (A press)
         target = ItemAssign_TargetForPress(
             (unsigned int)press,
-            RemakeControls_DpadEquipsActive() &&
+            (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
                 (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                  CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_CUP)));
         if (target >= 0) {

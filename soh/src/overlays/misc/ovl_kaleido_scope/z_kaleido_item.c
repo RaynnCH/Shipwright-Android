@@ -1,3 +1,4 @@
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include "textures/parameter_static/parameter_static.h"
 #include "textures/icon_item_static/icon_item_static.h"
@@ -934,8 +935,11 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
                     KaleidoScope_HandleItemCycles(play);
                     // One assignment model for every scheme (ItemAssign.h): RemakeControls
                     // assigns focus with RT (C-Up carrier) and pins with D-Down/Left/Right;
-                    // the carrier buttons C-Left/C-Down/C-Right never assign there.
-                    bool dpadAssign = RemakeControls_DpadEquipsActive() &&
+                    // the carrier buttons C-Left/C-Down/C-Right never assign there. A
+                    // Controller HUD style adds its assignable D-pad targets (ItemAssign
+                    // restricts them per style: ocarina/Navi directions never assign).
+                    bool dpadAssign = (RemakeControls_DpadEquipsActive() ||
+                                       ControllerHud_DpadEquipsEnabled()) &&
                                       (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                                        CHECK_BTN_ALL(input->cur.button, BTN_CUP));
                     s32 assignTarget = ItemAssign_TargetForPress(input->press.button, dpadAssign);
@@ -1058,7 +1062,7 @@ void KaleidoScope_SetupItemEquip(PlayState* play, u16 item, u16 slot, s16 animX,
     // Legacy entry: the target still comes from the pressed button, through the
     // same logical-target mapping the chips and Glass use explicitly.
     Input* input = &play->state.input[0];
-    bool dpadAssign = RemakeControls_DpadEquipsActive() &&
+    bool dpadAssign = (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
                       (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP));
     s32 target = ItemAssign_TargetForPress(input->press.button, dpadAssign);
 

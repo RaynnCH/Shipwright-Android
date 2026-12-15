@@ -62,7 +62,7 @@ struct Layout {
             for(int i=0;i<BindingCount;i++) if(key==Keys[i]) {
                 const int action=bindings[i]; if(action==Disabled&&!editing) return;
                 mask=ActionMask(action,state&64); slot=ActionSlot(action);
-                if(key=="fairy"&&action!=Navi) label="Item";
+                if(key=="fairy"&&action!=Navi&&style!=4) label="Item";
             }
             auto p=placement.positions.find(key);
             if(modern&&DpadDirection(key)) p=placement.positions.end();
@@ -95,14 +95,20 @@ struct Layout {
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
                 add("l","Extra",.10,.25,52,27);
             } else if(style==4) {
-                // ReDemake: keep in sync with IntegratedTouchView (mode 4).
-                auto dock=[&](const char* k,const char* label,float ro,float bo,float size,uint32_t color){face(k,label,(w-safe[2]-(ro+size/2)*unit)/w,(h-(bo+size/2)*unit)/h,size,color);};
-                dock("a","A",62,64,74,0x22707b);dock("b","X",158,48,58,0xa13d42);
-                dock("cd","Y",124,138,58,0x715b96);dock("l","B",28,144,58,0x537397);
-                float lx=(left+20*unit)/w,rx=(w-right-20*unit)/w;
-                face("cl","LB",lx,(top+20*unit)/h,40,gray);face("z","LT",lx,(top+68*unit)/h,40,gray);
-                face("r","RB",rx,(top+20*unit)/h,40,gray);face("fairy","RT",rx,(top+68*unit)/h,40,gray);
-                face("cr","D▶",(left+68*unit)/w,(top+20*unit)/h,36,gray);
+                // ReDemake on GameCube geometry, Xbox binding labels: big green A (Action),
+                // small red B (Put Away) left-below it, grey X bean (Attack) right of A,
+                // grey Y bean (Jump) above A, L/R/Z-style pills carrying LB/LT/RB/RT.
+                // Keep in sync with IntegratedTouchView (mode 4); offsets are from the
+                // screen edge to the bounds edge, exactly like the Java dockedRect.
+                auto dock=[&](const char* k,const char* label,float ro,float bo,float bw,float bh,uint32_t color){
+                    add(k,label,(w-(ro+bw/2)*unit)/w,(h-(bo+bh/2)*unit)/h,bw,bh,color);};
+                dock("a","A",80,112,76,76,0x2f9e44);dock("l","B",159,101,46,46,0xc23b2e);
+                dock("b","X",18,130,56,40,0x8a919c);dock("cd","Y",90,193,56,40,0x8a919c);
+                add("cl","LB",(left+42*unit)/w,(top+52*unit)/h,84,30);
+                add("z","LT",(left+42*unit)/w,(top+88*unit)/h,84,30);
+                add("r","RB",(w-right-42*unit)/w,(top+52*unit)/h,84,30);
+                add("fairy","RT",(w-right-42*unit)/w,(top+88*unit)/h,84,30);
+                face("cr","D▶",(w-right-42*unit)/w,(top+124*unit)/h,34,gray);
             } else {
                 float fx=w-right-93*unit,fy=h-bottom-93*unit;
                 face("a","A",(fx+44*unit)/w,fy/h,44,0x426e54);face("b","B",fx/w,(fy+44*unit)/h,44,0x85535b);
@@ -124,7 +130,7 @@ struct Layout {
                 face("dl","◀",(dcx-step)/w,dcy/h,28,gray);
                 face("dr","▶",(dcx+step)/w,dcy/h,28,gray);
             }
-            add("start","Start",.54,.91,66,28);add("settings","Settings",.42,.91,72,28);
+            add("start","Start",style==4?.50f:.54f,.91,66,28);add("settings","Settings",style==4?.39f:.42f,.91,72,28);
             if(style>=2||(style==1&&(state&32))) {
                 auto start=find("start"),settings=find("settings");
                 float gap=start&&settings?std::max(8*unit,start->bounds.x-(settings->bounds.x+settings->bounds.w)):8*unit;
@@ -134,7 +140,9 @@ struct Layout {
                 if(style==2||style==3) add(style==3?"cu":"fairy","Fairy",fairyX,fairyY,36,28);
             }
             add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
-            if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:style==4?.60f:.59f,style==3?.62f:style==4?.40f:.69f,modern?150:120,modern?150:120,gray,1);
+            if(style==4) // yellow C-stick below the face cluster
+                add("look","Look",(w-150*unit)/w,(h-57*unit)/h,78,78,yellow,1);
+            else if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:.59f,style==3?.62f:.69f,modern?150:120,modern?150:120,gray,1);
         }
         face("eye","◉",modern?(w-right-15*unit)/w:.95f,modern?(h-bottom-15*unit)/h:.92f,modern?30:28,gray);
     }

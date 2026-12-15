@@ -12,6 +12,8 @@
 #include <algorithm>
 #include "soh/Enhancements/controls/TouchHudBindings.h"
 #include "soh/Enhancements/controls/TouchHud.h"
+#include "soh/ShipInit.hpp"
+#include "soh/Enhancements/controls/ControllerHud.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #include <SDL2/SDL.h>
@@ -134,7 +136,13 @@ static void SetMobileIntegratedTouch() {
     jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
     if (!env || !activity) return;
     jclass type = env->GetObjectClass(activity);
+    if (!type) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(activity);
+        return;
+    }
     jmethodID method = env->GetMethodID(type, "setIntegratedTouchFromNative", "(IFFZZ)V");
+    if (!method && env->ExceptionCheck()) env->ExceptionClear();
     if (method) env->CallVoidMethod(activity, method,
         std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 0, 4),
         CVarGetFloat(CVAR_SETTING("TouchControls.Scale"), 1),
@@ -865,6 +873,12 @@ void SohMenu::AddMenuSettings() {
         .HideInSearch(true)
         .Options(WindowButtonOptions().Tooltip("Enables the separate Bindings Window."));
 
+    path.sidebarName = "Controller HUD";
+    path.column = SECTION_COLUMN_1;
+    AddSidebarEntry("Settings", path.sidebarName, 1);
+    AddWidget(path, "Controller HUD Settings", WIDGET_CUSTOM)
+        .CustomFunction([](WidgetInfo&) { DrawControllerHudOptions(); });
+
 #if defined(__ANDROID__) || (defined(__IOS__) && !defined(__TVOS__))
     // Touch Controls
     path.sidebarName = "Touch Controls";
@@ -892,6 +906,13 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
                 { CVAR_ENHANCEMENT("ManualJump"), 1, 0 },
                 { CVAR_ENHANCEMENT("Sprint"), 1, 0 },
+                { CVAR_ENHANCEMENT("SprintMode"), 2, 0 },
+                // Y is the jump button: without these a saved "Disabled" Y
+                // assignment (and Jump Button = Off) survives the profile,
+                // so Manual Jump is on but no touch button can jump.
+                // JumpButton.4: 2 = Y. Bindings.4.cd is the Y slot.
+                { CVAR_SETTING("TouchControls.JumpButton.4"), 2, 0 },
+                { CVAR_SETTING("TouchControls.Bindings.4.cd"), TouchHud::ManualJump, TouchHud::ManualJump },
             };
             const bool applied = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) != 0;
             ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Glass pause, Quest "
@@ -899,26 +920,42 @@ void SohMenu::AddMenuSettings() {
                                "default mapping (LT/L2 target, LB/RB quick-select items, RT/R2 use item, A/Cross "
                                "actions, X/Square attack, Y/Triangle jump, B/Circle put away). Your current "
                                "settings are saved first, so Undo restores them exactly.");
+            // The backup key must be a sibling leaf ("...Style_ProfileBackup"),
+            // never a child of the value itself ("...Style.ProfileBackup"):
+            // config save flattens CVar names to JSON pointers and unflatten()
+            // then has to make "Style" both an integer and an object, which
+            // throws inside SaveConsoleVariablesNextFrame and force-closes
+            // the app on Apply (and on every later config save).
+            auto backupKey = [](const char* cvar) { return std::string(cvar) + "_ProfileBackup"; };
+            auto finishProfileChange = []() {
+                // A custom widget bypasses the normal widget path, which is
+                // what re-registers ShipInit hooks (Manual Jump, Sprint,
+                // ...) when a CVar changes; do it explicitly per value.
+                for (const auto& value : kProfile) {
+                    ShipInit::Init(value.cvar);
+                }
+                SetMobileIntegratedTouch();
+                const auto context = Ship::Context::GetRawInstance();
+                if (context && context->GetWindow() && context->GetWindow()->GetGui()) {
+                    context->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                }
+            };
             if (ImGui::Button(applied ? "Re-apply ReDemake Profile" : "Apply ReDemake Profile")) {
                 for (const auto& value : kProfile) {
-                    const std::string backup = std::string(value.cvar) + ".ProfileBackup";
-                    CVarSetInteger(backup.c_str(), CVarGetInteger(value.cvar, value.fallback));
+                    CVarSetInteger(backupKey(value.cvar).c_str(), CVarGetInteger(value.cvar, value.fallback));
                     CVarSetInteger(value.cvar, value.applied);
                 }
                 CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 1);
-                SetMobileIntegratedTouch();
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                finishProfileChange();
             }
             if (applied) {
                 ImGui::SameLine();
                 if (ImGui::Button("Undo Profile")) {
                     for (const auto& value : kProfile) {
-                        const std::string backup = std::string(value.cvar) + ".ProfileBackup";
-                        CVarSetInteger(value.cvar, CVarGetInteger(backup.c_str(), value.fallback));
+                        CVarSetInteger(value.cvar, CVarGetInteger(backupKey(value.cvar).c_str(), value.fallback));
                     }
                     CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0);
-                    SetMobileIntegratedTouch();
-                    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                    finishProfileChange();
                 }
             }
         })

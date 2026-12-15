@@ -210,6 +210,16 @@ bool Usable() {
            gSaveContext.gameMode == GAMEMODE_NORMAL;
 }
 
+// The Journal entries in the pause sidebar / Glass rail are always shown,
+// so explicitly opening the Journal must work even when the Quest Log
+// toggle (which only controls the objective card and toast) is off.
+// Gating the explicit open on kEnabled made Journal a dead button that
+// only highlighted. Randomizer saves stay excluded: the guide is built
+// from vanilla story progress.
+bool JournalUsable() {
+    return gPlayState != nullptr && !IS_RANDO && gSaveContext.gameMode == GAMEMODE_NORMAL;
+}
+
 bool Indonesian() {
     // 0 English, 1 Indonesian, 2 follow the game language (Settings > General > Language)
     const int mode = CVarGetInteger(kLang, 2);
@@ -401,6 +411,7 @@ constexpr int kSideCount = static_cast<int>(sizeof(kSide) / sizeof(kSide[0]));
 
 // ---- Journal (pause screen, Map page) ----
 bool sJournalOpen = false;
+bool sJournalExplicit = false; // opened from the pause sidebar/rail: show even if the Quest Log toggle is off
 int sTab = 0;      // 0 main quest, 1 side quests, 2 ocarina songs
 int sSel = 0;
 float sScroll = 0.0f; // first visible row (fractional while dragging)
@@ -675,7 +686,7 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
         }
     }
     if (DrawChip(dl, closeMn, closeMx, closeText, fs)) {
-        sJournalOpen = false;
+        QuestLog_Close();
     }
 
     // List (left)
@@ -752,6 +763,10 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     DrawWrapped(dl, ImVec2(dx, y), fs * 0.95f, dw, IM_COL32(225, 225, 225, 255), r.hint, &h);
 }
 
+int JournalRowCount() {
+    return sTab == 0 ? kStepCount : (sTab == 2 ? 12 : kSideCount);
+}
+
 // Pad / touch handling for the Journal while the Map page is up.
 void UpdateJournalInput(int count) {
     const int cur = gPlayState->state.input[0].cur.button;
@@ -785,10 +800,11 @@ extern "C" int QuestLog_IsOpen(void) {
 }
 
 extern "C" void QuestLog_OpenFromPause(void) {
-    if (!Usable()) {
+    if (!JournalUsable()) {
         return;
     }
     sJournalOpen = true;
+    sJournalExplicit = true;
     sTouch.active = false;
     // Sync the pad snapshot so a held button does not toggle the Journal straight back off.
     sPrevPad = gPlayState->state.input[0].cur.button;
@@ -797,6 +813,7 @@ extern "C" void QuestLog_OpenFromPause(void) {
 
 extern "C" void QuestLog_Close(void) {
     sJournalOpen = false;
+    sJournalExplicit = false;
     sTouch.active = false;
     TouchMenu_ClearPointers();
 }
@@ -820,18 +837,16 @@ extern "C" const char* QuestLog_GetHint(void) {
 extern "C" void QuestLog_Draw(void) {
     // Open Journal (from the Map page, C-Up, or the pause sidebar): draw it over any pause page.
     if (sJournalOpen) {
-        if (!Usable() || gPlayState->pauseCtx.state != 6) {
+        if (!(sJournalExplicit ? JournalUsable() : Usable()) || gPlayState->pauseCtx.state != 6) {
             QuestLog_Close();
         } else if (RemakeControlsOverlay_IsMenuOpen()) {
             TouchMenu_ClearPointers(); // menu on top owns the taps; do not replay them into the Journal later
             return;
         } else {
             Refresh();
-            if (sCurrent < 0) {
-                QuestLog_Close();
-                return;
-            }
-            UpdateJournalInput(sTab == 0 ? kStepCount : kSideCount);
+            // sCurrent < 0 (every main step done) still shows the guide:
+            // all rows simply read Completed.
+            UpdateJournalInput(JournalRowCount());
             if (sJournalOpen) {
                 ImGuiViewport* vp = ImGui::GetMainViewport();
                 DrawJournal(ImGui::GetForegroundDrawList(), vp->Pos, vp->Size.x, vp->Size.y);
@@ -854,7 +869,7 @@ extern "C" void QuestLog_Draw(void) {
     const PauseContext& pc = gPlayState->pauseCtx;
     const bool paused = pc.state == 6 && pc.pageIndex == PAUSE_MAP && pc.alpha > 200;
     if (paused) {
-        UpdateJournalInput(sTab == 0 ? kStepCount : kSideCount);
+        UpdateJournalInput(JournalRowCount());
         if (sJournalOpen) {
             DrawJournal(dl, vp->Pos, W, H);
             return;
@@ -900,6 +915,7 @@ extern "C" void QuestLog_Draw(void) {
         return;
     }
     sJournalOpen = false;
+    sJournalExplicit = false;
     sPrevPad = 0;
     if (pc.state != 0 || pc.debugState != 0) {
         return;

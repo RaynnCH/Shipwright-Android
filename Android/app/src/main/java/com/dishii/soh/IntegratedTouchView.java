@@ -149,7 +149,7 @@ final class IntegratedTouchView extends View {
             int action = bindings[bindingIndex];
             boundAction = action;
             if (action == 0 && !editing) return;
-            if (key.equals("fairy") && action != TouchBindings.NAVI) label = "Item";
+            if (key.equals("fairy") && action != TouchBindings.NAVI && mode != 4) label = "Item";
             mask = TouchBindings.mask(action, (state & 4) != 0, (state & 64) != 0);
             slot = TouchBindings.slot(action, (state & 4) != 0);
         }
@@ -181,6 +181,14 @@ final class IntegratedTouchView extends View {
         face(key,label,mask,slot,color,
                 (getWidth()-(rightOffset+size/2)*unit)/getWidth(),
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
+    }
+
+    private void dockedRect(String key, String label, int mask, int slot, int color,
+                            float rightOffset, float bottomOffset, float width, float height) {
+        // Like dockedFace, but for non-square controls (GameCube X/Y beans).
+        add(key,label,mask,slot,color,
+                (getWidth()-(rightOffset+width/2)*unit)/getWidth(),
+                (getHeight()-(bottomOffset+height/2)*unit)/getHeight(),width,height,-1);
     }
 
     private int ringPointer = -1;     // finger dragging on the item strip
@@ -385,19 +393,23 @@ final class IntegratedTouchView extends View {
                 add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.055f,.40f,52,27,-1);
             } else if (mode == 4) {
-                // ReDemake: GameCube-style face cluster (big A, ring of smaller buttons) plus remake extras
-                // (LB/LT/RB/RT corners and quick item). Round ring buttons with live item icons.
+                // ReDemake on GameCube geometry, Xbox binding labels. The label follows the
+                // button identity, not the old diamond position: big green A (Action) in the
+                // middle, small red B (Put Away) left-below it, grey X bean (Attack) right of
+                // A, grey Y bean (Jump) above A, yellow C-stick (Look) below, L/R/Z-style
+                // pills on top carrying LB/LT/RB/RT. Keys and bindings are unchanged, so
+                // remapping, ocarina notes and item anchors keep working. Keep the offsets
+                // in sync with TouchHudLayout.h style 4.
                 float W=getWidth(),H=getHeight();
-                dockedFace("b","X",0x4000,0,0xffa13d42,34,40,72);
-                dockedFace("a","A",0x8000,9,0xff22707b,122,52,50);
-                dockedFace("cd","Y",4,2,0xff715b96,52,128,50);
-                dockedFace("l","B",0x20,-1,0xff537397,128,124,50);
-                float lx=(left+20*unit)/W, rx=(W-right-20*unit)/W;
-                add("cl","LB \u25ce",2,1,0xff626b78,(left+44*unit)/W,.28f,72,30,-1);
-                add("z","LT \u25ce",0x2000,-1,0xff626b78,(left+44*unit)/W,.40f,72,30,-1);
-                add("r","RB \u25ce",0x10,-1,0xff626b78,(W-right-44*unit)/W,.28f,72,30,-1);
-                add("fairy","RT \u25ce",8,8,0xff626b78,(W-right-44*unit)/W,.40f,72,30,-1);
-                face("cr","D\u25b6",1,3,0xff626b78,lx,.52f,34);
+                dockedFace("a","A",0x8000,9,0xff2f9e44,80,112,76);
+                dockedFace("l","B",0x20,-1,0xffc23b2e,159,101,46);
+                dockedRect("b","X",0x4000,0,0xff8a919c,18,130,56,40);
+                dockedRect("cd","Y",4,2,0xff8a919c,90,193,56,40);
+                add("cl","LB",2,1,0xff626b78,(left+42*unit)/W,(top+52*unit)/H,84,30,-1);
+                add("z","LT",0x2000,-1,0xff626b78,(left+42*unit)/W,(top+88*unit)/H,84,30,-1);
+                add("r","RB",0x10,-1,0xff626b78,(W-right-42*unit)/W,(top+52*unit)/H,84,30,-1);
+                add("fairy","RT",8,8,0xff626b78,(W-right-42*unit)/W,(top+88*unit)/H,84,30,-1);
+                face("cr","D\u25b6",1,3,0xff626b78,(W-right-42*unit)/W,(top+124*unit)/H,34);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -428,8 +440,8 @@ final class IntegratedTouchView extends View {
                 face("dl","◀",0x200,6,gray,.075f,.51f,28);
                 face("dr","▶",0x100,7,gray,.165f,.51f,28);
             }
-            add("start","Start",0x1000,-1,gray,.54f,.925f,54,22,-1);
-            add("settings","Settings",0,-1,gray,.43f,.925f,58,22,-1);
+            add("start","Start",0x1000,-1,gray,mode==4?.50f:.54f,.925f,54,22,-1);
+            add("settings","Settings",0,-1,gray,mode==4?.39f:.43f,.925f,58,22,-1);
             if (mode >= 2 || (mode == 1 && (state & 32) != 0)) {
                 Control start = find("start"), settings = find("settings");
                 float gap = start != null && settings != null
@@ -445,95 +457,17 @@ final class IntegratedTouchView extends View {
             }
             add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
                     modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
-            if (mode != 1 || editing || (state & 16) != 0)
-                add("look","Look",0,-1,gray,mode==3?.62f:mode==4?.60f:.59f,mode==3?.62f:mode==4?.40f:.69f,modern()?150:120,modern()?150:120,1);
+            if (mode == 4)
+                add("look","Look",0,-1,yellow,(getWidth()-150*unit)/getWidth(),
+                        (getHeight()-57*unit)/getHeight(),78,78,1);
+            else if (mode != 1 || editing || (state & 16) != 0)
+                add("look","Look",0,-1,gray,mode==3?.62f:.59f,mode==3?.62f:.69f,modern()?150:120,modern()?150:120,1);
         }
         face("eye","◉",0,-1,gray,modern()?(getWidth()-right-15*unit)/getWidth():.95f,
                 modern()?(getHeight()-bottom-15*unit)/getHeight():.92f,modern()?30:28);
         publishLayout();
     }
 
-
-    private static String badgeFor(String key) {
-        switch (key) {
-            case "a": return "A"; case "cd": return "Y"; case "b": return "X"; case "l": return "B";
-            case "cl": return "LB"; case "z": return "LT"; case "r": return "RB"; case "fairy": return "RT";
-            case "cr": return "D\u25b6"; default: return null;
-        }
-    }
-    private void drawBadge(Canvas canvas, Control c) {
-        String text = badgeFor(c.key); if (text == null) return;
-        if (ocarinaNotes()) { // while the ocarina is out the five note buttons show their note instead of the pad button
-            switch (c.key) {
-                case "a": text = "D"; break; case "cd": text = "F"; break; case "cr": text = "A"; break;
-                case "cl": text = "B"; break; case "fairy": text = "D\u2191"; break; default: break;
-            }
-        }
-        float radius = Math.min(c.bounds.width(), c.bounds.height()) / 2;
-        float r = Math.max(7*unit, radius*.30f);
-        boolean faceKey = c.key.equals("a") || c.key.equals("cd") || c.key.equals("b") || c.key.equals("l");
-        float bx = faceKey ? c.bounds.centerX() : c.bounds.centerX() + radius*.72f;
-        float by = faceKey ? c.bounds.bottom - radius*.34f : c.bounds.centerY() - radius*.72f;
-        if (!faceKey) {
-            paint.setStyle(Paint.Style.FILL); paint.setColor(0xf0161b24); canvas.drawCircle(bx,by,r,paint);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.2f*unit); paint.setColor(0xffe6c97a); canvas.drawCircle(bx,by,r,paint);
-        }
-        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE); paint.setTextAlign(Paint.Align.CENTER);
-        paint.setTextSize(r*(text.length() > 1 ? 1.0f : 1.25f));
-        float fit = paint.measureText(text); if (fit > r*1.9f) paint.setTextSize(paint.getTextSize()*r*1.9f/fit);
-        canvas.drawText(text,bx,by-(paint.ascent()+paint.descent())/2,paint);
-    }
-    // Simple original vector glyphs for actions that have no game item icon.
-    // The glyph follows the bound action, not the physical key: with Modern
-    // Item Switching on (state bit 17) the C carriers are prev / jump / next.
-    private void drawGlyph(Canvas canvas, Control c) {
-        boolean quickSwitch = (state & (1 << 17)) != 0;
-        if (quickSwitch && (c.action == 6 || c.action == 8 || c.action == 7)) {
-            float cx = c.bounds.centerX(), cy = c.bounds.centerY();
-            float u = Math.min(c.bounds.width(), c.bounds.height()) * .24f;
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.6f*unit,u*.20f));
-            paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(0xfff2ead0);
-            android.graphics.Path path = new android.graphics.Path();
-            if (c.action == 7) { // jump: arc with an up chevron
-                path.moveTo(cx-u*1.1f,cy+u*.9f); path.quadTo(cx,cy-u*1.5f,cx+u*1.1f,cy+u*.9f);
-                canvas.drawPath(path,paint);
-                path.reset();
-                path.moveTo(cx-u*.55f,cy-u*.35f); path.lineTo(cx,cy-u*1.05f); path.lineTo(cx+u*.55f,cy-u*.35f);
-                canvas.drawPath(path,paint);
-            } else { // prev / next: double chevron
-                float d = c.action == 6 ? -1f : 1f;
-                for (int i = 0; i < 2; i++) {
-                    float ox = d * (i == 0 ? -.45f : .35f) * u;
-                    path.reset();
-                    path.moveTo(cx+ox-d*u*.55f,cy-u*.95f); path.lineTo(cx+ox+d*u*.55f,cy);
-                    path.lineTo(cx+ox-d*u*.55f,cy+u*.95f);
-                    canvas.drawPath(path,paint);
-                }
-            }
-            paint.setStyle(Paint.Style.FILL); paint.setStrokeCap(Paint.Cap.BUTT);
-            return;
-        }
-        float cx = c.bounds.centerX(), cy = c.bounds.centerY(), u = Math.min(c.bounds.width(), c.bounds.height()) * .24f;
-        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(Math.max(1.6f*unit,u*.16f));
-        paint.setStrokeCap(Paint.Cap.ROUND); paint.setColor(0xfff2ead0);
-        android.graphics.Path path = new android.graphics.Path();
-        if (c.mask == 0x2000) { // target reticle
-            canvas.drawCircle(cx,cy,u*.8f,paint);
-            canvas.drawLine(cx,cy-u*1.3f,cx,cy-u*.5f,paint); canvas.drawLine(cx,cy+u*.5f,cx,cy+u*1.3f,paint);
-            canvas.drawLine(cx-u*1.3f,cy,cx-u*.5f,cy,paint); canvas.drawLine(cx+u*.5f,cy,cx+u*1.3f,cy,paint);
-        } else if (c.mask == 0x10) { // shield
-            path.moveTo(cx-u,cy-u); path.lineTo(cx+u,cy-u); path.lineTo(cx+u,cy+u*.1f);
-            path.quadTo(cx+u*.9f,cy+u*1.1f,cx,cy+u*1.4f); path.quadTo(cx-u*.9f,cy+u*1.1f,cx-u,cy+u*.1f); path.close();
-            canvas.drawPath(path,paint);
-        } else if (c.mask == 8) { // use item: four-point star
-            path.moveTo(cx,cy-u*1.3f); path.quadTo(cx,cy,cx+u*1.3f,cy); path.quadTo(cx,cy,cx,cy+u*1.3f);
-            path.quadTo(cx,cy,cx-u*1.3f,cy); path.quadTo(cx,cy,cx,cy-u*1.3f); canvas.drawPath(path,paint);
-        } else if (c.mask == 0x20) { // put away: chevron down onto a bar
-            path.moveTo(cx-u,cy-u*.5f); path.lineTo(cx,cy+u*.5f); path.lineTo(cx+u,cy-u*.5f); canvas.drawPath(path,paint);
-            canvas.drawLine(cx-u,cy+u*1.1f,cx+u,cy+u*1.1f,paint);
-        }
-        paint.setStyle(Paint.Style.FILL); paint.setStrokeCap(Paint.Cap.BUTT);
-    }
 
     private void publishLayout() {
         java.util.Arrays.fill(anchors, 0);
@@ -544,6 +478,7 @@ final class IntegratedTouchView extends View {
             anchors[c.slot*3+2] = Math.min(c.bounds.width(), c.bounds.height())*.76f/getHeight();
             if (c.slot == 8) naviUtilityIcon = true; // icon anchors to the button bound to Navi, wherever it is
         }
+        host.setRegularHudVisible(enabled && !shown && !editing);
         host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !menuTouchActive(), naviUtilityIcon);
     }
 
@@ -663,6 +598,112 @@ final class IntegratedTouchView extends View {
         }
     }
 
+    // ReDemake (mode 4) draws plain GameCube shapes instead of the ornate gold chips:
+    // green A, red B, grey X/Y beans, grey L/R/Z pills, octagon Move gate, yellow
+    // C-stick. Other styles keep drawOrnamentChip untouched.
+    private void drawGameCubeShape(Canvas canvas, Control c) {
+        if (c.stick == 0) { // octagon gate for the main stick
+            float cx = c.bounds.centerX(), cy = c.bounds.centerY();
+            float r = Math.min(c.bounds.width(), c.bounds.height()) / 2f;
+            android.graphics.Path path = new android.graphics.Path();
+            for (int i = 0; i < 8; i++) {
+                double a = Math.PI / 8 + i * Math.PI / 4;
+                float x = cx + (float) Math.cos(a) * r, y = cy + (float) Math.sin(a) * r;
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            path.close(); canvas.drawPath(path, paint);
+        } else if (c.key.equals("b") || c.key.equals("cd")) { // X/Y beans, tilted like the pad
+            int save = canvas.save();
+            canvas.rotate(c.key.equals("cd") ? -10 : 10, c.bounds.centerX(), c.bounds.centerY());
+            canvas.drawOval(c.bounds, paint);
+            canvas.restoreToCount(save);
+        } else if (c.bounds.width() > c.bounds.height() * 1.4f) { // shoulder / footer pills
+            float radius = c.bounds.height() / 2f;
+            canvas.drawRoundRect(c.bounds, radius, radius, paint);
+        } else {
+            canvas.drawOval(c.bounds, paint);
+        }
+    }
+    private void drawGameCubeChip(Canvas canvas, Control c, boolean down, int alpha, boolean hasContent) {
+        int fillAlpha = editing || c.stick >= 0 ? alpha
+                : hasContent ? Math.min(alpha, 40) : Math.max(alpha, Math.round(opacity * 205));
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor((c.color & 0xffffff) | (fillAlpha << 24));
+        drawGameCubeShape(canvas, c);
+        if (down && !editing) {
+            paint.setColor(0x40ffffff);
+            drawGameCubeShape(canvas, c);
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth((editing && selected.equals(c.key) ? 3 : 1.6f) * unit);
+        paint.setColor(editing && selected.equals(c.key) ? 0xffffcf64
+                : (Math.round(opacity * 230) << 24) | 0x20262e);
+        drawGameCubeShape(canvas, c);
+        paint.setStyle(Paint.Style.FILL);
+    }
+    // Short function word for the bound action, drawn on the button itself so no
+    // separate hint bar is needed. Follows remapping because it reads c.action.
+    private static String actionWord(Control c) {
+        switch (c.action) {
+            case 1: return "Action";
+            case 2: return "Attack";
+            case 3: return "Target";
+            case 4: return "Shield";
+            case 5: return "Navi";
+            case 6: case 8: return c.key.equals("cl") || c.key.equals("r") || c.key.equals("cr") ? "Quick" : "Item";
+            case 7: return "Item";
+            case 9: return "Put Away";
+            case 10: return "Look";
+            case 11: return "Pause";
+            case 16: return "Map";
+            case 17: return "Jump";
+            case 20: return "Sprint";
+            default: return null;
+        }
+    }
+    private void drawGameCubeLabel(Canvas canvas, Control c, boolean hasContent) {
+        String word = actionWord(c);
+        String text = c.label;
+        if (ocarinaNotes()) { // note letters replace the pad button while playing
+            switch (c.key) {
+                case "a": text = "D"; word = null; break;
+                case "cd": text = "F"; word = null; break;
+                case "cr": text = "A"; word = null; break;
+                case "cl": text = "B"; word = null; break;
+                case "fairy": text = "D\u2191"; word = null; break;
+                default: break;
+            }
+        }
+        float cx = c.bounds.centerX(), cy = c.bounds.centerY();
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
+        paint.setTextAlign(Paint.Align.CENTER);
+        boolean pill = c.key.equals("cl") || c.key.equals("z") || c.key.equals("r") || c.key.equals("fairy");
+        if (pill) {
+            String line = word == null ? text : text + " " + word;
+            paint.setTextSize(13*unit);
+            float fit = paint.measureText(line);
+            if (fit > c.bounds.width() - 10*unit) paint.setTextSize(paint.getTextSize()*(c.bounds.width()-10*unit)/fit);
+            canvas.drawText(line, cx, cy-(paint.ascent()+paint.descent())/2, paint);
+            return;
+        }
+        if (hasContent) { // live item icon owns the centre; letter sits on the rim
+            paint.setTextSize(12*unit);
+            canvas.drawText(text, cx, c.bounds.bottom - 4*unit - paint.descent(), paint);
+            return;
+        }
+        float letterSize = Math.min(c.bounds.width(), c.bounds.height()) * .40f;
+        paint.setTextSize(letterSize);
+        float letterY = word == null ? cy-(paint.ascent()+paint.descent())/2
+                : cy - 2*unit - paint.descent();
+        canvas.drawText(text, cx, letterY, paint);
+        if (word != null) {
+            paint.setTextSize(10.5f*unit);
+            float fit = paint.measureText(word);
+            if (fit > c.bounds.width() - 6*unit) paint.setTextSize(paint.getTextSize()*(c.bounds.width()-6*unit)/fit);
+            canvas.drawText(word, cx, cy + 12*unit - paint.descent(), paint);
+        }
+    }
+
     private static boolean isDpadDirection(String key) {
         return key.equals("du") || key.equals("dd") || key.equals("dl") || key.equals("dr");
     }
@@ -717,32 +758,54 @@ final class IntegratedTouchView extends View {
                     !c.key.equals("eye") && !c.key.equals("start") && !c.key.equals("map") && !c.key.equals("pad") &&
                     !isDpadDirection(c.key)) continue; // only the note buttons stay while playing
             boolean down=c.pointer>=0;
-            if(c.stick>=0 && !editing && isFloating(c) && !down) continue;
+            // ReDemake shows the GameCube stick bases even while the sticks float:
+            // the base is a ghost at its home position, touch still floats.
+            boolean ghostStick = mode==4 && c.stick>=0 && !editing && isFloating(c) && !down && !transparentSticks;
+            if(c.stick>=0 && !editing && isFloating(c) && !down && !ghostStick) continue;
             // Item-bearing centers remain transparent so native HD icon textures show through.
             boolean hasContent = !editing && c.slot >= 0 && (state & (1 << (8+c.slot))) != 0;
             boolean footer = c.key.equals("settings") || c.key.equals("start") || c.key.equals("map");
             int alpha = editing ? (visible ? 190 : 45)
                     : Math.round(255 * opacity * (hasContent ? .12f : footer ? .34f : .58f));
-            boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing;
+            boolean transparentBase = c.stick >= 0 && (transparentSticks || isFloating(c)) && !editing && !ghostStick;
             if (transparentBase) alpha = 0;
+            if (ghostStick) alpha = Math.round(opacity * 90);
             boolean round = c.stick>=0 || Math.abs(c.bounds.width()-c.bounds.height())<.5f;
-            drawOrnamentChip(canvas, c, down, alpha, hasContent, footer, round, transparentBase);
-            boolean ring = mode == 4 && !editing && c.stick < 0 && round && badgeFor(c.key) != null;
+            if (mode == 4 && !transparentBase) drawGameCubeChip(canvas, c, down, alpha, hasContent);
+            else drawOrnamentChip(canvas, c, down, alpha, hasContent, footer, round, transparentBase);
+            boolean gcLabel = mode == 4 && !editing && c.stick < 0 && !(c.key.equals("fairy") && c.slot == 8)
+                    && (c.key.equals("a") || c.key.equals("b") || c.key.equals("cd") || c.key.equals("l")
+                        || c.key.equals("cl") || c.key.equals("z") || c.key.equals("r")
+                        || c.key.equals("fairy") || c.key.equals("cr"));
             paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && mode==2 ? 74*unit : 58*unit);
             boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000) && c.label.length() == 1;
             paint.setTextAlign(hasContent ? Paint.Align.RIGHT : Paint.Align.CENTER);
             paint.setTextSize((faceLetter ? (hasContent ? 13 : c.key.equals("a") && mode==2 ? 31 : 24)*buttonScale : 13)*unit);
             if(c.stick>=0&&!editing) {
-                paint.setColor((Math.round(opacity*235)<<24)|0x1a2029);
-                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,13*unit,paint);
+                float baseX = ghostStick ? c.bounds.centerX() : c.cx;
+                float baseY = ghostStick ? c.bounds.centerY() : c.cy;
+                float knobX = baseX+(ghostStick?0:c.dx*c.bounds.width()*.34f);
+                float knobY = baseY+(ghostStick?0:c.dy*c.bounds.height()*.34f);
+                int knobFill = mode==4 ? (c.stick==1 ? 0xdfb52b : 0x4a5158) : 0x1a2029;
+                int knobRing = mode==4 ? 0x20262e : 0xe6c97a;
+                paint.setColor((Math.round(opacity*(ghostStick?150:235))<<24)|knobFill);
+                canvas.drawCircle(knobX,knobY,13*unit,paint);
                 paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.6f*unit);
-                paint.setColor((Math.round(opacity*255)<<24)|0xe6c97a);
-                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,13*unit,paint);
-                canvas.drawCircle(c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,9.5f*unit,paint);
-                drawDiamond(canvas,c.cx+c.dx*c.bounds.width()*.34f,c.cy+c.dy*c.bounds.height()*.34f,3.2f*unit,
-                        (Math.round(opacity*255)<<24)|0xe6c97a);
+                paint.setColor((Math.round(opacity*255)<<24)|knobRing);
+                canvas.drawCircle(knobX,knobY,13*unit,paint);
+                if (mode != 4) {
+                    canvas.drawCircle(knobX,knobY,9.5f*unit,paint);
+                    drawDiamond(canvas,knobX,knobY,3.2f*unit,
+                            (Math.round(opacity*255)<<24)|0xe6c97a);
+                }
                 paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
+                if (mode==4 && !transparentBase) {
+                    paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(10.5f*unit);
+                    canvas.drawText(c.label,baseX,baseY+Math.min(c.bounds.width(),c.bounds.height())*.36f-paint.descent(),paint);
+                }
+            } else if (gcLabel) {
+                drawGameCubeLabel(canvas,c,hasContent);
             } else if ((c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"))) && (c.slot == 8 || c.mask == 0x10000)) {
                 Typeface letters = paint.getTypeface();
                 if (iconTypeface != null) paint.setTypeface(iconTypeface);
@@ -752,11 +815,6 @@ final class IntegratedTouchView extends View {
                 String glyph = iconTypeface == null ? (c.slot == 8 ? "✦" : "▧") : (c.slot == 8 ? "\ue65f" : "\ue55b");
                 canvas.drawText(glyph,c.bounds.centerX(),c.bounds.centerY()-(paint.ascent()+paint.descent())/2,paint);
                 paint.setTypeface(letters);
-            } else if (ring) {
-                // ReDemake: the centre shows the live item icon (drawn by the game) or a vector glyph for
-                // actions without an item icon; the gamepad button name sits in a small badge on the rim.
-                if (!hasContent) drawGlyph(canvas,c);
-                drawBadge(canvas,c);
             } else if (!(hasContent && c.key.equals("fairy"))) {
                 float y=hasContent?c.bounds.bottom-6*unit*buttonScale-paint.descent():c.bounds.centerY()-(paint.ascent()+paint.descent())/2;
                 float x=hasContent?c.bounds.right-6*unit*buttonScale:c.bounds.centerX();
@@ -800,19 +858,6 @@ final class IntegratedTouchView extends View {
             canvas.drawText(selectedControl==null?"Drag to move · Add/Remove controls · -/+ or corner handles resize":
                     "Selected: "+controlName(selectedControl)+" · "+(controlVisible(selected)?"On":"Off"),
                     getWidth()/2,panelY-12*panelUnit,paint);
-        }
-        if (mode == 4 && !editing && (state & 1) == 0) {
-            String[] hints = {"Move", "Look", "LT Target", "X Attack", "Y Jump", "B Put Away"};
-            float hx = left + 6*unit, hy = getHeight() - bottom - 12*unit;
-            paint.setTextAlign(Paint.Align.LEFT); paint.setTextSize(11*unit);
-            for (String hint : hints) {
-                float w = paint.measureText(hint) + 16*unit;
-                paint.setStyle(Paint.Style.FILL); paint.setColor(0x6610141c);
-                canvas.drawRoundRect(hx, hy - 9*unit, hx + w, hy + 6*unit, 8*unit, 8*unit, paint);
-                paint.setColor(0xd9f2ead0);
-                canvas.drawText(hint, hx + 8*unit, hy + 2*unit, paint);
-                hx += w + 6*unit;
-            }
         }
         publishLayout(); postInvalidateOnAnimation();
     }

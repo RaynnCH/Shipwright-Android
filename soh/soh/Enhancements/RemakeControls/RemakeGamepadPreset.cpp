@@ -48,13 +48,16 @@ const CONTROLLERBUTTONS_T kClearOnly[] = { BTN_CUSTOM_MAP };
 
 void Bind(const std::shared_ptr<Ship::ControllerButton>& button,
           const std::shared_ptr<Ship::ControllerButtonMapping>& mapping) {
+    if (!button || !mapping) return;
     button->AddButtonMapping(mapping);
     mapping->SaveToConfig();
     button->SaveButtonMappingIdsToConfig();
 }
 
 bool Apply() {
-    auto controller = Ship::Context::GetRawInstance()->GetControlDeck()->GetControllerByPort(kPort);
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return false;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
     if (controller == nullptr) return false;
 #ifdef CVAR_PREFIX_CONTROLLERS
     CVarSetInteger(CVAR_PREFIX_CONTROLLERS ".Port1.HasConfig", 1);
@@ -125,7 +128,9 @@ const ButtonBind kOcarinaButtons[] = {
 };
 
 bool ApplyOcarina() {
-    auto controller = Ship::Context::GetRawInstance()->GetControlDeck()->GetControllerByPort(kPort);
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return false;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
     if (controller == nullptr) return false;
 #ifdef CVAR_PREFIX_CONTROLLERS
     CVarSetInteger(CVAR_PREFIX_CONTROLLERS ".Port1.HasConfig", 1);

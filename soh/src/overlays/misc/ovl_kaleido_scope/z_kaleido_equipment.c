@@ -1,3 +1,4 @@
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include <math.h>
 #include "textures/icon_item_static/icon_item_static.h"
@@ -1488,7 +1489,8 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
 
         // A equips; assignment presses follow the single assignment model
         // (ItemAssign.h), so carrier buttons never assign in RemakeControls.
-        bool dpadAssign = RemakeControls_DpadEquipsActive() &&
+        // A Controller HUD style enables its assignable D-pad targets too.
+        bool dpadAssign = (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
                           (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
                            CHECK_BTN_ALL(input->cur.button, BTN_CUP));
         s32 assignTarget = ItemAssign_TargetForPress(input->press.button, dpadAssign);

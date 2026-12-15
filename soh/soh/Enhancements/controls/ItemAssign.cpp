@@ -3,6 +3,7 @@
 #include "soh/cvar_prefixes.h"
 #include "ItemAssign.h"
 #include "TouchHudBindings.h"
+#include "ControllerHud.h"
 
 extern "C" {
 #include "z64.h"
@@ -43,6 +44,29 @@ const int* SchemeTargets(int* count) {
     if (RemakeOn()) {
         *count = (int)ARRAY_COUNT(kRemakeTargets);
         return kRemakeTargets;
+    }
+    if (ControllerHud_ThemedStyle() != 0) {
+        // C x3 plus only the selected style's assignable D-pad directions.
+        static int themedTargets[7];
+        const unsigned int assignable = ControllerHud_AssignableDpadButtons();
+        int n = 0;
+        themedTargets[n++] = 0;
+        themedTargets[n++] = 1;
+        themedTargets[n++] = 2;
+        if (assignable & BTN_DUP) {
+            themedTargets[n++] = 3;
+        }
+        if (assignable & BTN_DDOWN) {
+            themedTargets[n++] = 4;
+        }
+        if (assignable & BTN_DLEFT) {
+            themedTargets[n++] = 5;
+        }
+        if (assignable & BTN_DRIGHT) {
+            themedTargets[n++] = 6;
+        }
+        *count = n;
+        return themedTargets;
     }
     if (RemakeControls_DpadEquipsActive() != 0) {
         *count = (int)ARRAY_COUNT(kDpadEquipsTargets);
@@ -214,6 +238,24 @@ extern "C" int ItemAssign_TargetForPress(unsigned int pressButton, int dpadAssig
     }
     if (pressButton & BTN_CRIGHT) {
         return 2;
+    }
+    if (dpadAssignAllowed && ControllerHud_ThemedStyle() != 0) {
+        // Only the style's assignable directions assign; the ocarina/Navi
+        // directions keep navigating (or keep their saved item untouched).
+        const unsigned int assignable = ControllerHud_AssignableDpadButtons();
+        if ((pressButton & BTN_DUP) && (assignable & BTN_DUP)) {
+            return 3;
+        }
+        if ((pressButton & BTN_DDOWN) && (assignable & BTN_DDOWN)) {
+            return 4;
+        }
+        if ((pressButton & BTN_DLEFT) && (assignable & BTN_DLEFT)) {
+            return 5;
+        }
+        if ((pressButton & BTN_DRIGHT) && (assignable & BTN_DRIGHT)) {
+            return 6;
+        }
+        return -1;
     }
     if (dpadAssignAllowed && RemakeControls_DpadEquipsActive() != 0) {
         if (pressButton & BTN_DUP) {

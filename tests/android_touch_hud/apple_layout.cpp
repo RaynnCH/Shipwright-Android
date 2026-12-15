@@ -34,6 +34,27 @@ int main() {
         auto a=gc.find(key)->bounds,c=modern.find(key)->bounds;
         assert(a.x==c.x&&a.y==c.y&&a.w==c.w&&a.h==c.h);
     }
+    {   // ReDemake (style 4): GameCube geometry, Xbox labels on the same keys/bindings.
+        Layout rd;for(int i=0;i<BindingCount;i++)b[i]=DefaultAction(4,i);
+        rd.build(4,844,390,{0,0,0,0},1,0,false,true,p,b);
+        auto a=rd.find("a"),x=rd.find("b"),y=rd.find("cd"),bb=rd.find("l");
+        assert(a&&x&&y&&bb);
+        assert(a->label=="A"&&x->label=="X"&&y->label=="Y"&&bb->label=="B");
+        assert(rd.find("cl")->label=="LB"&&rd.find("z")->label=="LT");
+        assert(rd.find("r")->label=="RB"&&rd.find("fairy")->label=="RT");
+        assert(a->bounds.w>x->bounds.w&&a->bounds.w>bb->bounds.w); // big green A
+        assert(x->bounds.w>x->bounds.h&&y->bounds.w>y->bounds.h); // X/Y beans
+        assert(bb->bounds.cx()<a->bounds.cx()&&bb->bounds.cy()>a->bounds.cy()); // B left-below A
+        assert(x->bounds.cx()>a->bounds.cx()); // X bean right of A
+        assert(y->bounds.cy()<a->bounds.cy()); // Y bean above A
+        auto overlap=[](Bounds u,Bounds v){return u.x<v.x+v.w&&v.x<u.x+u.w&&u.y<v.y+v.h&&v.y<u.y+u.h;};
+        assert(!overlap(a->bounds,x->bounds)&&!overlap(a->bounds,y->bounds)&&!overlap(a->bounds,bb->bounds));
+        auto look=rd.find("look");assert(look&&look->color==0xdfb52b); // yellow C-stick
+        assert(look->bounds.cy()>a->bounds.cy()&&!overlap(look->bounds,a->bounds));
+        assert(rd.find("z")->bounds.y+rd.find("z")->bounds.h<=rd.find("pad")->bounds.y); // LT pill clears D-pad
+        assert(std::abs(rd.find("start")->bounds.cx()-422)<1); // Start centred
+        assert(rd.find("settings")->bounds.x+rd.find("settings")->bounds.w<rd.find("start")->bounds.x);
+    }
     assert(!n64.find("look")&&!n64.find("map"));
     build(n64,1,16|32);assert(n64.find("look")&&n64.find("map"));
     assert(gc.find("fairy")&&!gc.find("cu"));assert(modern.find("cu")&&!modern.find("fairy"));

@@ -29,6 +29,7 @@ extern PlayState* gPlayState;
 }
 namespace {
 std::atomic<bool> active{false};
+std::atomic<bool> regularHudVisible{false};
 std::atomic<bool> naviUtilityIcon{false};
 std::atomic<int> state{0}; // low bits: menu/play/Navi-on-L/jump/free-look; bits 8..17: drawn content
 std::atomic<uint32_t> drawnContent{0};
@@ -271,7 +272,7 @@ extern "C" int TouchHud_SetRightStick(int x, int y) {
     return 1;
 }
 extern "C" uint32_t TouchHud_RightStick(int8_t* x, int8_t* y) {
-    if (!active || (state.load() & 1)) return 0;
+    if (!TouchHud_IsActive()) return 0;
     int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
     if (style != 1 && style != 2) return 0;
     const auto result = TouchHud::RouteRightStick(style, (state.load() & 128) != 0,
@@ -333,6 +334,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integratedBackPressed(JNIEnv*, jobject) {
     return TouchMenu_BackPressed() != 0;
 }
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_setRegularHudVisible(JNIEnv*, jobject, jboolean visible) {
+    TouchHud_SetRegularHudVisible(visible);
+}
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchLayout(JNIEnv* env, jobject, jfloatArray values, jboolean visible, jboolean useNaviIcon) {
     if (!visible || !values || env->GetArrayLength(values) != 30) {
         TouchHud_SetLayout(nullptr, 0, false, false);
@@ -345,7 +349,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
 }
 #endif
 extern "C" int TouchHud_NaviUtilityIcon() { return TouchHud_IsActive() && naviUtilityIcon; }
-extern "C" int TouchHud_IsActive() { return active && !(state.load() & 1); }
+extern "C" void TouchHud_SetRegularHudVisible(int visible) {
+    if (regularHudVisible.exchange(visible != 0) != (visible != 0)) ResetGameplay();
+}
+extern "C" int TouchHud_RegularHudVisible() { return regularHudVisible; }
+extern "C" int TouchHud_IsActive() { return active && !TouchHud_RegularHudVisible() && !(state.load() & 1); }
 extern "C" void TouchHud_MarkContent(int slot) {
     if (TouchHud_IsActive() && slot >= 0 && slot < 10) drawnContent.fetch_or(1u << slot);
 }
@@ -363,7 +371,9 @@ extern "C" int TouchHud_ItemRect(int slot, int16_t* x, int16_t* y, int16_t* size
     return true;
 }
 extern "C" uint32_t TouchHud_Buttons() {
-    if (!active || (state.load() & 1)) { ResetGameplay(); return 0; }
+    // ResetGameplay, not Reset: the native-touch menu queues must survive
+    // frames where the gameplay layout is hidden (pause chrome / regular HUD).
+    if (!TouchHud_IsActive()) { ResetGameplay(); return 0; }
     mapPressed = pendingMap.exchange(false);
     naviPressed = pendingNavi.exchange(false);
     return TouchHud::OcarinaButtons(held.load() | pending.exchange(0), (state.load() & 128) != 0,
@@ -372,7 +382,7 @@ extern "C" uint32_t TouchHud_Buttons() {
 extern "C" int TouchHud_MapPressed() { return TouchHud_IsActive() && mapPressed.exchange(false); }
 extern "C" int TouchHud_NaviPressed() { return TouchHud_IsActive() && naviPressed.exchange(false); }
 extern "C" void TouchHud_Stick(int8_t* x, int8_t* y) {
-    if (!active || (state.load() & 1)) return;
+    if (!TouchHud_IsActive()) return;
     if (stickX != 0 || stickY != 0) { *x = stickX; *y = stickY; }
 }
 #else
@@ -383,6 +393,8 @@ extern "C" void TouchHud_SetStick(int, int) { }
 extern "C" void TouchHud_Reset() { }
 extern "C" void TouchHud_SetLayout(const float*, int, int, int) { }
 extern "C" int TouchHud_IsActive() { return 0; }
+extern "C" int TouchHud_RegularHudVisible() { return 0; }
+extern "C" void TouchHud_SetRegularHudVisible(int) { }
 extern "C" void TouchHud_MarkContent(int) { }
 extern "C" int TouchHud_MapPressed() { return 0; }
 extern "C" int TouchHud_NaviUtilityIcon() { return 0; }
