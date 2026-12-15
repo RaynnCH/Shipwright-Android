@@ -34,26 +34,50 @@ int main() {
         auto a=gc.find(key)->bounds,c=modern.find(key)->bounds;
         assert(a.x==c.x&&a.y==c.y&&a.w==c.w&&a.h==c.h);
     }
-    {   // ReDemake (style 4): GameCube geometry, Xbox labels on the same keys/bindings.
+    {   // ReDemake (style 4): native GameCube dress, ReDemake functions by key.
         Layout rd;for(int i=0;i<BindingCount;i++)b[i]=DefaultAction(4,i);
         rd.build(4,844,390,{0,0,0,0},1,0,false,true,p,b);
         auto a=rd.find("a"),x=rd.find("b"),y=rd.find("cd"),bb=rd.find("l");
         assert(a&&x&&y&&bb);
+        // ABXY labels on the style-4 binding keys: A Action, X Attack, Y Jump, B Put Away.
         assert(a->label=="A"&&x->label=="X"&&y->label=="Y"&&bb->label=="B");
-        assert(rd.find("cl")->label=="LB"&&rd.find("z")->label=="LT");
-        assert(rd.find("r")->label=="RB"&&rd.find("fairy")->label=="RT");
+        assert(a->mask==0x8000&&x->mask==0x4000&&y->mask==0x01000000&&bb->mask==0x20);
+        assert(rd.find("z")->label=="L"&&rd.find("cl")->label=="LB");
+        assert(rd.find("fairy")->label=="R"&&rd.find("r")->label=="Z");
+        assert(rd.find("r")->color==0x7b5ea7&&y->color==0x7b5ea7); // purple Z pill and Y
         assert(a->bounds.w>x->bounds.w&&a->bounds.w>bb->bounds.w); // big green A
-        assert(x->bounds.w>x->bounds.h&&y->bounds.w>y->bounds.h); // X/Y beans
+        assert(x->bounds.w==x->bounds.h&&y->bounds.w==y->bounds.h); // round X chip / Y, no beans
         assert(bb->bounds.cx()<a->bounds.cx()&&bb->bounds.cy()>a->bounds.cy()); // B left-below A
-        assert(x->bounds.cx()>a->bounds.cx()); // X bean right of A
-        assert(y->bounds.cy()<a->bounds.cy()); // Y bean above A
+        assert(x->bounds.cx()>a->bounds.cx()&&x->bounds.cy()<a->bounds.cy()); // X chip upper-right
+        assert(y->bounds.cx()<a->bounds.cx()&&y->bounds.cy()<a->bounds.cy()); // Y upper-left
         auto overlap=[](Bounds u,Bounds v){return u.x<v.x+v.w&&v.x<u.x+u.w&&u.y<v.y+v.h&&v.y<u.y+u.h;};
         assert(!overlap(a->bounds,x->bounds)&&!overlap(a->bounds,y->bounds)&&!overlap(a->bounds,bb->bounds));
-        auto look=rd.find("look");assert(look&&look->color==0xdfb52b); // yellow C-stick
-        assert(look->bounds.cy()>a->bounds.cy()&&!overlap(look->bounds,a->bounds));
-        assert(rd.find("z")->bounds.y+rd.find("z")->bounds.h<=rd.find("pad")->bounds.y); // LT pill clears D-pad
-        assert(std::abs(rd.find("start")->bounds.cx()-422)<1); // Start centred
-        assert(rd.find("settings")->bounds.x+rd.find("settings")->bounds.w<rd.find("start")->bounds.x);
+        assert(!overlap(x->bounds,y->bounds)&&!overlap(bb->bounds,y->bounds));
+        // Pills on top, Z under R, round quick button under Z, all clear of the X chip.
+        assert(rd.find("z")->bounds.y<rd.find("cl")->bounds.y);
+        assert(rd.find("fairy")->bounds.y<rd.find("r")->bounds.y);
+        assert(rd.find("r")->bounds.y+rd.find("r")->bounds.h<=rd.find("cr")->bounds.y);
+        assert(!overlap(rd.find("cr")->bounds,x->bounds));
+        // D-pad clears the LB pill; big stick clears D-pad and the bottom bar.
+        assert(rd.find("cl")->bounds.y+rd.find("cl")->bounds.h<=rd.find("pad")->bounds.y);
+        auto move=rd.find("move");assert(move&&move->bounds.w==140*rd.unit);
+        assert(rd.find("pad")->bounds.y+rd.find("pad")->bounds.h<=move->bounds.y);
+        // Bottom bar: Pause/Aim/Map/Journal/Navi/Settings in order, semantic masks.
+        const char* bar[6]={"start","aim","openmap","journal","navi","settings"};
+        for(int i=0;i<6;i++) {
+            auto seg=rd.find(bar[i]);assert(seg);
+            assert(seg->bounds.y>=move->bounds.y+move->bounds.h);
+            if(i)assert(seg->bounds.x>=rd.find(bar[i-1])->bounds.x+rd.find(bar[i-1])->bounds.w-0.01f);
+        }
+        assert(rd.find("aim")->mask==TOUCH_MASK_FIRST_PERSON);
+        assert(rd.find("openmap")->mask==TOUCH_MASK_OPEN_MAP);
+        assert(rd.find("journal")->mask==TOUCH_MASK_OPEN_JOURNAL);
+        assert(rd.find("navi")->mask==TOUCH_MASK_NAVI);
+        assert(rd.find("start")->mask==0x1000); // Start binding unchanged
+        assert(!rd.find("map")); // old minimap footer pill replaced by the bar
+        auto look=rd.find("look");assert(look);
+        assert(!overlap(look->bounds,a->bounds)&&!overlap(look->bounds,bb->bounds));
+        assert(!overlap(look->bounds,rd.find("settings")->bounds));
     }
     assert(!n64.find("look")&&!n64.find("map"));
     build(n64,1,16|32);assert(n64.find("look")&&n64.find("map"));

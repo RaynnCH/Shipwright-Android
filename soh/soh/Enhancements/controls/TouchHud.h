@@ -17,6 +17,16 @@ void TouchHud_Stick(int8_t* x, int8_t* y);
 int TouchHud_SetRightStick(int x, int y);
 uint32_t TouchHud_RightStick(int8_t* x, int8_t* y);
 // Platform-neutral interface used by Android JNI and the native Apple overlay.
+// Semantic touch-button masks (not N64 buttons): TouchHud_SetButton translates
+// them to the real action. 0x10000 toggles the minimap, 0x20000 talks to Navi
+// (pendingNavi + C-up, or D-pad up under Modern Item Switching). The ReDemake
+// bottom bar adds: first-person look (plain C-up / D-pad up, no Navi talk),
+// open the pause menu on the Map page, and open pause + Quest Journal.
+#define TOUCH_MASK_TOGGLE_MINIMAP 0x10000u
+#define TOUCH_MASK_NAVI 0x20000u
+#define TOUCH_MASK_FIRST_PERSON 0x40000u
+#define TOUCH_MASK_OPEN_JOURNAL 0x80000u
+#define TOUCH_MASK_OPEN_MAP 0x100000u
 int TouchHud_GetState(void);
 int TouchHud_GetBindings(int style, int32_t* bindings, int count);
 void TouchHud_SetButton(uint32_t mask, int down);

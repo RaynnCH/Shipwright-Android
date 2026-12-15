@@ -26,6 +26,7 @@ extern "C" {
 #include "macros.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+void KaleidoScope_SwitchPage(PauseContext* pauseCtx, unsigned char pt);
 }
 namespace {
 std::atomic<bool> active{false};
@@ -36,6 +37,12 @@ std::atomic<uint32_t> drawnContent{0};
 std::atomic<uint32_t> held{0}, pending{0};
 std::atomic<bool> pendingMap{false}, mapPressed{false};
 std::atomic<bool> pendingNavi{false}, naviPressed{false};
+// Bottom-bar utility request waiting for the pause menu: 0 none, 1 Map page,
+// 2 Quest Journal. Deliberately outside ResetGameplay(): opening pause hides
+// the gameplay layout, and the request must survive until state 6 arrives.
+std::atomic<int> pendingUtility{0};
+std::atomic<int> pendingUtilityFrames{0};
+std::atomic<bool> pendingUtilitySeenPause{false};
 std::atomic<int> stickX{0}, stickY{0};
 std::atomic<int> rightX{0}, rightY{0};
 std::mutex layoutMutex;
@@ -56,7 +63,39 @@ void ClearMenuQueues() {
 // up the Java layout reports invisible, so `active` is false and TouchHud_Buttons() resets every
 // retrace -- clearing the queues there deleted every tap before kaleido/Journal could drain them.
 void ResetGameplay() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; }
-void Reset() { ResetGameplay(); ClearMenuQueues(); }
+void Reset() { ResetGameplay(); ClearMenuQueues(); pendingUtility = 0; pendingUtilityFrames = 0; pendingUtilitySeenPause = false; }
+// Runs on the game thread once per frame. Steps the pause menu to the Map
+// page with the same KaleidoScope_SwitchPage ring steps the tab taps use
+// (never a raw pageIndex write, which would desync mode/eye), or opens the
+// Journal once pause is interactive (QuestLog_Draw closes it outside state 6).
+void ProcessPendingUtility(bool menu) {
+    const int utility = pendingUtility.load();
+    if (utility == 0) return;
+    if (menu || !gPlayState || pendingUtilityFrames.fetch_sub(1) <= 0 ||
+        gPlayState->pauseCtx.state == 7 || // save prompt: request is stale
+        (pendingUtilitySeenPause.load() && gPlayState->pauseCtx.state == 0)) { // user closed pause first
+        pendingUtility = 0;
+        pendingUtilitySeenPause = false;
+        return;
+    }
+    if (gPlayState->pauseCtx.state == 6) pendingUtilitySeenPause = true;
+    PauseContext* pauseCtx = &gPlayState->pauseCtx;
+    if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0) return; // still opening / stepping
+    if (utility == 2) {
+        pendingUtility = 0;
+        pendingUtilitySeenPause = false;
+        QuestLog_OpenFromPause();
+        return;
+    }
+    if (pauseCtx->pageIndex == PAUSE_MAP) {
+        pendingUtility = 0;
+        pendingUtilitySeenPause = false;
+        pauseCtx->cursorSpecialPos = 0;
+        return;
+    }
+    const int diff = (PAUSE_MAP - pauseCtx->pageIndex + 4) % 4;
+    KaleidoScope_SwitchPage(pauseCtx, diff == 3 ? 0 : 2);
+}
 bool ManualJumpActive() {
     return CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) &&
            !CVarGetInteger(CVAR_SETTING("DisableChanges"), 0);
@@ -71,6 +110,7 @@ void Init() {
         const auto context = Ship::Context::GetRawInstance();
         const bool menu = context && context->GetWindow() && context->GetWindow()->GetGui() &&
                           context->GetWindow()->GetGui()->GetMenuOrMenubarVisible();
+        ProcessPendingUtility(menu);
         // Publish the completed frame's actual draws, not save-file assignments.
         // Hidden HUDs and title screens must retain full-sized button letters.
         int next = (menu ? 1 : 0) | (gPlayState != nullptr ? 2 : 0) |
@@ -252,11 +292,25 @@ extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
 }
 extern "C" void TouchHud_SetButton(uint32_t mask, int down) {
     // A semantic map action must not send N64 L: that may also answer Navi.
-    if (mask == 0x10000) { if (down) pendingMap = true; return; }
-    if (mask == 0x20000) {
-        if (down && !(state.load() & 128)) pendingNavi = true;
+    if (mask == TOUCH_MASK_TOGGLE_MINIMAP) { if (down) pendingMap = true; return; }
+    if (mask == TOUCH_MASK_OPEN_MAP || mask == TOUCH_MASK_OPEN_JOURNAL) {
+        if (!down || (state.load() & 128) || !gPlayState) return; // ocarina notes own the screen
+        const int pauseState = gPlayState->pauseCtx.state;
+        if (pauseState != 0 && pauseState != 6) return; // already opening/closing/prompt
+        if (state.load() & 1) return; // SoH menu owns the screen
+        pendingUtility = mask == TOUCH_MASK_OPEN_MAP ? 1 : 2;
+        pendingUtilitySeenPause = pauseState == 6;
+        pendingUtilityFrames = 300; // ~15s of game frames; pause opening takes far less
+        if (pauseState == 0) pending.fetch_or(0x1000); // one-frame Start press opens pause
+        return;
+    }
+    if (mask == TOUCH_MASK_NAVI || mask == TOUCH_MASK_FIRST_PERSON) {
+        // Both are vanilla C-up: Navi also sets pendingNavi so z_player talks
+        // instead of looking; first-person is the plain press (look around,
+        // press again to exit). Modern Item Switching consumes C-up as "use
+        // focused item" and moves C-up to D-pad up, so send that carrier.
+        if (mask == TOUCH_MASK_NAVI && down && !(state.load() & 128)) pendingNavi = true;
         mask = 8; // Preserve the Fairy icon, but retain normal C-up look/note behavior.
-        // Modern Item Switching turns C-up into "use focused item" and moves Navi to D-pad up.
         if (RemakeControls_IsEnabled() && !(state.load() & 128)) mask = 0x800;
     }
     if (down) { held.fetch_or(mask); pending.fetch_or(mask); }

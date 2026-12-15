@@ -183,14 +183,6 @@ final class IntegratedTouchView extends View {
                 (getHeight()-(bottomOffset+size/2)*unit)/getHeight(),size);
     }
 
-    private void dockedRect(String key, String label, int mask, int slot, int color,
-                            float rightOffset, float bottomOffset, float width, float height) {
-        // Like dockedFace, but for non-square controls (GameCube X/Y beans).
-        add(key,label,mask,slot,color,
-                (getWidth()-(rightOffset+width/2)*unit)/getWidth(),
-                (getHeight()-(bottomOffset+height/2)*unit)/getHeight(),width,height,-1);
-    }
-
     private int ringPointer = -1;     // finger dragging on the item strip
     private float stripStartX;         // where that drag started
     private int stripBase;             // item that was selected when the drag started (or was tapped)
@@ -393,23 +385,26 @@ final class IntegratedTouchView extends View {
                 add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
                 add("l", "Extra",0x20,-1,gray,.055f,.40f,52,27,-1);
             } else if (mode == 4) {
-                // ReDemake on GameCube geometry, Xbox binding labels. The label follows the
-                // button identity, not the old diamond position: big green A (Action) in the
-                // middle, small red B (Put Away) left-below it, grey X bean (Attack) right of
-                // A, grey Y bean (Jump) above A, yellow C-stick (Look) below, L/R/Z-style
-                // pills on top carrying LB/LT/RB/RT. Keys and bindings are unchanged, so
-                // remapping, ocarina notes and item anchors keep working. Keep the offsets
-                // in sync with TouchHudLayout.h style 4.
+                // ReDemake in the reference's native GameCube dress, functions unchanged:
+                // big green A (Action), red B (Put Away) left-below it, purple Y (Jump)
+                // upper-left, dark X item chip (Attack; the sword/item icon anchors in its
+                // centre) upper-right, wide L/R pills on top, purple Z pill under R.
+                // The pills carry the ReDemake shoulder functions by key, so bindings,
+                // remapping, ocarina notes and item anchors keep working: L = z key
+                // (Target), LB under it = cl key (quick-select hold), R = fairy key
+                // (use item, icon in the pill), Z = r key (quick item), small round
+                // button under Z = cr key (next quick item). Keep the offsets in sync
+                // with TouchHudLayout.h style 4.
                 float W=getWidth(),H=getHeight();
-                dockedFace("a","A",0x8000,9,0xff2f9e44,80,112,76);
-                dockedFace("l","B",0x20,-1,0xffc23b2e,159,101,46);
-                dockedRect("b","X",0x4000,0,0xff8a919c,18,130,56,40);
-                dockedRect("cd","Y",4,2,0xff8a919c,90,193,56,40);
-                add("cl","LB",2,1,0xff626b78,(left+42*unit)/W,(top+52*unit)/H,84,30,-1);
-                add("z","LT",0x2000,-1,0xff626b78,(left+42*unit)/W,(top+88*unit)/H,84,30,-1);
-                add("r","RB",0x10,-1,0xff626b78,(W-right-42*unit)/W,(top+52*unit)/H,84,30,-1);
-                add("fairy","RT",8,8,0xff626b78,(W-right-42*unit)/W,(top+88*unit)/H,84,30,-1);
-                face("cr","D\u25b6",1,3,0xff626b78,(W-right-42*unit)/W,(top+124*unit)/H,34);
+                dockedFace("a","A",0x8000,9,0xff1e9e6a,64,78,82);
+                dockedFace("l","B",0x20,-1,0xffc23b2e,158,58,56);
+                dockedFace("b","X",0x4000,0,0xff3d4a57,22,162,60);
+                dockedFace("cd","Y",4,2,0xff7b5ea7,150,140,60);
+                add("z","L",0x2000,-1,0xff232a33,(left+46*unit)/W,(top+26*unit)/H,92,34,-1);
+                add("cl","LB",2,1,0xff232a33,(left+42*unit)/W,(top+62*unit)/H,84,30,-1);
+                add("fairy","R",8,8,0xff232a33,(W-right-46*unit)/W,(top+26*unit)/H,92,34,-1);
+                add("r","Z",0x10,-1,0xff7b5ea7,(W-right-42*unit)/W,(top+62*unit)/H,84,30,-1);
+                face("cr","\u25b6",1,3,0xff232a33,(W-right-42*unit)/W,(top+96*unit)/H,32);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -427,7 +422,10 @@ final class IntegratedTouchView extends View {
             // D-pad items use SOH's four existing extra equipment slots.
             if (modern()) {
                 float padTop=TouchLayout.modernDpadTop(getHeight(),top,bottom,unit);
-                add("pad","D-pad",0,-1,gray,(left+42*unit)/getWidth(),(padTop+42*unit)/getHeight(),84,84,-1);
+                if (mode == 4) // compact cross between the LB pill and the stick
+                    add("pad","D-pad",0,-1,gray,(left+38*unit)/getWidth(),(top+122*unit)/getHeight(),76,76,-1);
+                else
+                    add("pad","D-pad",0,-1,gray,(left+42*unit)/getWidth(),(padTop+42*unit)/getHeight(),84,84,-1);
                 modernDpad.set(find("pad").bounds);
                 float arm=modernDpad.width()/3, armUnits=arm/unit;
                 face("du","▲",0x800,4,gray,modernDpad.centerX()/getWidth(),(modernDpad.top+arm/2)/getHeight(),armUnits);
@@ -440,9 +438,23 @@ final class IntegratedTouchView extends View {
                 face("dl","◀",0x200,6,gray,.075f,.51f,28);
                 face("dr","▶",0x100,7,gray,.165f,.51f,28);
             }
-            add("start","Start",0x1000,-1,gray,mode==4?.50f:.54f,.925f,54,22,-1);
-            add("settings","Settings",0,-1,gray,mode==4?.39f:.43f,.925f,58,22,-1);
-            if (mode >= 2 || (mode == 1 && (state & 32) != 0)) {
+            if (mode == 4) {
+                // Bottom utility bar (reference): Pause, first-person look, Map page,
+                // Quest Journal, Navi, Settings. Aim/Map/Journal/Navi send semantic
+                // masks TouchHud_SetButton translates to real actions (plain C-up,
+                // pause-to-Map, pause+Journal, Navi talk); Start keeps its binding.
+                float barY=(getHeight()-bottom-21*unit)/getHeight();
+                String[] barKeys={"start","aim","openmap","journal","navi","settings"};
+                String[] barLabels={"Pause","Aim","Map","Journal","Navi","Settings"};
+                int[] barMasks={0x1000,0x40000,0x100000,0x80000,0x20000,0};
+                for (int i=0;i<barKeys.length;i++)
+                    add(barKeys[i],barLabels[i],barMasks[i],-1,0xff141a24,
+                            (left+(28+i*56)*unit)/getWidth(),barY,56,38,-1);
+            } else {
+                add("start","Start",0x1000,-1,gray,.54f,.925f,54,22,-1);
+                add("settings","Settings",0,-1,gray,.43f,.925f,58,22,-1);
+            }
+            if (mode != 4 && (mode >= 2 || (mode == 1 && (state & 32) != 0))) {
                 Control start = find("start"), settings = find("settings");
                 float gap = start != null && settings != null
                         ? Math.max(8*unit,start.bounds.left-settings.bounds.right) : 8*unit;
@@ -455,11 +467,16 @@ final class IntegratedTouchView extends View {
                     add(mode==3?"cu":"fairy","Fairy",8,8,gray,fairyX,fairyY,36,28,-1);
                 }
             }
-            add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
-                    modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
-            if (mode == 4)
-                add("look","Look",0,-1,yellow,(getWidth()-150*unit)/getWidth(),
-                        (getHeight()-57*unit)/getHeight(),78,78,1);
+            if (mode == 4) // big left stick, clear of the D-pad above and the bar below
+                add("move","Move",0,-1,gray,(left+76*unit)/getWidth(),
+                        (getHeight()-bottom-118*unit)/getHeight(),140,140,0);
+            else
+                add("move","Move",0,-1,gray,modern()?(left+75*unit)/getWidth():.15f,
+                        modern()?(getHeight()-bottom-75*unit)/getHeight():.80f,modern()?150:132,modern()?150:132,0);
+            if (mode == 4) // camera stick home clear of the cluster and bar; floating
+                           // touch still owns the right half, swipe-look covers the rest
+                add("look","Look",0,-1,yellow,.60f,
+                        (getHeight()-bottom-52*unit)/getHeight(),72,72,1);
             else if (mode != 1 || editing || (state & 16) != 0)
                 add("look","Look",0,-1,gray,mode==3?.62f:.59f,mode==3?.62f:.69f,modern()?150:120,modern()?150:120,1);
         }
@@ -599,8 +616,80 @@ final class IntegratedTouchView extends View {
     }
 
     // ReDemake (mode 4) draws plain GameCube shapes instead of the ornate gold chips:
-    // green A, red B, grey X/Y beans, grey L/R/Z pills, octagon Move gate, yellow
-    // C-stick. Other styles keep drawOrnamentChip untouched.
+    // green A, red B, purple Y, dark X item chip, dark L/R pills, purple Z pill,
+    // octagon Move gate, bottom utility bar. Other styles keep drawOrnamentChip.
+    private static boolean isBarKey(String key) {
+        return key.equals("start") || key.equals("aim") || key.equals("openmap") ||
+               key.equals("journal") || key.equals("navi") || key.equals("settings");
+    }
+    // One dark rounded bar behind the six utility segments (reference bottom bar).
+    private void drawBottomBar(Canvas canvas) {
+        if (mode != 4 || editing || ocarinaNotes() || (state & 1) != 0) return;
+        RectF bar = null;
+        for (Control c : controls) if (isBarKey(c.key) && placement.isVisible(c.key)) {
+            if (bar == null) bar = new RectF(c.bounds); else bar.union(c.bounds);
+        }
+        if (bar == null) return;
+        bar.inset(-3*unit, -3*unit);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor((Math.round(opacity*215) << 24) | 0x10141c);
+        canvas.drawRoundRect(bar, 12*unit, 12*unit, paint);
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.2f*unit);
+        paint.setColor((Math.round(opacity*160) << 24) | 0x8a919c);
+        canvas.drawRoundRect(bar, 12*unit, 12*unit, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+    // Vector icons for the bar segments: pause bars, eye, folded map, journal
+    // book, Navi sparkle, settings grid. Drawn, not font glyphs, so they render
+    // the same with or without the Material Symbols asset.
+    private void drawBarSegment(Canvas canvas, Control c) {
+        float cx = c.bounds.centerX(), cy = c.bounds.centerY() - 6*unit, r = 8*unit;
+        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.8f*unit);
+        paint.setColor(Color.WHITE);
+        switch (c.key) {
+            case "start":
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawRect(cx-5*unit, cy-r, cx-1.5f*unit, cy+r, paint);
+                canvas.drawRect(cx+1.5f*unit, cy-r, cx+5*unit, cy+r, paint);
+                break;
+            case "aim": // eye: outline + pupil
+                canvas.drawOval(new RectF(cx-r*1.3f, cy-r*.75f, cx+r*1.3f, cy+r*.75f), paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 3*unit, paint);
+                break;
+            case "openmap": // folded map: outline + two fold lines
+                canvas.drawRect(cx-r, cy-r*.8f, cx+r, cy+r*.8f, paint);
+                canvas.drawLine(cx-r/3, cy-r*.8f, cx-r/3, cy+r*.8f, paint);
+                canvas.drawLine(cx+r/3, cy-r*.8f, cx+r/3, cy+r*.8f, paint);
+                break;
+            case "journal": // book: cover + spine
+                canvas.drawRect(cx-r*.8f, cy-r, cx+r*.8f, cy+r, paint);
+                canvas.drawLine(cx-r*.35f, cy-r, cx-r*.35f, cy+r, paint);
+                break;
+            case "navi": { // four-point fairy sparkle
+                android.graphics.Path star = new android.graphics.Path();
+                star.moveTo(cx, cy-r); star.lineTo(cx+2.5f*unit, cy-2.5f*unit);
+                star.lineTo(cx+r, cy); star.lineTo(cx+2.5f*unit, cy+2.5f*unit);
+                star.lineTo(cx, cy+r); star.lineTo(cx-2.5f*unit, cy+2.5f*unit);
+                star.lineTo(cx-r, cy); star.lineTo(cx-2.5f*unit, cy-2.5f*unit);
+                star.close();
+                paint.setStyle(Paint.Style.FILL); paint.setColor(0xffffdf79);
+                canvas.drawPath(star, paint);
+                break;
+            }
+            default: // settings: 3x3 grid
+                paint.setStyle(Paint.Style.FILL);
+                for (int gx=-1; gx<=1; gx++) for (int gy=-1; gy<=1; gy++)
+                    canvas.drawCircle(cx+gx*6*unit, cy+gy*6*unit, 1.8f*unit, paint);
+                break;
+        }
+        paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
+        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(9*unit);
+        float fit = paint.measureText(c.label);
+        if (fit > c.bounds.width()-6*unit)
+            paint.setTextSize(paint.getTextSize()*(c.bounds.width()-6*unit)/fit);
+        canvas.drawText(c.label, cx, c.bounds.bottom-4*unit-paint.descent(), paint);
+    }
     private void drawGameCubeShape(Canvas canvas, Control c) {
         if (c.stick == 0) { // octagon gate for the main stick
             float cx = c.bounds.centerX(), cy = c.bounds.centerY();
@@ -612,12 +701,9 @@ final class IntegratedTouchView extends View {
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
             path.close(); canvas.drawPath(path, paint);
-        } else if (c.key.equals("b") || c.key.equals("cd")) { // X/Y beans, tilted like the pad
-            int save = canvas.save();
-            canvas.rotate(c.key.equals("cd") ? -10 : 10, c.bounds.centerX(), c.bounds.centerY());
-            canvas.drawOval(c.bounds, paint);
-            canvas.restoreToCount(save);
-        } else if (c.bounds.width() > c.bounds.height() * 1.4f) { // shoulder / footer pills
+        } else if (isBarKey(c.key)) { // bottom-bar segment
+            canvas.drawRoundRect(c.bounds, 9*unit, 9*unit, paint);
+        } else if (c.bounds.width() > c.bounds.height() * 1.4f) { // shoulder pills
             float radius = c.bounds.height() / 2f;
             canvas.drawRoundRect(c.bounds, radius, radius, paint);
         } else {
@@ -681,6 +767,12 @@ final class IntegratedTouchView extends View {
         if (pill) {
             String line = word == null ? text : text + " " + word;
             paint.setTextSize(13*unit);
+            if (hasContent) { // live item icon in the middle (R/Z pills); label on the rim
+                paint.setTextAlign(Paint.Align.LEFT);
+                canvas.drawText(text, c.bounds.left + 8*unit, cy-(paint.ascent()+paint.descent())/2, paint);
+                paint.setTextAlign(Paint.Align.CENTER);
+                return;
+            }
             float fit = paint.measureText(line);
             if (fit > c.bounds.width() - 10*unit) paint.setTextSize(paint.getTextSize()*(c.bounds.width()-10*unit)/fit);
             canvas.drawText(line, cx, cy-(paint.ascent()+paint.descent())/2, paint);
@@ -746,6 +838,7 @@ final class IntegratedTouchView extends View {
         }
         if (editing) { paint.setColor(0xee080b12); canvas.drawRect(0,0,getWidth(),getHeight(),paint); }
         drawModernDpad(canvas);
+        drawBottomBar(canvas);
         for (Control c : controls) {
             if (modern() && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
@@ -760,7 +853,7 @@ final class IntegratedTouchView extends View {
             boolean down=c.pointer>=0;
             // ReDemake shows the GameCube stick bases even while the sticks float:
             // the base is a ghost at its home position, touch still floats.
-            boolean ghostStick = mode==4 && c.stick>=0 && !editing && isFloating(c) && !down && !transparentSticks;
+            boolean ghostStick = mode==4 && c.stick==0 && !editing && isFloating(c) && !down && !transparentSticks;
             if(c.stick>=0 && !editing && isFloating(c) && !down && !ghostStick) continue;
             // Item-bearing centers remain transparent so native HD icon textures show through.
             boolean hasContent = !editing && c.slot >= 0 && (state & (1 << (8+c.slot))) != 0;
@@ -800,10 +893,12 @@ final class IntegratedTouchView extends View {
                             (Math.round(opacity*255)<<24)|0xe6c97a);
                 }
                 paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
-                if (mode==4 && !transparentBase) {
+                if (mode==4 && !transparentBase && (c.stick==0 || !isFloating(c))) {
                     paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(10.5f*unit);
                     canvas.drawText(c.label,baseX,baseY+Math.min(c.bounds.width(),c.bounds.height())*.36f-paint.descent(),paint);
                 }
+            } else if (mode == 4 && !editing && isBarKey(c.key)) {
+                drawBarSegment(canvas,c);
             } else if (gcLabel) {
                 drawGameCubeLabel(canvas,c,hasContent);
             } else if ((c.key.equals("fairy") || c.key.equals("map") || (mode==3&&c.key.equals("cu"))) && (c.slot == 8 || c.mask == 0x10000)) {

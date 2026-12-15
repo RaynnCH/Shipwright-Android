@@ -1,5 +1,6 @@
 #pragma once
 #include "TouchHudBindings.h"
+#include "TouchHud.h" // semantic bottom-bar masks (TOUCH_MASK_*)
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -95,20 +96,23 @@ struct Layout {
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
                 add("l","Extra",.10,.25,52,27);
             } else if(style==4) {
-                // ReDemake on GameCube geometry, Xbox binding labels: big green A (Action),
-                // small red B (Put Away) left-below it, grey X bean (Attack) right of A,
-                // grey Y bean (Jump) above A, L/R/Z-style pills carrying LB/LT/RB/RT.
-                // Keep in sync with IntegratedTouchView (mode 4); offsets are from the
-                // screen edge to the bounds edge, exactly like the Java dockedRect.
+                // ReDemake in native GameCube dress, functions unchanged: big green A
+                // (Action), red B (Put Away) left-below, purple Y (Jump) upper-left,
+                // dark X item chip (Attack) upper-right, wide L/R pills on top, purple
+                // Z pill under R. Pills carry the shoulder functions by key: L = z
+                // (Target), LB = cl (quick-select), R = fairy (use item), Z = r (quick
+                // item), round button under Z = cr (next quick item). Keep in sync
+                // with IntegratedTouchView (mode 4); dock offsets are from the screen
+                // edge to the bounds edge, exactly like the Java dockedFace.
                 auto dock=[&](const char* k,const char* label,float ro,float bo,float bw,float bh,uint32_t color){
                     add(k,label,(w-(ro+bw/2)*unit)/w,(h-(bo+bh/2)*unit)/h,bw,bh,color);};
-                dock("a","A",80,112,76,76,0x2f9e44);dock("l","B",159,101,46,46,0xc23b2e);
-                dock("b","X",18,130,56,40,0x8a919c);dock("cd","Y",90,193,56,40,0x8a919c);
-                add("cl","LB",(left+42*unit)/w,(top+52*unit)/h,84,30);
-                add("z","LT",(left+42*unit)/w,(top+88*unit)/h,84,30);
-                add("r","RB",(w-right-42*unit)/w,(top+52*unit)/h,84,30);
-                add("fairy","RT",(w-right-42*unit)/w,(top+88*unit)/h,84,30);
-                face("cr","D▶",(w-right-42*unit)/w,(top+124*unit)/h,34,gray);
+                dock("a","A",64,78,82,82,0x1e9e6a);dock("l","B",158,58,56,56,0xc23b2e);
+                dock("b","X",22,162,60,60,0x3d4a57);dock("cd","Y",150,140,60,60,0x7b5ea7);
+                add("z","L",(left+46*unit)/w,(top+26*unit)/h,92,34,0x232a33);
+                add("cl","LB",(left+42*unit)/w,(top+62*unit)/h,84,30,0x232a33);
+                add("fairy","R",(w-right-46*unit)/w,(top+26*unit)/h,92,34,0x232a33);
+                add("r","Z",(w-right-42*unit)/w,(top+62*unit)/h,84,30,0x7b5ea7);
+                face("cr","▶",(w-right-42*unit)/w,(top+96*unit)/h,32,0x232a33);
             } else {
                 float fx=w-right-93*unit,fy=h-bottom-93*unit;
                 face("a","A",(fx+44*unit)/w,fy/h,44,0x426e54);face("b","B",fx/w,(fy+44*unit)/h,44,0x85535b);
@@ -119,7 +123,10 @@ struct Layout {
             }
             if(modern) {
                 float pt=std::max(top+114*unit,h-bottom-252*unit);
-                add("pad","D-pad",(left+48*unit)/w,(pt+48*unit)/h,96,96);
+                if(style==4) // compact cross between the LB pill and the stick
+                    add("pad","D-pad",(left+38*unit)/w,(top+122*unit)/h,76,76);
+                else
+                    add("pad","D-pad",(left+48*unit)/w,(pt+48*unit)/h,96,96);
                 auto b=find("pad")->bounds;float arm=b.w/3;
                 face("du","▲",b.cx()/w,(b.y+arm/2)/h,arm/unit,gray);face("dd","▼",b.cx()/w,(b.y+b.h-arm/2)/h,arm/unit,gray);
                 face("dl","◀",(b.x+arm/2)/w,b.cy()/h,arm/unit,gray);face("dr","▶",(b.x+b.w-arm/2)/w,b.cy()/h,arm/unit,gray);
@@ -130,8 +137,22 @@ struct Layout {
                 face("dl","◀",(dcx-step)/w,dcy/h,28,gray);
                 face("dr","▶",(dcx+step)/w,dcy/h,28,gray);
             }
-            add("start","Start",style==4?.50f:.54f,.91,66,28);add("settings","Settings",style==4?.39f:.42f,.91,72,28);
-            if(style>=2||(style==1&&(state&32))) {
+            if(style==4) {
+                // Bottom utility bar: Pause, first-person, Map page, Journal, Navi,
+                // Settings. Aim/Map/Journal/Navi are fixed semantic masks (see
+                // TouchHud.h); Start keeps its binding, Settings is platform-handled.
+                const char* barKeys[6]={"start","aim","openmap","journal","navi","settings"};
+                const char* barLabels[6]={"Pause","Aim","Map","Journal","Navi","Settings"};
+                const uint32_t barMasks[6]={0,TOUCH_MASK_FIRST_PERSON,TOUCH_MASK_OPEN_MAP,
+                                            TOUCH_MASK_OPEN_JOURNAL,TOUCH_MASK_NAVI,0};
+                for(int i=0;i<6;i++) {
+                    add(barKeys[i],barLabels[i],(left+(28+i*56)*unit)/w,(h-bottom-21*unit)/h,56,38,0x141a24);
+                    if(barMasks[i]&&find(barKeys[i])) find(barKeys[i])->mask=barMasks[i];
+                }
+            } else {
+                add("start","Start",.54f,.91,66,28);add("settings","Settings",.42f,.91,72,28);
+            }
+            if(style!=4&&(style>=2||(style==1&&(state&32)))) {
                 auto start=find("start"),settings=find("settings");
                 float gap=start&&settings?std::max(8*unit,start->bounds.x-(settings->bounds.x+settings->bounds.w)):8*unit;
                 float mapX=start?(start->bounds.x+start->bounds.w+gap+18*unit)/w:.63f,mapY=start?start->bounds.cy()/h:.91f;
@@ -139,9 +160,12 @@ struct Layout {
                 add("map","Map",mapX,mapY,36,28);
                 if(style==2||style==3) add(style==3?"cu":"fairy","Fairy",fairyX,fairyY,36,28);
             }
-            add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
-            if(style==4) // yellow C-stick below the face cluster
-                add("look","Look",(w-150*unit)/w,(h-57*unit)/h,78,78,yellow,1);
+            if(style==4) // big left stick, clear of the D-pad above and the bar below
+                add("move","Move",(left+76*unit)/w,(h-bottom-118*unit)/h,140,140,gray,0);
+            else
+                add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
+            if(style==4) // camera stick home clear of cluster/bar (no ghost base in Java)
+                add("look","Look",.60f,(h-bottom-52*unit)/h,72,72,yellow,1);
             else if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:.59f,style==3?.62f:.69f,modern?150:120,modern?150:120,gray,1);
         }
         face("eye","◉",modern?(w-right-15*unit)/w:.95f,modern?(h-bottom-15*unit)/h:.92f,modern?30:28,gray);
