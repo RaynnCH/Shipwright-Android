@@ -2839,6 +2839,25 @@ void SohMenu::AddMenuReDemake() {
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
 
+    path.sidebarName = "Ragdoll";
+    AddSidebarEntry("ReDemake", path.sidebarName, 2);
+    path.column = SECTION_COLUMN_1;
+    AddWidget(path, "General", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Enable Ragdoll", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("Ragdoll"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Procedural ragdoll: when Link is knocked back or falls hard, his limbs flail with spring-damper "
+            "joint physics layered over the normal animation, then settle back. This is an approximation - the "
+            "original model has no physics skeleton, so there is no per-limb collision and gameplay, root motion "
+            "and hitboxes are unchanged."));
+    AddWidget(path, "Ragdoll Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RagdollStrength"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Ragdoll"), 0); })
+        .Options(IntSliderOptions().Min(10).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How hard knockbacks and hard landings throw Link's limbs. 100% is the tuned default."));
+
 }
 
 } // namespace SohGui

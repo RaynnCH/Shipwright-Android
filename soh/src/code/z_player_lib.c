@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/Sprint/Sprint.h"
+#include "soh/Enhancements/Ragdoll/Ragdoll.h"
 
 typedef struct {
     /* 0x00 */ u8 flag;
@@ -1255,6 +1256,14 @@ void func_8008F87C(PlayState* play, Player* this, SkelAnime* skelAnime, Vec3f* p
 s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
                                           void* thisx) {
     Player* this = (Player*)thisx;
+
+    // Procedural ragdoll: simulate once per draw (root limb), then layer
+    // the joint offsets over the animation rotation of every limb.
+    if (limbIndex == PLAYER_LIMB_ROOT) {
+        Ragdoll_Update(this);
+    } else {
+        Ragdoll_ApplyLimb(this, limbIndex, rot);
+    }
 
     if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentAlwaysVisible"), 0) &&
         CVarGetInteger(CVAR_ENHANCEMENT("ScaleAdultEquipmentAsChild"), 0) && LINK_IS_CHILD) {
