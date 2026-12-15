@@ -1457,9 +1457,39 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
 
-    // Region name labels on the world map itself (visited places only),
-    // projected with the same empirical conversion the tap inverse uses, so
-    // a label always sits on the point a tap would select.
+    // Full-map cartography frame: parchment border, title cartouche and a
+    // compass rose around the whole Hyrule map, so the world reads as one
+    // complete illustrated map with every region on it at once.
+    {
+        s32 fx0 = (mode == 1) ? left + 12 : 108;
+        s32 fx1 = right - 6;
+        s32 fy0 = (mode == 1) ? 38 : 26;
+        s32 fy1 = (mode == 1) ? 204 : 214;
+        s32 ccx = fx0 + 16;
+        s32 ccy = fy1 - 16;
+
+        MapViewBorder(play, fx0, fy0, fx1, fy1, 96, 66, 34, alpha);
+        MapViewBorder(play, fx0 + 2, fy0 + 2, fx1 - 2, fy1 - 2, 190, 150, 84, (u8)(alpha * 170 / 255));
+        if (!sMapViewDungeon) {
+            s32 tx = (fx0 + fx1) / 2;
+
+            MapViewParchment(play, tx - 34, fy0 + 3, tx + 34, fy0 + 17, alpha);
+            MapViewTextFit(play, "HYRULE", tx, fy0 + 5, 60, 72, inkR, inkG, inkB, alpha);
+        }
+        // Compass rose (code-drawn): ring, cardinal spikes, N label.
+        MapViewBorder(play, ccx - 9, ccy - 9, ccx + 10, ccy + 10, 96, 66, 34, (u8)(alpha * 200 / 255));
+        MapViewFill(play, ccx - 1, ccy - 12, ccx + 2, ccy, 170, 60, 44, alpha);
+        MapViewFill(play, ccx - 1, ccy, ccx + 2, ccy + 9, 96, 66, 34, alpha);
+        MapViewFill(play, ccx - 9, ccy - 1, ccx, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx, ccy - 1, ccx + 10, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx - 2, ccy - 2, ccx + 3, ccy + 3, 236, 200, 116, alpha);
+        MapViewTextFit(play, "N", ccx, ccy - 22, 12, 62, inkR, inkG, inkB, alpha);
+    }
+
+    // Region name labels on the world map itself: every region of the full
+    // map is labelled at once (unvisited regions dimmer), projected with
+    // the same empirical conversion the tap inverse uses, so a label always
+    // sits on the point a tap would select.
     if (!sMapViewDungeon && !sMapViewListOpen) {
         f32 mcx;
         f32 mcy;
@@ -1474,9 +1504,6 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
             s32 lx0;
             s32 ly0;
 
-            if (pauseCtx->worldMapPoints[i] == 0) {
-                continue;
-            }
             if (mirrored) {
                 mx = 2.0f * mcx - mx;
             }
@@ -1491,9 +1518,20 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
             labelW = KaleidoScope_FontWidthQ(sMapViewPointNames[i], -1, 46) / 4 + 8;
             lx0 = (s32)sx - labelW / 2;
             ly0 = (s32)sy - 16;
-            MapViewFill(play, lx0, ly0, lx0 + labelW, ly0 + 11, 226, 198, 148, (u8)(alpha * 205 / 255));
-            MapViewBorder(play, lx0, ly0, lx0 + labelW, ly0 + 11, 120, 88, 48, (u8)(alpha * 220 / 255));
-            MapViewTextFit(play, sMapViewPointNames[i], (s32)sx, ly0 + 2, labelW - 4, 46, inkR, inkG, inkB, alpha);
+            {
+                bool visited = pauseCtx->worldMapPoints[i] != 0;
+                bool isCurrent = gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22 &&
+                                 sMapViewAreaGsArea[gSaveContext.worldMapArea] == sMapViewPointGsArea[i];
+                u8 la = visited ? (u8)(alpha * 215 / 255) : (u8)(alpha * 130 / 255);
+
+                if (isCurrent) {
+                    MapViewFill(play, lx0 - 2, ly0 - 2, lx0 + labelW + 2, ly0 + 13, 236, 200, 116, alpha);
+                }
+                MapViewFill(play, lx0, ly0, lx0 + labelW, ly0 + 11, 226, 198, 148, la);
+                MapViewBorder(play, lx0, ly0, lx0 + labelW, ly0 + 11, 120, 88, 48, la);
+                MapViewTextFit(play, sMapViewPointNames[i], (s32)sx, ly0 + 2, labelW - 4, 46,
+                               visited ? inkR : dimR, visited ? inkG : dimG, visited ? inkB : dimB, alpha);
+            }
         }
     }
 
