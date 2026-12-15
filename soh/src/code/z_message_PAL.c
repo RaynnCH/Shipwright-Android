@@ -4390,7 +4390,17 @@ void Message_Draw(PlayState* play) {
     if (!GameInteractor_NoUIActive()) {
         gSPDisplayList(OVERLAY_DISP++, plusOne);
     }
-    Message_DrawMain(play, &plusOne);
+    {
+        // Glass/Tabbed pause draw their own save panel; the blue Better Save
+        // Menu textbox would cover it and its Yes/No cannot be tapped.
+        extern bool KaleidoScope_GlassEnabled(void);
+        extern bool KaleidoScope_TabbedSavePanelActive(PlayState* play);
+
+        if (!(play->pauseCtx.state == 7 &&
+              (KaleidoScope_GlassEnabled() || KaleidoScope_TabbedSavePanelActive(play)))) {
+            Message_DrawMain(play, &plusOne);
+        }
+    }
     gSPEndDisplayList(plusOne++);
     Graph_BranchDlist(polyOpaP, plusOne);
     POLY_OPA_DISP = plusOne;

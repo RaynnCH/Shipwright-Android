@@ -15,6 +15,7 @@
 #include <soh/ResourceManagerHelpers.h>
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/controls/SohInputEditorWindow.h"
+#include "soh/Enhancements/MicOcarina/MicOcarina.h"
 
 extern "C" {
 #include "functions.h"
@@ -145,6 +146,11 @@ static const std::map<int32_t, const char*> dampeDropRates = {
     { DAMPE_INFERNO, "Dampe's Inferno" },
 };
 
+static const std::map<int32_t, const char*> pauseMenuStyleValues = {
+    { 0, "Tabbed" },
+    { 1, "ReDemake Glass" },
+};
+
 static const std::map<int32_t, const char*> cursorAnywhereValues = {
     { PAUSE_ANY_CURSOR_RANDO_ONLY, "Only in Rando" },
     { PAUSE_ANY_CURSOR_ALWAYS_ON, "Always" },
@@ -251,6 +257,38 @@ static void DrawItemSwitchGuide() {
         "them by hand with Button Names On The HUD. A different controller layout than the preset still works, "
         "because the game only cares about which N64 button each of your buttons is bound to.");
 }
+
+namespace {
+// Live microphone calibration: level meter + detected note while this page is
+// open, so sensitivity can be set without taking the ocarina out in game.
+void MicCalibrationWidget(WidgetInfo& info) {
+    (void)info;
+    if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0)) {
+        ImGui::TextDisabled("Turn on Microphone Ocarina Playback to calibrate.");
+        return;
+    }
+    MicOcarina_SetTolerant(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTolerant"), 0));
+    MicOcarina_Poll(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicOctave"), 0),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTuning"), 0));
+    const int state = MicOcarina_GetState();
+    const char* stateText = state == 2   ? "Permission denied - allow the microphone in Android Settings"
+                            : state == 3 ? "Microphone failed to open"
+                            : state == 1 ? "Waiting for microphone permission"
+                            : state == 5 ? "Hearing sound"
+                                         : "Listening (quiet)";
+    ImGui::Text("Microphone: %s", stateText);
+    ImGui::ProgressBar(MicOcarina_GetLevel(), ImVec2(-1.0f, 0.0f), "level");
+    static const char* kButtons[5] = { "A (D4)", "C-Down (F4)", "C-Right (A4)", "C-Left (B4)", "C-Up (D5)" };
+    const int note = MicOcarina_GetNote();
+    const float hz = MicOcarina_GetDebugHz();
+    if (hz > 0.0f) {
+        ImGui::Text("Detected: %.1f Hz -> %s", hz, (note >= 0 && note <= 4) ? kButtons[note] : "-");
+    } else {
+        ImGui::TextDisabled("Hum D, F, A or B to test.");
+    }
+}
+} // namespace
 
 void SohMenu::AddMenuEnhancements() {
     // Add Enhancements Menu
@@ -445,6 +483,17 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Instant Putaway", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("InstantPutaway"))
         .Options(CheckboxOptions().Tooltip("Allow Link to put items away without having to wait around."));
+    AddWidget(path, "Pickup Magnet", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PickupMagnet"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Dropped rupees, hearts, magic and ammo glide toward Link when he is close, like a modern remake. "
+            "Placed collectibles, keys and heart pieces never move, and drops you cannot use yet (full hearts, "
+            "magic or wallet) stay where they fell."));
+    AddWidget(path, "Faster Spin Attack Charge", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FasterSpinCharge"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Charges a spin attack twice as fast while holding the sword button. Damage, magic cost and the "
+            "quick-spin input are unchanged."));
     AddWidget(path, "Navi Timer Resets on Scene Change", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ResetNaviTimer"))
         .Options(
@@ -958,15 +1007,7 @@ void SohMenu::AddMenuEnhancements() {
     path.column = SECTION_COLUMN_1;
 
     AddWidget(path, "Equipment", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Equip Items on Dpad", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DpadEquips"))
-        .Options(CheckboxOptions().Tooltip(
-            "Equip items and equipment on the D-pad. If used with \"D-pad on Pause Screen\", you must "
-            "hold C-Up to equip instead of navigate."));
-    AddWidget(path, "Allow unequipping Items", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ItemUnequip"))
-        .Options(CheckboxOptions().Tooltip("Allows unequipping items from C-Buttons/D-pad by hovering over an equipped "
-                                           "item and pressing the button it's equipped to."));
+    // DpadEquips / ItemUnequip live in one place only: Settings > Touch Controls.
     AddWidget(path, "Assignable Shields, Tunics and Boots", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"))
         .Options(CheckboxOptions().Tooltip("Allows equipping Shields, Tunics and Boots to C-Buttons/D-pad."));
@@ -2269,7 +2310,30 @@ void SohMenu::AddMenuReDemake() {
             "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
+    AddWidget(path, "Pause Menu Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseMenuStyle"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0);
+        })
+        .Options(ComboboxOptions()
+                     .ComboMap(pauseMenuStyleValues)
+                     .DefaultIndex(0)
+                     .Tooltip("Tabbed is the current remake-style tab bar on top. ReDemake Glass is the dark "
+                              "glass layout: vertical tab rail on the left (Collection, Equipment, Items, Map, "
+                              "Journal), gold-ring chips matching the ReDemake touch buttons, and a glass bottom "
+                              "bar with Save, Load and Settings. Takes effect the next time you pause."));
 
+    AddWidget(path, "Glass Pause Background Blur", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseGlassBlur"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) ||
+                            CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) != 1;
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Blurs the gameplay behind the Glass pause menu (the character stays faintly visible). "
+            "Turn it off for the plain dark gradient backdrop."));
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Enabled"))
@@ -2331,6 +2395,18 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
+    static const std::map<int32_t, const char*> touchQuickSelectStyles = { { 0, "Slide (like the remake)" }, { 1, "Ring" } };
+    AddWidget(path, "Touch Quick Select Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeTouchQuickSelect"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1) ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 4;
+        })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchQuickSelectStyles).Tooltip(
+            "Only for the ReDemake touch style. Hold LB to open quick select. Slide: the item strip of the remake; "
+            "swipe left/right on it (or slide the finger holding LB) and tap an item to pick it. "
+            "Ring: items on a circle; tap or slide across the ring."));
 
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
@@ -2453,7 +2529,12 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_SETTING("CustomOcarina.MicMute"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
-        .Options(CheckboxOptions().Tooltip("Keeps the game's ocarina silent for notes you play with the microphone."));
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Keeps the game's ocarina silent for notes you play with the microphone, so the speaker cannot feed "
+            "back into the mic and hold the note. On by default."));
+    AddWidget(path, "Mic Calibration", WIDGET_CUSTOM)
+        .CustomFunction(MicCalibrationWidget)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); });
     AddWidget(path, "Show Microphone Indicator", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("CustomOcarina.MicVisual"))
         .RaceDisable(false)

@@ -6,6 +6,7 @@
 #include "soh/OTRGlobals.h"
 #include "soh/ShipInit.hpp"
 #include "Sprint.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 
 extern "C" {
 #include "functions.h"
@@ -388,6 +389,9 @@ static bool ProjectToScreen(PlayState* play, Vec3f pos, ImVec2* out) {
 // Draws the stamina display chosen in ReDemake > Sprint.
 extern "C" void Sprint_DrawStaminaBar(void) {
     static float sFade = 0.0f;
+    if (TouchMenu_PauseActive()) {
+        return; // native touch pause: no gameplay HUD (fade resumes after unpause)
+    }
     const bool preview = CVarGetInteger(CVAR_SPRINT_HUD_PREVIEW, 0) != 0;
     const int display = std::clamp(CVarGetInteger(CVAR_SPRINT_DISPLAY, 0), 0, 2);
     const bool use = SprintEnabled() && CVarGetInteger(CVAR_SPRINT_STAMINA, 0) && CVarGetInteger(CVAR_SPRINT_BAR, 1);

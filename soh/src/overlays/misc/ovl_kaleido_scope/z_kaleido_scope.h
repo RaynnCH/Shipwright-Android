@@ -44,9 +44,19 @@ s32 KaleidoScope_UpdateQuestStatusPoint(PauseContext* pauseCtx, s32 point);
 void KaleidoScope_DrawDebugEditor(PlayState* play);
 void KaleidoScope_DrawPlayerWork(PlayState* play);
 void KaleidoScope_DrawEquipment(PlayState* play);
+bool KaleidoScope_EquipSlotOwned(s16 slot);
+bool KaleidoScope_EquipSlotEquipped(s16 slot);
+u16 KaleidoScope_EquipCursorItemForSlot(PlayState* play, s16 slot);
+bool KaleidoScope_EquipCommitSlot(PlayState* play, s16 slot);
+void KaleidoScope_EquipTimerTick(PlayState* play);
+s16 KaleidoScope_EquipAssignableSlot(u16 item);
+void KaleidoScope_SetEquipPreview(s16 type, s16 value);
+void KaleidoScope_ClearEquipPreview(void);
+void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s32 hh);
 void KaleidoScope_SetCursorVtx(PauseContext* pauseCtx, u16 index, Vtx* vtx);
 void KaleidoScope_DrawItemSelect(PlayState* play);
 void KaleidoScope_SetupItemEquip(PlayState* play, u16 item, u16 slot, s16 animX, s16 animY);
+void KaleidoScope_SetupItemEquipToTarget(PlayState* play, s32 target, u16 item, u16 slot, s16 animX, s16 animY);
 void KaleidoScope_UpdateItemEquip(PlayState* play);
 void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx);
 void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx);
@@ -63,7 +73,41 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play);
 void PauseMapMark_Draw(PlayState* play);
 
 void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx);
+bool KaleidoScope_PauseVtxUsable(const void* vtx);
+bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY);
 
 void KaleidoScope_ResetItemCycling();
+void KaleidoScope_HandleItemCycles(PlayState* play);
+void KaleidoScope_SetView(PauseContext* pauseCtx, f32 x, f32 y, f32 z);
+void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt);
+
+// Shared screen-space helpers for the standalone Glass pause (z_kaleido_glass.c).
+// All of these draw colour fills, polygon shapes, the tab font or verified item
+// icons only; the IA8 quest disc texture is never used by Glass.
+bool KaleidoScope_GlassEnabled(void);
+bool KaleidoScope_TabbedSavePanelActive(PlayState* play);
+void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 right, s32 bottom, u8 r, u8 g, u8 b, u8 a);
+void KaleidoScope_SetupFillState(PlayState* play);
+s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc);
+void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32 xq, s32 y, s32 sc, u8 r, u8 g, u8 b, u8 a);
+void KaleidoScope_FontDrawCentered(PlayState* play, const char* str, s32 cxq, s32 y, s32 sc, u8 r, u8 g, u8 b, u8 a);
+s32 KaleidoScope_FontDrawWrapped(PlayState* play, const char* str, s32 cxq, s32 y, s32 lineH, s32 maxWq, s32 sc,
+                                 u8 r, u8 g, u8 b, u8 a);
+void KaleidoScope_DrawDiamond(PlayState* play, s32 cx, s32 cy, s32 r, u8 cr, u8 cg, u8 cb, u8 a);
+void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha);
+const char* KaleidoScope_GlassLabel(s32 index);
+bool KaleidoScope_GetItemText(u16 item, const char** name, const char** desc, const char** magic);
+bool KaleidoScope_GetItemQty(u16 item, s32* qty, s32* maxQty);
+bool KaleidoScope_GetQuestSlotText(s16 slot, const char** name, const char** desc);
+bool KaleidoScope_IsQuestSlotOwned(s16 slot);
+void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX);
+void KaleidoScope_MapSidebarOpenSavePrompt(PlayState* play);
+void KaleidoScope_MapSidebarLoadSlot(PlayState* play, s32 slot);
+bool KaleidoScope_MapSidebarSlotUsable(s32 slot);
+
+// Standalone Glass pause (z_kaleido_glass.c)
+void KaleidoScope_GlassDraw(PlayState* play);
+void KaleidoScope_GlassUpdateInput(PlayState* play);
+void KaleidoScope_GlassTouchUpdate(PlayState* play);
 
 #endif

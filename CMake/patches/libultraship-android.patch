@@ -779,3 +779,257 @@ index 00000000..09f119d0
 +}
 +
 +#endif
+diff --git a/include/fast/backends/gfx_rendering_api.h b/include/fast/backends/gfx_rendering_api.h
+--- a/include/fast/backends/gfx_rendering_api.h
++++ b/include/fast/backends/gfx_rendering_api.h
+@@ -42,6 +42,11 @@
+     virtual uint32_t NewTexture() = 0;
+     virtual void SelectTexture(int tile, uint32_t textureId) = 0;
+     virtual void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) = 0;
++    // GPU bytes used by the most recent UploadTexture, for cache budgeting.
++    // Backends that do not report it simply opt out of byte-budget eviction.
++    virtual uint32_t GetLastUploadSizeBytes() {
++        return 0;
++    }
+     virtual void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) = 0;
+     virtual void SetDepthTestAndMask(bool depth_test, bool z_upd) = 0;
+     virtual void SetZmodeDecal(bool decal) = 0;
+diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
+--- a/include/fast/interpreter.h
++++ b/include/fast/interpreter.h
+@@ -202,6 +202,7 @@
+     uint32_t texture_id;
+     uint8_t cms, cmt;
+     bool linear_filter;
++    uint32_t uploaded_bytes = 0;
+ 
+     std::list<struct TextureCacheMapIter>::iterator lru_location;
+ };
+@@ -338,6 +339,7 @@
+     TextureCacheMap map;
+     std::list<TextureCacheMapIter> lru;
+     std::vector<uint32_t> free_texture_ids;
++    uint64_t total_uploaded_bytes = 0;
+ };
+ 
+ struct ColorCombiner {
+@@ -423,6 +425,7 @@
+     std::shared_ptr<Ship::IResource> ResolveResourceCached(const char* path);
+     bool TextureCacheLookup(int i, const TextureCacheKey& key);
+     void TextureCacheDelete(const uint8_t* origAddr);
++    void TextureCacheRecordUpload(int i);
+     void ImportTextureRgba16(int tile, bool importReplacement);
+     void ImportTextureRgba32(int tile, bool importReplacement);
+     void ImportTextureIA4(int tile, bool importReplacement);
+diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
+--- a/include/fast/backends/gfx_opengl.h
++++ b/include/fast/backends/gfx_opengl.h
+@@ -51,9 +51,10 @@
+ };
+ 
+ struct TextureInfo {
+-    uint16_t width;
+-    uint16_t height;
+-    uint16_t filtering;
++    uint16_t width = 0;
++    uint16_t height = 0;
++    uint16_t filtering = 0;
++    bool has_mipmaps = false;
+ };
+ 
+ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -71,6 +72,9 @@
+     uint32_t NewTexture() override;
+     void SelectTexture(int tile, uint32_t textureId) override;
+     void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
++    uint32_t GetLastUploadSizeBytes() override {
++        return mLastUploadSizeBytes;
++    }
+     void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) override;
+     void SetDepthTestAndMask(bool depth_test, bool z_upd) override;
+     void SetCurrentPrimDepth(float depth) override;
+@@ -133,6 +137,7 @@
+     size_t mCurrentFrameBuffer = 0;
+     float mCurrentNoiseScale = 0.0f;
+     FilteringMode mCurrentFilterMode = FILTER_THREE_POINT;
++    uint32_t mLastUploadSizeBytes = 0;
+ 
+     GLint mMaxMsaaLevel = 1;
+     GLuint mPixelDepthRb = 0;
+diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
+--- a/src/fast/backends/gfx_opengl.cpp
++++ b/src/fast/backends/gfx_opengl.cpp
+@@ -559,6 +559,16 @@
+ 
+ void GfxRenderingAPIOGL::DeleteTexture(uint32_t texID) {
+     glDeleteTextures(1, &texID);
++    // The driver may hand this id out again; forget it was ever bound so the
++    // next SelectTexture really binds instead of trusting a stale cache.
++    for (int tile = 0; tile < SHADER_MAX_TEXTURES; tile++) {
++        if (mLastBoundTextures[tile] == texID) {
++            mLastBoundTextures[tile] = 0;
++        }
++    }
++    if (texID < textures.size()) {
++        textures[texID] = TextureInfo{};
++    }
+ }
+ 
+ void GfxRenderingAPIOGL::SelectTexture(int tile, GLuint texture_id) {
+@@ -576,11 +586,23 @@
+ 
+ void GfxRenderingAPIOGL::UploadTexture(const uint8_t* rgba32_buf, uint32_t width, uint32_t height) {
+     if (width == 0 || height == 0) {
++        mLastUploadSizeBytes = 0;
+         return;
+     }
+     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
+-    textures[mCurrentTextureIds[mCurrentTile]].width = width;
+-    textures[mCurrentTextureIds[mCurrentTile]].height = height;
++    TextureInfo& info = textures[mCurrentTextureIds[mCurrentTile]];
++    info.width = width;
++    info.height = height;
++    mLastUploadSizeBytes = width * height * 4;
++    // HD mod textures sampled far away otherwise read the full-size image for
++    // every fragment (GPU cache thrash and shimmer). Mipmaps fix that, but
++    // only in Linear mode: Three-Point samples the base level by design, and
++    // vanilla-sized textures are left exactly as before.
++    info.has_mipmaps = mCurrentFilterMode == FILTER_LINEAR && width >= 128 && height >= 128;
++    if (info.has_mipmaps) {
++        glGenerateMipmap(GL_TEXTURE_2D);
++        mLastUploadSizeBytes += mLastUploadSizeBytes / 3;
++    }
+ }
+ 
+ #ifdef USE_OPENGLES
+@@ -607,7 +629,10 @@
+         glActiveTexture(GL_TEXTURE0 + tile);
+     }
+     const GLint filter = linear_filter && mCurrentFilterMode == FILTER_LINEAR ? GL_LINEAR : GL_NEAREST;
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
++    const uint32_t textureId = mCurrentTextureIds[tile];
++    const bool hasMipmaps = textureId < textures.size() && textures[textureId].has_mipmaps;
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
++                    filter == GL_LINEAR && hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : filter);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+     textures[mCurrentTextureIds[tile]].filtering = !linear_filter ? FILTER_LINEAR : FILTER_THREE_POINT;
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -498,6 +498,7 @@
+     }
+     mTextureCache.map.clear();
+     mTextureCache.lru.clear();
++    mTextureCache.total_uploaded_bytes = 0;
+     mResolvedResourceCache.clear();
+     // Pre-allocate buckets so the map never rehashes during normal operation.
+     // Rehashing invalidates all iterators, including those stored in LRU entries.
+@@ -525,6 +526,7 @@
+     if (mTextureCache.map.size() >= TEXTURE_CACHE_MAX_SIZE) {
+         // Remove the texture that was least recently used
+         it = mTextureCache.lru.front().it;
++        mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
+         mTextureCache.free_texture_ids.push_back(it->second.texture_id);
+         for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
+             if (mRenderingState.mTextures[j] == &*it)
+@@ -573,6 +575,7 @@
+                         mRenderingState.mTextures[j] = nullptr;
+                 }
+                 mTextureCache.lru.erase(it->second.lru_location);
++                mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
+                 mTextureCache.free_texture_ids.push_back(it->second.texture_id);
+                 mTextureCache.map.erase(it->first);
+                 again = true;
+@@ -585,6 +588,59 @@
+     }
+ }
+ 
++// The count cap above bounds vanilla textures well, but says nothing about
++// bytes: 1024 HD mod textures can mean gigabytes of GPU memory and the memory
++// pressure stalls that come with it. Track uploaded bytes and, over the
++// configured budget, release least-recently-used textures for real (DeleteTexture,
++// not the free-id list, whose storage stays allocated). Textures bound to a
++// shader slot right now are never evicted. Budget 0 disables the byte cap.
++// Keep the CVar name in sync with SohMenuSettings (CVAR_SETTING).
++void Interpreter::TextureCacheRecordUpload(int i) {
++    TextureCacheNode* node = mRenderingState.mTextures[i];
++    if (node == nullptr) {
++        return;
++    }
++    const uint32_t uploadedBytes = mRapi->GetLastUploadSizeBytes();
++    if (uploadedBytes == 0) {
++        return;
++    }
++    mTextureCache.total_uploaded_bytes -= node->second.uploaded_bytes;
++    node->second.uploaded_bytes = uploadedBytes;
++    mTextureCache.total_uploaded_bytes += uploadedBytes;
++
++    const int32_t budgetMb =
++        Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger("gSettings.TextureCacheBudgetMB", 192);
++    if (budgetMb <= 0) {
++        return;
++    }
++    const uint64_t budgetBytes = static_cast<uint64_t>(budgetMb) * 1024 * 1024;
++
++    while (mTextureCache.total_uploaded_bytes > budgetBytes) {
++        auto victim = mTextureCache.lru.end();
++        for (auto it = mTextureCache.lru.begin(); it != mTextureCache.lru.end(); ++it) {
++            bool bound = false;
++            for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
++                if (mRenderingState.mTextures[j] == &*it->it) {
++                    bound = true;
++                    break;
++                }
++            }
++            if (!bound) {
++                victim = it;
++                break;
++            }
++        }
++        if (victim == mTextureCache.lru.end()) {
++            break;
++        }
++        TextureCacheMap::iterator entry = victim->it;
++        mTextureCache.total_uploaded_bytes -= entry->second.uploaded_bytes;
++        mRapi->DeleteTexture(entry->second.texture_id);
++        mTextureCache.map.erase(entry);
++        mTextureCache.lru.erase(victim);
++    }
++}
++
+ // Pick the per-line byte width for texture decode. Prefer the DRAM stride from
+ // loaded_texture when it looks like real per-line info (differs from total size).
+ // Fall back to the TMEM tile stride when loaded sizes match total (LoadBlock with
+@@ -1342,12 +1398,14 @@
+ 
+     if ((texFlags & TEX_FLAG_LOAD_AS_IMG) != 0) {
+         ImportTextureImg(tile, importReplacement);
++        TextureCacheRecordUpload(i);
+         return;
+     }
+ 
+     // if load as raw is set then we load_raw();
+     if ((texFlags & TEX_FLAG_LOAD_AS_RAW) != 0) {
+         ImportTextureRaw(tile, importReplacement);
++        TextureCacheRecordUpload(i);
+         return;
+     }
+ 
+@@ -1406,6 +1464,8 @@
+             SPDLOG_ERROR("Invalid texture format. Fmt = {}", fmt);
+             break;
+     }
++
++    TextureCacheRecordUpload(i);
+ }
+ 
+ void Interpreter::ImportTextureMask(int i, int tile) {
+@@ -1467,6 +1527,7 @@
+     }
+ 
+     mRapi->UploadTexture(mTexUploadBuffer, width, height);
++    TextureCacheRecordUpload(i);
+ }
+ 
+ void Interpreter::NormalizeVector(float v[3]) {

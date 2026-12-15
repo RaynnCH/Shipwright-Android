@@ -160,6 +160,11 @@ static u16 KaleidoScope_QuestSlotCursorItem(s16 slot) {
     return (slot < 6) ? (slot + 0x66) : (slot + 0x5A);
 }
 
+// Used by the touch hit-zones in z_kaleido_scope_PAL.c
+u16 KaleidoScope_GetQuestSlotCursorItem(s16 slot) {
+    return KaleidoScope_QuestSlotCursorItem(slot);
+}
+
 void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx) {
     static s16 sHeartPulse[][4] = {
         { 255, 0, 0, 255 },
@@ -187,11 +192,17 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
     OPEN_DISPS(gfxCtx);
 
-    // Cursor on a slot that no longer exists on this tab (e.g. stuck on an old song): returns to Light
+    // Cursor on a slot that no longer exists on this tab (e.g. stuck on an old song): returns to Light.
+    // cursorSlot is sanitised too: the special-pos and inactive-page branches
+    // below feed it straight into SetCursorVtx as a vertex index.
     if (pauseCtx->cursorPoint[PAUSE_QUEST] < 0 || pauseCtx->cursorPoint[PAUSE_QUEST] >= QUEST_SLOT_COUNT ||
         sQuestSlotLayout[pauseCtx->cursorPoint[PAUSE_QUEST]].icon == 0) {
         pauseCtx->cursorPoint[PAUSE_QUEST] = 5;
         pauseCtx->cursorSlot[PAUSE_QUEST] = 5;
+    }
+    if (pauseCtx->cursorSlot[PAUSE_QUEST] < 0 || pauseCtx->cursorSlot[PAUSE_QUEST] >= QUEST_SLOT_COUNT ||
+        sQuestSlotLayout[pauseCtx->cursorSlot[PAUSE_QUEST]].icon == 0) {
+        pauseCtx->cursorSlot[PAUSE_QUEST] = pauseCtx->cursorPoint[PAUSE_QUEST];
     }
 
     if (pauseCtx->pageIndex == PAUSE_QUEST) {
@@ -367,6 +378,11 @@ void KaleidoScope_DrawQuestStatusTabbed(PlayState* play, GraphicsContext* gfxCtx
 
         digits[0] = digits[1] = 0;
         digits[2] = gSaveContext.inventory.gsTokens;
+        if (digits[2] < 0) {
+            digits[2] = 0;
+        } else if (digits[2] > 999) {
+            digits[2] = 999;
+        }
 
         while (digits[2] >= 100) {
             digits[0]++;
@@ -1151,6 +1167,11 @@ void KaleidoScope_DrawQuestStatus(PlayState* play, GraphicsContext* gfxCtx) {
 
         sp208[0] = sp208[1] = 0;
         sp208[2] = gSaveContext.inventory.gsTokens;
+        if (sp208[2] < 0) {
+            sp208[2] = 0;
+        } else if (sp208[2] > 999) {
+            sp208[2] = 999;
+        }
 
         while (sp208[2] >= 100) {
             sp208[0]++;

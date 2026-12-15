@@ -9,6 +9,11 @@ extern "C" {
 // Draws the pause-screen panel and the objective toast. Call once per frame from the GUI pass (no ImGui::Begin needed).
 void QuestLog_Draw(void);
 
+// Journal open state, for the pause sidebar entry and the contextual touch Back button.
+int QuestLog_IsOpen(void);
+void QuestLog_OpenFromPause(void);
+void QuestLog_Close(void);
+
 // Menu helpers: current objective title / hint in the chosen language (empty when there is nothing to show).
 const char* QuestLog_GetTitle(void);
 const char* QuestLog_GetHint(void);

@@ -11,6 +11,7 @@
 #include <ship/Context.h>
 #include <algorithm>
 #include "soh/Enhancements/controls/TouchHudBindings.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #include <SDL2/SDL.h>
@@ -709,7 +710,20 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Lowers the render resolution only after sustained missed refresh intervals, and keeps the lower "
             "scale only when it measurably improves frame time. Your configured Internal Resolution is restored "
-            "when you change scene. Needs a 30+ FPS target and is disabled while Advanced Resolution is on."));
+            "when you change scene. Needs a 25+ FPS target and is disabled while Advanced Resolution is on."));
+    AddWidget(path, "Texture Cache Budget: %d MB", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("TextureCacheBudgetMB"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions()
+                     .Min(0)
+                     .Max(512)
+                     .DefaultValue(192)
+                     .Format("%d MB")
+                     .Tooltip("Caps how much GPU memory cached textures may use. With HD texture mods the old "
+                              "count-only cache could grow without a byte limit and stall on memory pressure; "
+                              "over budget, the least recently used textures are released first. Lower it if "
+                              "the game stutters or closes with big texture packs, raise it if textures keep "
+                              "reloading. 0 means no byte limit. Takes effect as new textures load."));
 #endif
     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_MSAA_VALUE)
@@ -795,7 +809,7 @@ void SohMenu::AddMenuSettings() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
             "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
             "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
-            "controller's symbols and colours. ReDemake uses light keys with dark letters. Face buttons always "
+            "controller's symbols and colours on dark glass gold-ring chips. ReDemake uses light keys with dark letters. Face buttons always "
             "match the gamepad button that is really bound; Original keeps the N64 look."));
     static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Default" }, { 1, "Xbox" }, { 2, "PlayStation" }, { 3, "Switch" } };
     AddWidget(path, "ReDemake Icon Layout", WIDGET_CVAR_COMBOBOX)
@@ -856,6 +870,59 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Touch Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", path.sidebarName, 2);
+    AddWidget(path, "ReDemake Profile", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "ReDemake Profile", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo&) {
+            // One package, re-appliable and undoable: touch style 4 + Glass
+            // pause + Journal + ReDemake icon style + Modern Item Switching.
+            // Applying first snapshots the current values; Undo restores them.
+            struct ProfileValue {
+                const char* cvar;
+                int applied;
+                int fallback;
+            };
+            static const ProfileValue kProfile[] = {
+                { CVAR_SETTING("TouchControls.Style"), 4, 0 },
+                { CVAR_SETTING("TouchControls.NativeTouchMenus"), -1, -1 },
+                { CVAR_ENHANCEMENT("TabbedPauseMenu"), 1, 0 },
+                { CVAR_ENHANCEMENT("PauseMenuStyle"), 1, 0 },
+                { CVAR_ENHANCEMENT("QuestLog.Enabled"), 1, 0 },
+                { CVAR_ENHANCEMENT("RemakeHudStyle"), 4, 0 },
+                { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
+                { CVAR_ENHANCEMENT("ManualJump"), 1, 0 },
+                { CVAR_ENHANCEMENT("Sprint"), 1, 0 },
+            };
+            const bool applied = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) != 0;
+            ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Glass pause, Quest "
+                               "Journal, ReDemake button icons and Modern Item Switching, with the Xbox/PlayStation "
+                               "default mapping (LT/L2 target, LB/RB quick-select items, RT/R2 use item, A/Cross "
+                               "actions, X/Square attack, Y/Triangle jump, B/Circle put away). Your current "
+                               "settings are saved first, so Undo restores them exactly.");
+            if (ImGui::Button(applied ? "Re-apply ReDemake Profile" : "Apply ReDemake Profile")) {
+                for (const auto& value : kProfile) {
+                    const std::string backup = std::string(value.cvar) + ".ProfileBackup";
+                    CVarSetInteger(backup.c_str(), CVarGetInteger(value.cvar, value.fallback));
+                    CVarSetInteger(value.cvar, value.applied);
+                }
+                CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 1);
+                SetMobileIntegratedTouch();
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            if (applied) {
+                ImGui::SameLine();
+                if (ImGui::Button("Undo Profile")) {
+                    for (const auto& value : kProfile) {
+                        const std::string backup = std::string(value.cvar) + ".ProfileBackup";
+                        CVarSetInteger(value.cvar, CVarGetInteger(backup.c_str(), value.fallback));
+                    }
+                    CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0);
+                    SetMobileIntegratedTouch();
+                    Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+                }
+            }
+        })
+        .HideInSearch(true);
     AddWidget(path, "Touch Controller Style", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.Style"))
         .RaceDisable(false)
@@ -873,9 +940,43 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchStyleMap).Tooltip(
             "Classic preserves the existing controls and HUD. Integrated presets place live item icons on the touch buttons."));
-    AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
+    // Tri-state: until the user toggles this, the CVar stays unset and TouchMenu_Enabled() decides
+    // (on for the ReDemake style). A plain CVar checkbox would show its static default instead, so the
+    // displayed value is synced from TouchMenu_Enabled() and only a toggle writes the CVar.
+    static bool nativeTouchMenus = false;
+    AddWidget(path, "Native Touch Menus", WIDGET_CHECKBOX)
+        .CVar(CVAR_SETTING("TouchControls.NativeTouchMenus"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            nativeTouchMenus = TouchMenu_Enabled() != 0;
+            info.valuePointer = &nativeTouchMenus;
+        })
+        .Callback([](WidgetInfo&) {
+            CVarSetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), nativeTouchMenus ? 1 : 0);
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(CheckboxOptions().Tooltip(
+            "Tap items, equipment, tabs and menu entries directly in the tabbed pause menu instead of moving a "
+            "cursor, with on-screen Back/OK buttons. The system Back button also becomes contextual: it closes "
+            "the SoH menu or the Quest Journal, or steps back in the pause menu, instead of opening the SoH "
+            "menu. On by default with the ReDemake touch style; turn it off to keep cursor-style pause controls."));
+    AddWidget(path, "Native Touch Menus: Follow Touch Style", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVarSetInteger(CVAR_SETTING("TouchControls.NativeTouchMenus"), -1);
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Clears the explicit Native Touch Menus choice: it follows the touch style again "
+            "(on for ReDemake, off for the others)."));
+    AddWidget(path, "Edit Touch Layout (Add / Remove / Move / Resize)", WIDGET_BUTTON)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
-        .RaceDisable(false).Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); });
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Opens the layout editor for the current touch style: drag controls to move them, Add brings back a "
+            "removed control, Remove hides the selected one, - / + or the corner handles resize it, Reset restores "
+            "the default layout. Saved per touch style. The Classic style keeps its fixed overlay."));
     AddWidget(path, "Size", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_SETTING("TouchControls.Scale"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
