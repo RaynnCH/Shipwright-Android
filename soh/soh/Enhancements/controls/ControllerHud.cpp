@@ -70,7 +70,7 @@ static int SelectedStyle() {
 // Modern replaces HUD artwork while retaining the selected theme's item slots.
 // N64 and GameCube keep their independent control layouts.
 static int ItemStyle() {
-    if (TouchHud_IsActive() && CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 3) {
+    if (TouchHud_IsActive() && CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 3) {
         const int style = CVarGetInteger(kStyle, ControllerHud::Original);
         return style >= ControllerHud::Original && style <= ControllerHud::WindWaker ? style : ControllerHud::Original;
     }
@@ -396,10 +396,14 @@ extern "C" int ControllerHud_IsActive() {
     return Ready(VisualStyle());
 }
 
+extern "C" int RemakeControls_DpadEquipsActive(void);
+
 extern "C" int ControllerHud_DpadEquipsEnabled() {
     const int style = CVarGetInteger(kStyle, ControllerHud::Original);
+    // Modern Item Switching (RemakeControls) keeps its D-pad equips; a
+    // Controller HUD style or the old DpadEquips option enables them too.
     return style == ControllerHud::Restoration || style == ControllerHud::WindWaker ||
-           CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0);
+           CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0) || RemakeControls_DpadEquipsActive();
 }
 
 extern "C" int ControllerHud_RestorationUtilities() {

@@ -4261,7 +4261,8 @@ void Interface_DrawItemButtons(PlayState* play) {
     // HUD button style: where the B (attack) circle is, so the overlay can draw the controller symbol on it
     if (RemakeHud_Style() != 0 && PosX_BtnB > -1000) {
         RemakeHud_SetB(PosX_BtnB + BBtnScaled / 2, PosY_BtnB + BBtnScaled / 2, BBtnScaled / 2,
-                       (TouchHud_IsActive() && !interfaceCtx->unk_1FA) ? 0 : interfaceCtx->bAlpha);
+                       (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive()
+                           ? 0 : interfaceCtx->bAlpha);
     }
 
     if (!hideCButtons) {
@@ -5884,6 +5885,8 @@ void Interface_Draw(PlayState* play) {
             // (RemakeControlsOverlay.cpp), in place of the item slot: slot center = D-Pad + (15, 0).
             if (RemakeControls_IsEnabled() && !ControllerHud_IsActive()) {
                 RemakeControls_SetNaviIcon(DpadPosX + 15, DpadPosY, dpadAlpha, interfaceCtx->naviCalling);
+            } else if (ControllerHud_IsActive()) {
+                RemakeControls_SetNaviIcon(-9999, 0, 0, 0);
             }
 
             // DPad-Down Button Icon & Ammo Count
@@ -5980,6 +5983,8 @@ void Interface_Draw(PlayState* play) {
             if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {
                 RemakeHud_SetA(PosX_BtnA + 23, PosY_BtnA + 23, 15, interfaceCtx->aAlpha);
             }
+        } else if (ControllerHud_IsActive() && RemakeHud_Style() != 0) {
+            RemakeHud_SetA(0, 0, 0, 0);
         }
         gDPPipeSync(OVERLAY_DISP++);
         gSPSetGeometryMode(OVERLAY_DISP++, G_CULL_BACK);
