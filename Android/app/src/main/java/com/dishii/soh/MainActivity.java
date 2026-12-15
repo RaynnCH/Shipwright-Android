@@ -994,6 +994,7 @@ public class MainActivity extends SDLActivity{
                 mask == 0x100 ? 3 : mask == 0x8000 ? 4 : mask == 0x4000 ? 5 : -1;
         if (direction >= 0) nativeMenuNavKey(direction, down);
     }
+    native void setRegularHudVisible(boolean visible);
     native boolean integratedRightStick(int x, int y);
     void integratedLook(float x, float y, boolean active) {
         if (integratedRightStick(active ? Math.round(x*85) : 0, active ? Math.round(-y*85) : 0)) {
@@ -1241,6 +1242,7 @@ public class MainActivity extends SDLActivity{
                 return;
             }
         }
+        setRegularHudVisible(!touchControlsDisabled && preferences.getBoolean(PREF_TOUCH_CONTROLS_HIDDEN, false));
         overlayView.setVisibility(touchControlsDisabled ? View.GONE : View.VISIBLE);
 
         if (buttonGroup != null) {

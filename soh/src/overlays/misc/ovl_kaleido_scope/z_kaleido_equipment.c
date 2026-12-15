@@ -1,3 +1,4 @@
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include <math.h>
 #include "textures/icon_item_static/icon_item_static.h"
@@ -1216,12 +1217,16 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
         }
 
         u16 buttonsToCheck = BTN_A | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
-        if (RemakeControls_DpadEquipsActive() &&
+        if ((RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
             (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
-            buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-            // D-Pad up is reserved for Navi in modern mode
-            if (!RemakeControls_IsEnabled()) {
-                buttonsToCheck |= BTN_DUP;
+            if (ControllerHud_IsActive()) {
+                buttonsToCheck |= ControllerHud_AssignableDpadButtons();
+            } else {
+                buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
+                // D-Pad up is reserved for Navi in modern mode
+                if (!RemakeControls_IsEnabled()) {
+                    buttonsToCheck |= BTN_DUP;
+                }
             }
         }
 
