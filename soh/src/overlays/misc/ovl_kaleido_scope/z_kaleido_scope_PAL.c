@@ -5542,9 +5542,6 @@ static void KaleidoScope_DrawTabBarRupees(PlayState* play) {
 #define FOOTER_STRIP_T 221
 #define FOOTER_SC 94
 
-static const char* sTabHintSelect = "OK";
-static const char* sTabHintBack = "Back";
-
 static void KaleidoScope_DrawFooterBadge(PlayState* play, s32 cx, s32 cy, u8 r, u8 g, u8 b, u8 alpha) {
     static const u8 sHalf[11] = { 2, 3, 4, 4, 5, 5, 5, 4, 4, 3, 2 };
     s32 i;
@@ -6229,6 +6226,10 @@ static void KaleidoScope_MapSidebarActivate(PlayState* play) {
                 case MAP_SIDEBAR_JOURNAL:
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                     QuestLog_OpenFromPause();
+                    break;
+                case MAP_SIDEBAR_SETTINGS:
+                    KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                    SohGui_ToggleMenuFromPause();
                     break;
             }
             break;
