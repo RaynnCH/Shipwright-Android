@@ -109,5 +109,7 @@ bool KaleidoScope_MapSidebarSlotUsable(s32 slot);
 void KaleidoScope_GlassDraw(PlayState* play);
 void KaleidoScope_GlassUpdateInput(PlayState* play);
 void KaleidoScope_GlassTouchUpdate(PlayState* play);
+bool KaleidoScope_GlassBlocksPageToggle(void);
+bool KaleidoScope_GlassMapInputActive(void);
 
 #endif

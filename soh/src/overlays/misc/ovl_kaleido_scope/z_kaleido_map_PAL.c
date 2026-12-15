@@ -176,7 +176,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                     }
                 } else if ((pauseCtx->stickRelY < -30) || (dpad && CHECK_BTN_ALL(input->press.button, BTN_DDOWN))) {
                     if (pauseCtx->cursorPoint[PAUSE_MAP] != 10) {
-                        for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + 1; i < 11; i++) {
+                        for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + 1; i < 8; i++) { // floorID rows are [8]; i=8..10 read the next row
                             if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
                                 (CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) &&
                                  KaleidoScope_MapDataUsable(interfaceCtx) &&
@@ -189,7 +189,8 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                 }
 
                 i = R_MAP_TEX_INDEX;
-                if (KaleidoScope_MapDataUsable(interfaceCtx)) {
+                if (KaleidoScope_MapDataUsable(interfaceCtx) && pauseCtx->cursorPoint[PAUSE_MAP] >= 3 &&
+                    pauseCtx->cursorPoint[PAUSE_MAP] <= 10) {
                     R_MAP_TEX_INDEX =
                         R_MAP_TEX_INDEX_BASE +
                         gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];

@@ -19,8 +19,11 @@
 //
 // Invariants enforced by ItemAssign_Assign:
 //   - One item lives on one target: assigning an item that is already on
-//     another active target swaps the two targets automatically (focus and
-//     pinned included, in every scheme).
+//     another active target swaps the two targets automatically. The one
+//     exception is pinned <-> focus: that pair may hold the same item, so
+//     quick-switch/manual focus assignment never changes a pinned item's
+//     identity (and pinning the focused item never empties the focus).
+//     The carousel also excludes pinned items entirely.
 //   - The focused item is never empty while a valid item exists: if a swap
 //     or clear would empty it, ItemAssign_EnsureFocus immediately focuses
 //     another valid item (preferring one that is not pinned) and logs it.

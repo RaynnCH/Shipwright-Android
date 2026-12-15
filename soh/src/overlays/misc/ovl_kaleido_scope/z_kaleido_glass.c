@@ -32,6 +32,7 @@ s16 OTRGetRectDimensionFromRightEdge(f32 v);
 // Defined in soh/soh/SohGui/Menu.cpp and QuestLog.cpp (C linkage)
 void SohGui_ToggleMenuFromPause(void);
 int RemakeControls_IsEnabled(void);
+int RemakeControls_DpadEquipsActive(void);
 int QuestLog_IsOpen(void);
 void QuestLog_OpenFromPause(void);
 
@@ -58,6 +59,7 @@ static s32 sDeferredAction = 0; // Back/OK held until a pending tab jump arrives
 static s32 sSlideOffset = 0;    // content slide-in after a tab change (screen units)
 static s32 sLastPage = -1;
 static s32 sEquipCategory = -1; // equipment row whose picker is open, -1 = none
+static s32 sEquipFocusCategory = 0;
 static s32 sEquipPreviewSlot = -1;
 static s32 sPanelView = GLASS_PANEL_NONE;
 static s32 sPanelIndex = 0;
@@ -81,6 +83,24 @@ static void GlassSaveSync(PlayState* play);
 // without this declaration the call is an implicit function declaration, which
 // the Android build rejects (-Werror-implicit-function-declaration, C23).
 static void GlassBarActivate(PlayState* play, s32 index);
+
+// Vanilla page toggles (L/R/Z) must not run under a Glass sub-view: the
+// Journal, the SoH menu, Settings, an open panel (Load slots/confirm), the
+// equipment picker, or a pending tab jump own the screen then. Without this
+// the page changed underneath and e.g. the Load panel stayed open on the
+// new page.
+bool KaleidoScope_GlassBlocksPageToggle(void) {
+    return QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0 || sSettingsView || sPanelView != GLASS_PANEL_NONE ||
+           sZone == GLASS_ZONE_PICKER || sPendingPage >= 0;
+}
+
+// The dungeon/world map reads stick + D-pad inside its draw. That input is
+// only live when Glass focus is actually on the map content, not on the
+// rail/bar/panel/picker or under the Journal/SoH menu.
+bool KaleidoScope_GlassMapInputActive(void) {
+    return sZone == GLASS_ZONE_CONTENT && !sSettingsView && sPanelView == GLASS_PANEL_NONE && sPendingPage < 0 &&
+           !QuestLog_IsOpen() && (TouchHud_GetState() & 1) == 0;
+}
 
 static bool GlassIndonesian(void) {
     return gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
@@ -1283,15 +1303,29 @@ void KaleidoScope_GlassDraw(PlayState* play) {
     u8 alpha = GlassAlpha(play);
 
     if (pauseCtx->state != sPrevPauseState) {
-        if ((pauseCtx->state == 4 || pauseCtx->state == 5) && sPrevPauseState == 0) {
+        if ((pauseCtx->state == 4 || pauseCtx->state == 5) && sPrevPauseState != 4 && sPrevPauseState != 5) {
             // Fresh open: no stale zone/panel/picker from the last session.
+            // (GlassDraw is never called in state 0, so sPrevPauseState stays
+            // at 0x12 after a close; testing it against 0 only ever reset
+            // the first open of the process. Entering 4/5 from anything
+            // else -- close, save prompt, a loaded file -- is a fresh open.)
             sZone = GLASS_ZONE_CONTENT;
+            sRailIndex = 1;
             sPanelView = GLASS_PANEL_NONE;
+            sPanelIndex = 0;
+            sPanelSlot = 0;
             sPendingPage = -1;
             sDeferredAction = 0;
+            sSlideOffset = 0;
+            sLastPage = -1;
             sCollectionTab = 0;
             sSettingsView = false;
             sSettingsIndex = 0;
+            sStickPrevX = 0;
+            sStickPrevY = 0;
+            sTouchGestureActive = false;
+            sTouchGestureId = -1;
+            sEquipFocusCategory = 0;
             GlassClosePicker();
         }
         sPrevPauseState = pauseCtx->state;
@@ -1369,8 +1403,6 @@ void KaleidoScope_GlassDraw(PlayState* play) {
 // Input: focus zones (rail / content / picker / bar / panel), contextual Back.
 // Gamepad works with Native Touch Menus off; touch taps hit the same rects that are drawn.
 // ---------------------------------------------------------------------------------------------------------------
-static s32 sEquipFocusCategory = 0;
-
 static void GlassInject(PlayState* play, u16 button) {
     play->state.input[0].press.button |= button;
     play->state.input[0].cur.button |= button;
@@ -1439,6 +1471,7 @@ static void GlassGoToPage(PlayState* play, s32 page) {
 
     GlassClosePicker();
     sPanelView = GLASS_PANEL_NONE;
+    sSettingsView = false;
     if (page == pauseCtx->pageIndex) {
         sZone = GLASS_ZONE_CONTENT;
         return;
@@ -1475,7 +1508,8 @@ static void GlassAssignCursorItem(PlayState* play, s32 target) {
     GlassSyncItemCursor(play);
     slot = pauseCtx->cursorSlot[PAUSE_ITEM];
     item = gSaveContext.inventory.items[slot];
-    if (!ItemAssign_Validate(slot, item) || !CHECK_AGE_REQ_SLOT(slot)) {
+    if (!ItemAssign_Validate(slot, item) || !CHECK_AGE_REQ_SLOT(slot) ||
+        !GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, slot, item)) {
         GlassSfx(NA_SE_SY_ERROR);
         return;
     }
@@ -1496,8 +1530,11 @@ static void GlassAssignEquipPreview(PlayState* play, s32 target) {
     }
     item = KaleidoScope_EquipCursorItemForSlot(play, (s16)slot);
     assignSlot = KaleidoScope_EquipAssignableSlot(item);
-    if (assignSlot < 0 || !KaleidoScope_EquipSlotOwned((s16)slot) ||
-        !CHECK_AGE_REQ_EQUIP(slot >> 2, (slot & 3) - 1)) {
+    // Same gates as the Tabbed equipment page: assignable tunics/boots must
+    // be enabled, and the age table is indexed by column (1..3), not col-1.
+    if (CVarGetInteger(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"), 0) == 0 || assignSlot < 0 ||
+        !KaleidoScope_EquipSlotOwned((s16)slot) || !CHECK_AGE_REQ_EQUIP(slot >> 2, slot & 3) ||
+        !GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, assignSlot, item)) {
         GlassSfx(NA_SE_SY_ERROR);
         return;
     }
@@ -1927,7 +1964,11 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
             }
             GlassSetPreview(play, sEquipCategory * 4 + col);
         }
-        target = ItemAssign_TargetForPress((unsigned int)press, 1);
+        target = ItemAssign_TargetForPress(
+            (unsigned int)press,
+            RemakeControls_DpadEquipsActive() &&
+                (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
+                 CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_CUP)));
         if (target >= 0) {
             GlassAssignEquipPreview(play, target);
         } else if (CHECK_BTN_ALL(press, BTN_A)) {
@@ -1943,7 +1984,11 @@ void KaleidoScope_GlassUpdateInput(PlayState* play) {
         s32 target;
 
         KaleidoScope_HandleItemCycles(play); // mask/trade/Nayru cycling + bomb-arrow mode (A press)
-        target = ItemAssign_TargetForPress((unsigned int)press, 1);
+        target = ItemAssign_TargetForPress(
+            (unsigned int)press,
+            RemakeControls_DpadEquipsActive() &&
+                (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
+                 CHECK_BTN_ALL(play->state.input[0].cur.button, BTN_CUP)));
         if (target >= 0) {
             GlassAssignCursorItem(play, target);
             return;
@@ -2006,6 +2051,23 @@ static bool GlassInRect(f32 x, f32 y, s32 x0, s32 y0, s32 x1, s32 y1) {
 static void GlassHandleTap(PlayState* play, f32 x, f32 y) {
     PauseContext* pauseCtx = &play->pauseCtx;
     s32 i;
+    s32 left, right;
+
+    // The A/B hints bottom-right are the Glass Back/OK buttons: the Java
+    // chrome pills are suppressed under Glass, so these rects (the drawn
+    // discs + labels in GlassDrawHearts) must be tappable, including over
+    // an open panel / the save prompt where Back always steps out.
+    GlassEdges(&left, &right);
+    if (y >= 208 && y < 240) {
+        if (x >= right - 128 && x < right - 64) {
+            GlassOk(play);
+            return;
+        }
+        if (x >= right - 64 && x <= right) {
+            GlassBack(play);
+            return;
+        }
+    }
 
     if (sPanelView != GLASS_PANEL_NONE) {
         for (i = 0; i < GlassPanelButtonCount(); i++) {
@@ -2275,6 +2337,9 @@ void KaleidoScope_GlassTouchUpdate(PlayState* play) {
                 } else {
                     GlassPanelActivate(play);
                 }
+            } else if (pauseCtx->unk_1E4 != 0) {
+                // Page switch / equip animation in flight: a stale Back/OK
+                // must not inject START/A into the transition.
             } else if (action == TOUCH_MENU_ACTION_BACK) {
                 GlassBack(play);
             } else if (action == TOUCH_MENU_ACTION_OK) {

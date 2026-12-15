@@ -1406,6 +1406,22 @@ void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt) {
 void KaleidoScope_HandlePageToggles(PauseContext* pauseCtx, Input* input) {
     s16 Debug_BTN = BTN_L;
     s16 PageLeft_BTN = BTN_Z;
+
+    if (KaleidoScope_GlassEnabled()) {
+        // Glass owns its sub-views: no page change under Journal/Settings/
+        // panel/picker. Its tabs are flanked by drawn L/R chips, so L/R are
+        // the page keys here; Z stays free (Collection songs toggle) instead
+        // of also switching page on the same press.
+        if (KaleidoScope_GlassBlocksPageToggle()) {
+            return;
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_R)) {
+            KaleidoScope_SwitchPage(pauseCtx, 2);
+        } else if (CHECK_BTN_ALL(input->press.button, BTN_L)) {
+            KaleidoScope_SwitchPage(pauseCtx, 0);
+        }
+        return;
+    }
     if (CVarGetInteger(CVAR_ENHANCEMENT("NGCKaleidoSwitcher"), 0) != 0) {
         Debug_BTN = BTN_Z;
         PageLeft_BTN = BTN_L;
@@ -6689,18 +6705,41 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
     Matrix_RotateY(-1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-    if (sInDungeonScene) {
-        KaleidoScope_DrawDungeonMap(play, gfxCtx);
-        Gfx_SetupDL_42Opa(gfxCtx);
-        gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-        if (pauseCtx->cursorSpecialPos == 0) {
-            KaleidoScope_DrawCursor(play, PAUSE_MAP);
+    // The map draw polls stick/D-pad itself; mute that input unless Glass
+    // focus is on the map content (rail/bar/panel/Journal must not move it).
+    {
+        Input* mapInput = &play->state.input[0];
+        s16 savedStickX = pauseCtx->stickRelX;
+        s16 savedStickY = pauseCtx->stickRelY;
+        u16 savedPress = mapInput->press.button;
+        u16 savedCur = mapInput->cur.button;
+        bool mapInputActive = KaleidoScope_GlassMapInputActive();
+
+        if (!mapInputActive) {
+            pauseCtx->stickRelX = 0;
+            pauseCtx->stickRelY = 0;
+            mapInput->press.button &= ~(BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT);
+            mapInput->cur.button &= ~(BTN_DUP | BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT);
         }
-        if (CHECK_DUNGEON_ITEM(DUNGEON_COMPASS, gSaveContext.mapIndex)) {
-            PauseMapMark_Draw(play);
+        if (sInDungeonScene) {
+            KaleidoScope_DrawDungeonMap(play, gfxCtx);
+            Gfx_SetupDL_42Opa(gfxCtx);
+            gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
+            if (pauseCtx->cursorSpecialPos == 0) {
+                KaleidoScope_DrawCursor(play, PAUSE_MAP);
+            }
+            if (CHECK_DUNGEON_ITEM(DUNGEON_COMPASS, gSaveContext.mapIndex)) {
+                PauseMapMark_Draw(play);
+            }
+        } else {
+            KaleidoScope_DrawWorldMap(play, gfxCtx);
         }
-    } else {
-        KaleidoScope_DrawWorldMap(play, gfxCtx);
+        if (!mapInputActive) {
+            pauseCtx->stickRelX = savedStickX;
+            pauseCtx->stickRelY = savedStickY;
+            mapInput->press.button = savedPress;
+            mapInput->cur.button = savedCur;
+        }
     }
     KaleidoScope_SetView(pauseCtx, 0.0f, 0.0f, 64.0f);
     CLOSE_DISPS(gfxCtx);
@@ -6744,7 +6783,7 @@ bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
             pauseCtx->cursorItem[PAUSE_MAP] = PAUSE_ITEM_NONE;
             return true;
         }
-        for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + dir; i >= 0 && i < 11; i += dir) {
+        for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + dir; i >= 0 && i < 8; i += dir) { // floorID/floorTexIndexOffset rows are [8]
             if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
                 (CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) &&
                  (gMapData->floorID[interfaceCtx->unk_25A][i] != 0))) {
@@ -8285,6 +8324,12 @@ void KaleidoScope_LoadDungeonMap(PlayState* play) {
         u8* map1TexRaw = ResourceGetDataByName(interfaceCtx->mapSegmentName[0]);
         u8* map2TexRaw = ResourceGetDataByName(interfaceCtx->mapSegmentName[1]);
 
+        if (map1TexRaw == NULL || map2TexRaw == NULL) {
+            interfaceCtx->mapSegment[0] = NULL;
+            interfaceCtx->mapSegment[1] = NULL;
+            return;
+        }
+
         mapLeftTexModifiedRaw = malloc(size);
         mapRightTexModifiedRaw = malloc(size);
 
@@ -8297,6 +8342,11 @@ void KaleidoScope_LoadDungeonMap(PlayState* play) {
         u8* map1Tex = ResourceGetDataByName(interfaceCtx->mapSegmentName[0]);
         u8* map2Tex = ResourceGetDataByName(interfaceCtx->mapSegmentName[1]);
 
+        if (map1Tex == NULL || map2Tex == NULL) {
+            interfaceCtx->mapSegment[0] = NULL;
+            interfaceCtx->mapSegment[1] = NULL;
+            return;
+        }
         memcpy(mapLeftTexModified, map1Tex, MAP_48x85_TEX_SIZE);
         memcpy(mapRightTexModified, map2Tex, MAP_48x85_TEX_SIZE);
 
@@ -8356,6 +8406,9 @@ void KaleidoScope_UpdateDungeonMap(PlayState* play) {
 
     osSyncPrintf("ＭＡＰ ＤＭＡ = %d\n", play->interfaceCtx.mapPaletteIndex);
 
+    if (pauseCtx->dungeonMapSlot < 3 || pauseCtx->dungeonMapSlot > 10) {
+        pauseCtx->dungeonMapSlot = 3; // floor index into [8] tables
+    }
     KaleidoScope_LoadDungeonMap(play);
     Map_SetFloorPalettesData(play, pauseCtx->dungeonMapSlot - 3);
 

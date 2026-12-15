@@ -233,7 +233,7 @@ extern "C" int ItemAssign_TargetForPress(unsigned int pressButton, int dpadAssig
 }
 
 extern "C" int ItemAssign_Validate(int slot, int item) {
-    if (item == ITEM_NONE || item == ITEM_SOLD_OUT || slot < 0) {
+    if (item < 0 || item == ITEM_NONE || item == ITEM_SOLD_OUT || slot < 0) {
         return 0;
     }
     if (slot < 24) {
@@ -322,6 +322,15 @@ extern "C" int ItemAssign_Assign(PlayState* play, int target, int item, int slot
                                  gSaveContext.equips.buttonItems[other + 1] <= ITEM_BOW_ARROW_LIGHT &&
                                  CVarGetInteger(CVAR_ENHANCEMENT("SeparateArrows"), 0) == 0;
             if (sameSlot || bowDupe) {
+                // Pinned <-> focus is the one allowed duplicate: assigning a
+                // pinned item to the focus (or the focused item to a pin)
+                // must not swap the other side's identity away. The pin
+                // keeps its item; only the explicit target changes.
+                const bool pinnedFocusPair = (ItemAssign_IsPinnedTarget(other) && ItemAssign_IsFocusTarget(target)) ||
+                                             (ItemAssign_IsFocusTarget(other) && ItemAssign_IsPinnedTarget(target));
+                if (pinnedFocusPair) {
+                    continue;
+                }
                 if (gSaveContext.equips.buttonItems[targetButton] != ITEM_NONE) {
                     gSaveContext.equips.buttonItems[other + 1] = gSaveContext.equips.buttonItems[targetButton];
                     gSaveContext.equips.cButtonSlots[other] = gSaveContext.equips.cButtonSlots[target];
