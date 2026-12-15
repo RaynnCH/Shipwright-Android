@@ -6725,6 +6725,13 @@ bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
         if (dir == 0) {
             return false;
         }
+        // gMapData is NULL between Map_Destroy and Map_Init, and mapIndex /
+        // unk_25A index dungeonItems[20] / sceneFlags / floorID rows: never
+        // dereference them on a cold first Map open after loading.
+        if (gMapData == NULL || gSaveContext.mapIndex >= 20 || interfaceCtx->unk_25A < 0 ||
+            interfaceCtx->unk_25A >= 20) {
+            return false;
+        }
         if (pauseCtx->cursorX[PAUSE_MAP] != 0 || pauseCtx->cursorPoint[PAUSE_MAP] < 3 ||
             pauseCtx->cursorPoint[PAUSE_MAP] > 10) {
             // Cursor was on the dungeon items: take focus on the current floor first.
@@ -7506,6 +7513,7 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
 // (Yes/No/Continue, Back always exits). Glass has its own panel in
 // z_kaleido_glass.c; this one serves the Tabbed style.
 static s32 sTabbedSaveIndex = 0;
+static s32 sTabbedSaveDownIndex = -1; // choice the current finger went down on, -1 = none in this prompt
 
 bool KaleidoScope_TabbedSavePanelActive(PlayState* play) {
     return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_GlassEnabled() &&
@@ -7652,23 +7660,39 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
         }
         KaleidoScope_SavePanelSync(play);
         while (TouchMenu_PollPointer(&nx, &ny, &phase, &pointerId)) {
-            if (phase == TOUCH_PHASE_UP) {
+            // A choice only fires when the finger went down AND up on the same
+            // rect inside this prompt. An UP alone (finger pressed on the Map
+            // sidebar Save button or a Back/OK pill, prompt opened under it)
+            // must never confirm "Yes" by landing on its rect.
+            if (phase == TOUCH_PHASE_DOWN || phase == TOUCH_PHASE_UP) {
                 f32 x = leftEdge + nx * (rightEdge - leftEdge);
                 f32 y = ny * SCREEN_HEIGHT;
                 s32 i;
+                s32 hitIndex = -1;
 
                 for (i = 0; i < KaleidoScope_SaveChoiceCount(play); i++) {
                     s32 x0, y0, x1, y1;
                     KaleidoScope_SavePanelRect(i, &x0, &y0, &x1, &y1);
                     if (x >= x0 && x < x1 && y >= y0 && y < y1) {
-                        sTabbedSaveIndex = i;
+                        hitIndex = i;
+                        break;
+                    }
+                }
+                if (phase == TOUCH_PHASE_DOWN) {
+                    sTabbedSaveDownIndex = hitIndex;
+                } else {
+                    if (hitIndex >= 0 && hitIndex == sTabbedSaveDownIndex) {
+                        sTabbedSaveIndex = hitIndex;
                         KaleidoScope_SavePanelSync(play);
                         KaleidoScope_TouchInject(play, BTN_A);
-                        if (pauseCtx->unk_1EC <= 1 && i == 0) {
+                        if (pauseCtx->unk_1EC <= 1 && hitIndex == 0) {
                             sTabbedSaveIndex = 0;
                         }
                     }
+                    sTabbedSaveDownIndex = -1;
                 }
+            } else if (phase == TOUCH_PHASE_CANCEL) {
+                sTabbedSaveDownIndex = -1;
             }
         }
     } else if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
@@ -7752,6 +7776,7 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
     } else { // taps must not leak through opening/equip animations or the save prompt
         TouchMenu_ClearPointers();
         sTouchGestureActive = false;
+        sTabbedSaveDownIndex = -1;
         if (pauseCtx->state != 6) {
             sTouchPendingPage = -1;
         }
@@ -7768,7 +7793,23 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                 }
             }
         }
+        // Back/OK only act on an idle page (unk_1E4 == 0), the ocarina staff
+        // (8, where Back/Start is the documented exit) or the save prompt.
+        // During a page switch (1) or equip animation (3) an injected
+        // BTN_START/BTN_A would close the menu or cancel the animation from
+        // under the transition, so stale actions are discarded instead of
+        // being replayed when the page settles. A deferred action held for a
+        // pending tab jump is exempt: it is only released on arrival, when
+        // unk_1E4 is already 0 again.
+        if (sTouchPendingPage < 0 && sTouchDeferredAction == 0 && pauseCtx->state == 6 &&
+            pauseCtx->unk_1E4 != 0 && pauseCtx->unk_1E4 != 8) {
+            while (TouchMenu_PollAction() != 0) {
+                // discard stale actions during page/equip transitions
+            }
+        }
         while (sTouchPendingPage < 0 &&
+               (pauseCtx->state == 7 || pauseCtx->unk_1E4 == 0 || pauseCtx->unk_1E4 == 8 ||
+                sTouchDeferredAction != 0) &&
                ((action = (sTouchDeferredAction != 0) ? sTouchDeferredAction : TouchMenu_PollAction()) != 0)) {
             sTouchDeferredAction = 0;
             if (action == TOUCH_MENU_ACTION_BACK) {

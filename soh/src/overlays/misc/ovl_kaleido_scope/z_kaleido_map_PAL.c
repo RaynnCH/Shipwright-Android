@@ -22,6 +22,14 @@ static s32 KaleidoScope_MapSafeLanguage(void) {
     return (gSaveContext.language < LANGUAGE_MAX) ? gSaveContext.language : LANGUAGE_ENG;
 }
 
+// gMapData is NULL between Map_Destroy and Map_Init, and unk_25A / mapIndex
+// index its floor tables (and dungeonItems[20]) by dungeon. Every dereference
+// below must pass this first, especially on the cold first Map open.
+static bool KaleidoScope_MapDataUsable(InterfaceContext* interfaceCtx) {
+    return gMapData != NULL && gSaveContext.mapIndex < 20 && interfaceCtx->unk_25A >= 0 &&
+           interfaceCtx->unk_25A < 20;
+}
+
 void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     static void* dungeonItemTexs[] = {
         gQuestIconDungeonBossKeyTex,
@@ -72,6 +80,24 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     s16 stepB;
     u16 rgba16;
 
+    // Cold first Map open after loading: the frame-arena vertices may not
+    // exist yet (Glass skips InitVertices, Tabbed opening draws the final
+    // page during the fade) and mapIndex indexes dungeonItems[20]. Drawing
+    // nothing for one frame beats dereferencing a stale/NULL vertex array
+    // or reading past the dungeon tables.
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->mapPageVtx) || gSaveContext.mapIndex >= 20) {
+        return;
+    }
+    if (pauseCtx->cursorPoint[PAUSE_MAP] < 0 || pauseCtx->cursorPoint[PAUSE_MAP] > 10) {
+        pauseCtx->cursorPoint[PAUSE_MAP] = pauseCtx->dungeonMapSlot;
+    }
+    if (pauseCtx->dungeonMapSlot < 3 || pauseCtx->dungeonMapSlot > 10) {
+        pauseCtx->dungeonMapSlot = 3;
+        if (pauseCtx->cursorPoint[PAUSE_MAP] < 0 || pauseCtx->cursorPoint[PAUSE_MAP] > 10) {
+            pauseCtx->cursorPoint[PAUSE_MAP] = pauseCtx->dungeonMapSlot;
+        }
+    }
+
     OPEN_DISPS(gfxCtx);
 
     if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && (pauseCtx->pageIndex == PAUSE_MAP)) {
@@ -103,10 +129,13 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                     pauseCtx->cursorX[PAUSE_MAP] = 0;
                     pauseCtx->cursorPoint[PAUSE_MAP] = pauseCtx->dungeonMapSlot;
                     osSyncPrintf("kscope->cursor_point=%d\n", pauseCtx->cursorPoint[PAUSE_MAP]);
-                    R_MAP_TEX_INDEX =
-                        R_MAP_TEX_INDEX_BASE +
-                        gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
-                    KaleidoScope_UpdateDungeonMap(play);
+                    if (KaleidoScope_MapDataUsable(interfaceCtx) && pauseCtx->cursorPoint[PAUSE_MAP] >= 3 &&
+                        pauseCtx->cursorPoint[PAUSE_MAP] <= 10) {
+                        R_MAP_TEX_INDEX =
+                            R_MAP_TEX_INDEX_BASE +
+                            gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
+                        KaleidoScope_UpdateDungeonMap(play);
+                    }
                 }
             }
 
@@ -138,6 +167,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                         for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 - 1; i >= 0; i--) {
                             if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
                                 (CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) &&
+                                 KaleidoScope_MapDataUsable(interfaceCtx) &&
                                  (gMapData->floorID[interfaceCtx->unk_25A][i] != 0))) {
                                 pauseCtx->cursorPoint[PAUSE_MAP] = i + 3;
                                 break;
@@ -149,6 +179,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                         for (i = pauseCtx->cursorPoint[PAUSE_MAP] - 3 + 1; i < 11; i++) {
                             if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
                                 (CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex) &&
+                                 KaleidoScope_MapDataUsable(interfaceCtx) &&
                                  (gMapData->floorID[interfaceCtx->unk_25A][i] != 0))) {
                                 pauseCtx->cursorPoint[PAUSE_MAP] = i + 3;
                                 break;
@@ -158,9 +189,11 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                 }
 
                 i = R_MAP_TEX_INDEX;
-                R_MAP_TEX_INDEX =
-                    R_MAP_TEX_INDEX_BASE +
-                    gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
+                if (KaleidoScope_MapDataUsable(interfaceCtx)) {
+                    R_MAP_TEX_INDEX =
+                        R_MAP_TEX_INDEX_BASE +
+                        gMapData->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
+                }
                 pauseCtx->dungeonMapSlot = pauseCtx->cursorPoint[PAUSE_MAP];
                 if (i != R_MAP_TEX_INDEX) {
                     KaleidoScope_UpdateDungeonMap(play);
@@ -191,11 +224,14 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
                             pauseCtx->cursorX[PAUSE_MAP] = 0;
                             pauseCtx->cursorSlot[PAUSE_MAP] = pauseCtx->cursorPoint[PAUSE_MAP] =
                                 pauseCtx->dungeonMapSlot;
-                            R_MAP_TEX_INDEX =
-                                R_MAP_TEX_INDEX_BASE +
-                                gMapData
-                                    ->floorTexIndexOffset[gSaveContext.mapIndex][pauseCtx->cursorPoint[PAUSE_MAP] - 3];
-                            KaleidoScope_UpdateDungeonMap(play);
+                            if (KaleidoScope_MapDataUsable(interfaceCtx) &&
+                                pauseCtx->cursorPoint[PAUSE_MAP] >= 3 && pauseCtx->cursorPoint[PAUSE_MAP] <= 10) {
+                                R_MAP_TEX_INDEX =
+                                    R_MAP_TEX_INDEX_BASE +
+                                    gMapData->floorTexIndexOffset[gSaveContext.mapIndex]
+                                                                 [pauseCtx->cursorPoint[PAUSE_MAP] - 3];
+                                KaleidoScope_UpdateDungeonMap(play);
+                            }
                         }
                     }
                 } else {
@@ -277,7 +313,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     for (i = j = 0; i < 8; i++, j += 4) {
         if ((gSaveContext.sceneFlags[gSaveContext.mapIndex].floors & gBitFlags[i]) ||
             CHECK_DUNGEON_ITEM(DUNGEON_MAP, gSaveContext.mapIndex)) {
-            if ((i != (pauseCtx->dungeonMapSlot - 3)) && (interfaceCtx->unk_25A >= 0) &&
+            if ((i != (pauseCtx->dungeonMapSlot - 3)) && KaleidoScope_MapDataUsable(interfaceCtx) &&
                 (gMapData->floorID[interfaceCtx->unk_25A][i] < ARRAY_COUNT(floorIconTexs))) {
                 gDPLoadTextureBlock(POLY_OPA_DISP++, floorIconTexs[gMapData->floorID[interfaceCtx->unk_25A][i]],
                                     G_IM_FMT_IA, G_IM_SIZ_8b, 24, 16, 0, G_TX_WRAP | G_TX_NOMIRROR,
@@ -293,7 +329,8 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 150, 150, 255, pauseCtx->alpha);
 
-    if ((interfaceCtx->unk_25A >= 0) && (pauseCtx->dungeonMapSlot >= 3) && (pauseCtx->dungeonMapSlot <= 10) &&
+    if (KaleidoScope_MapDataUsable(interfaceCtx) && (pauseCtx->dungeonMapSlot >= 3) &&
+        (pauseCtx->dungeonMapSlot <= 10) &&
         (gMapData->floorID[interfaceCtx->unk_25A][pauseCtx->dungeonMapSlot - 3] < ARRAY_COUNT(floorIconTexs))) {
         gDPLoadTextureBlock(POLY_OPA_DISP++,
                             floorIconTexs[gMapData->floorID[interfaceCtx->unk_25A][pauseCtx->dungeonMapSlot - 3]],
@@ -322,7 +359,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
 
     gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
 
-    if (CHECK_DUNGEON_ITEM(DUNGEON_COMPASS, gSaveContext.mapIndex) &&
+    if (CHECK_DUNGEON_ITEM(DUNGEON_COMPASS, gSaveContext.mapIndex) && KaleidoScope_MapDataUsable(interfaceCtx) &&
         (gMapData->skullFloorIconY[gSaveContext.mapIndex] != -99)) {
         pauseCtx->mapPageVtx[120].v.ob[1] = pauseCtx->mapPageVtx[121].v.ob[1] =
             gMapData->skullFloorIconY[gSaveContext.mapIndex] + pauseCtx->offsetY;
@@ -479,6 +516,16 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
     u8 mirroredWorld = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0);
     u8 mirrorMode = mirroredWorld ? G_TX_MIRROR : G_TX_NOMIRROR;
 
+    // Same cold-open guard as the dungeon map, plus a clamped world-map
+    // cursor: a stale cursorPoint past 11 read worldMapPoints out of bounds
+    // and the skip-hidden-points loops below could walk off the array.
+    if (!KaleidoScope_PauseVtxUsable(pauseCtx->mapPageVtx)) {
+        return;
+    }
+    if (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] < 0 || pauseCtx->cursorPoint[PAUSE_WORLD_MAP] > 11) {
+        pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 10; // highlighted on pause open
+    }
+
     OPEN_DISPS(gfxCtx);
 
     if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && (pauseCtx->pageIndex == PAUSE_MAP)) {
@@ -531,12 +578,14 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
                     if (!mirroredWorld) {
                         pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 0;
-                        while (pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
+                        while (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] < 11 &&
+                               pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
                             pauseCtx->cursorPoint[PAUSE_WORLD_MAP]++;
                         }
                     } else {
                         pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 11;
-                        while (pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
+                        while (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] > 0 &&
+                               pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
                             pauseCtx->cursorPoint[PAUSE_WORLD_MAP]--;
                         }
                     }
@@ -554,12 +603,14 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
                     if (!mirroredWorld) {
                         pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 11;
-                        while (pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
+                        while (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] > 0 &&
+                               pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
                             pauseCtx->cursorPoint[PAUSE_WORLD_MAP]--;
                         }
                     } else {
                         pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 0;
-                        while (pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
+                        while (pauseCtx->cursorPoint[PAUSE_WORLD_MAP] < 11 &&
+                               pauseCtx->worldMapPoints[pauseCtx->cursorPoint[PAUSE_WORLD_MAP]] == 0) {
                             pauseCtx->cursorPoint[PAUSE_WORLD_MAP]++;
                         }
                     }

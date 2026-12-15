@@ -710,7 +710,20 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Lowers the render resolution only after sustained missed refresh intervals, and keeps the lower "
             "scale only when it measurably improves frame time. Your configured Internal Resolution is restored "
-            "when you change scene. Needs a 30+ FPS target and is disabled while Advanced Resolution is on."));
+            "when you change scene. Needs a 25+ FPS target and is disabled while Advanced Resolution is on."));
+    AddWidget(path, "Texture Cache Budget: %d MB", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("TextureCacheBudgetMB"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions()
+                     .Min(0)
+                     .Max(512)
+                     .DefaultValue(192)
+                     .Format("%d MB")
+                     .Tooltip("Caps how much GPU memory cached textures may use. With HD texture mods the old "
+                              "count-only cache could grow without a byte limit and stall on memory pressure; "
+                              "over budget, the least recently used textures are released first. Lower it if "
+                              "the game stutters or closes with big texture packs, raise it if textures keep "
+                              "reloading. 0 means no byte limit. Takes effect as new textures load."));
 #endif
     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_MSAA_VALUE)

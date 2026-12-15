@@ -77,6 +77,10 @@ static void GlassClosePicker(void);
 static void GlassDrawDetailText(PlayState* play, s32 detailX, s32 detailW, const char* name, const char* desc,
                                 const char* extra, u8 alpha);
 static void GlassSaveSync(PlayState* play);
+// GlassOk (below) activates a Settings row before GlassBarActivate is defined;
+// without this declaration the call is an implicit function declaration, which
+// the Android build rejects (-Werror-implicit-function-declaration, C23).
+static void GlassBarActivate(PlayState* play, s32 index);
 
 static bool GlassIndonesian(void) {
     return gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
