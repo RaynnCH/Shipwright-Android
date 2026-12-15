@@ -5006,7 +5006,12 @@ typedef struct {
     u16 page;
 } TabBarLabel;
 
-// Tab order from left to right (same as the game's page ring): Collection, Equipment, Items, Map
+void KaleidoScope_FontDrawCentered(PlayState* play, const char* str, s32 cxq, s32 y, s32 sc, u8 r, u8 g, u8 b, u8 a);
+s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc);
+
+// Tab order from left to right (same as the game's page ring): Collection, Equipment, Items, System.
+// The System tab is the Map page: world/dungeon map plus the system sidebar
+// (Save / Load / Journal / Special Actions / Settings / Title Screen).
 static TabBarLabel sTabBarLabels[4] = {
     { sTabTexCollection, 120, PAUSE_QUEST },
     { sTabTexEquipment, 128, PAUSE_EQUIP },
@@ -5081,22 +5086,63 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
     gDPSetRenderMode(POLY_OPA_DISP++, G_RM_CLD_SURF, G_RM_CLD_SURF2);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
 
-    // Bar background (full width, including widescreen) and gold line at the base
-    KaleidoScope_TabBarFill(play, leftEdge, 0, rightEdge, TAB_BAR_H, 30, 22, 16, alpha);
-    KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 1, 120, 92, 52, alpha);
+    // Parchment bar: warm tan bands settling into sepia, with a scalloped
+    // ornate edge hanging below it (code-drawn, no copied artwork).
+    {
+        s32 band;
+        s32 sx;
 
-    // Active tab: lighter block with underline
+        for (band = 0; band < 4; band++) {
+            KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H * band / 4, rightEdge, TAB_BAR_H * (band + 1) / 4,
+                                    (u8)(198 - band * 22), (u8)(160 - band * 20), (u8)(104 - band * 14), alpha);
+        }
+        KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 2, 110, 78, 40, alpha);
+        for (sx = leftEdge + 4; sx < rightEdge - 4; sx += 14) {
+            // Scallop: a small hanging diamond under the bar.
+            KaleidoScope_TabBarFill(play, sx, TAB_BAR_H + 2, sx + 7, TAB_BAR_H + 4, 150, 112, 62, alpha);
+            KaleidoScope_TabBarFill(play, sx + 2, TAB_BAR_H + 4, sx + 5, TAB_BAR_H + 6, 150, 112, 62, alpha);
+            KaleidoScope_TabBarFill(play, sx + 3, TAB_BAR_H + 6, sx + 4, TAB_BAR_H + 7, 110, 78, 40, alpha);
+        }
+    }
+
+    // Active tab: deep brown raised block with a gold underline
     for (i = 0; i < 4; i++) {
         if (sTabBarLabels[i].page == pauseCtx->pageIndex) {
             s32 x = TAB_FIRST_X + i * TAB_WIDTH;
-            KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, 92, 68, 40, alpha);
+            KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, 92, 62, 34, alpha);
             KaleidoScope_TabBarFill(play, x, TAB_BAR_H - 2, x + TAB_WIDTH, TAB_BAR_H, 236, 200, 116, alpha);
         }
     }
 
+    // Hearts at the left end (mini hearts, five per row, up to twenty).
+    {
+        s32 maxHearts = gSaveContext.healthCapacity / 16;
+        s32 h;
+
+        if (maxHearts < 0) {
+            maxHearts = 0;
+        } else if (maxHearts > 20) {
+            maxHearts = 20;
+        }
+        for (h = 0; h < maxHearts; h++) {
+            s32 hx = leftEdge + 3 + (h % 5) * 5;
+            s32 hy = 2 + (h / 5) * 5;
+            bool full = gSaveContext.health >= (h + 1) * 16;
+            bool partial = !full && gSaveContext.health > h * 16;
+            u8 hr = full ? 224 : (partial ? 200 : 92);
+            u8 hg = full ? 52 : (partial ? 110 : 66);
+            u8 hb = full ? 48 : (partial ? 52 : 52);
+
+            KaleidoScope_TabBarFill(play, hx, hy, hx + 2, hy + 2, hr, hg, hb, alpha);
+            KaleidoScope_TabBarFill(play, hx + 2, hy, hx + 4, hy + 2, hr, hg, hb, alpha);
+            KaleidoScope_TabBarFill(play, hx, hy + 2, hx + 4, hy + 3, hr, hg, hb, alpha);
+            KaleidoScope_TabBarFill(play, hx + 1, hy + 3, hx + 3, hy + 4, hr, hg, hb, alpha);
+        }
+    }
+
     // L and R button boxes at the ends
-    KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 74, 56, 34, alpha);
-    KaleidoScope_TabBarFill(play, TAB_FIRST_X + 4 * TAB_WIDTH + 8, 5, TAB_FIRST_X + 4 * TAB_WIDTH + 22, 17, 74, 56, 34,
+    KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 92, 62, 34, alpha);
+    KaleidoScope_TabBarFill(play, TAB_FIRST_X + 4 * TAB_WIDTH + 8, 5, TAB_FIRST_X + 4 * TAB_WIDTH + 22, 17, 92, 62, 34,
                             alpha);
     gDPPipeSync(POLY_OPA_DISP++);
 
@@ -5107,10 +5153,16 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
 
     for (i = 0; i < 4; i++) {
         s32 x = TAB_FIRST_X + i * TAB_WIDTH + (TAB_WIDTH - sTabBarLabels[i].w / 4) / 2;
-        if (sTabBarLabels[i].page == pauseCtx->pageIndex) {
+        bool active = sTabBarLabels[i].page == pauseCtx->pageIndex;
+
+        if (i == 3) {
+            // System tab label drawn with the tab font (no IA8 texture).
+            KaleidoScope_FontDrawCentered(play, "System", (TAB_FIRST_X + i * TAB_WIDTH + TAB_WIDTH / 2) * 4, 6, 92,
+                                          active ? 255 : 74, active ? 244 : 52, active ? 214 : 28, alpha);
+        } else if (active) {
             KaleidoScope_TabBarText(play, sTabBarLabels[i].tex, sTabBarLabels[i].w, x, 7, 255, 244, 214, alpha);
         } else {
-            KaleidoScope_TabBarText(play, sTabBarLabels[i].tex, sTabBarLabels[i].w, x, 7, 190, 176, 146, alpha);
+            KaleidoScope_TabBarText(play, sTabBarLabels[i].tex, sTabBarLabels[i].w, x, 7, 74, 52, 28, alpha);
         }
     }
 
@@ -5507,6 +5559,15 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     hasQty = KaleidoScope_GetItemQty(item, &qty, &maxQty);
 
     OPEN_DISPS(play->state.gfxCtx);
+
+    // Ornate gold frame around the detail panel.
+    KaleidoScope_SetupFillState(play);
+    KaleidoScope_TabBarFill(play, panelL - 4, TAB_BAR_H + 4, panelR + 4, TAB_BAR_H + 6, 150, 112, 62, alpha);
+    KaleidoScope_TabBarFill(play, panelL - 4, SCREEN_HEIGHT - 18, panelR + 4, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
+    KaleidoScope_TabBarFill(play, panelL - 4, TAB_BAR_H + 4, panelL - 2, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
+    KaleidoScope_TabBarFill(play, panelR + 2, TAB_BAR_H + 4, panelR + 4, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
+    KaleidoScope_DrawDiamond(play, centerX, TAB_BAR_H + 5, 3, 190, 150, 84, alpha);
+    KaleidoScope_DrawDiamond(play, centerX, SCREEN_HEIGHT - 17, 3, 190, 150, 84, alpha);
 
     // Icone grande (RGBA32 32x32 ampliado)
     KaleidoScope_SetupFillState(play);
@@ -6316,30 +6377,37 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// ---- Map tab sidebar ----
-#define MAP_SIDEBAR_MAX_BUTTONS 4
+// ---- System tab sidebar (on the Map page) ----
+#define MAP_SIDEBAR_MAX_BUTTONS 6
 // Positions in screen units (320x240). To move everything further left/right, change only MAP_SIDEBAR_X.
 #define MAP_SIDEBAR_X 0
 #define MAP_SIDEBAR_W 104
 #define MAP_SIDEBAR_BTN_X (MAP_SIDEBAR_X + 8)
 #define MAP_SIDEBAR_BTN_W 88
-#define MAP_SIDEBAR_BTN_H 28
-#define MAP_SIDEBAR_BTN_Y0 64
+#define MAP_SIDEBAR_BTN_H 23
+#define MAP_SIDEBAR_BTN_Y0 44
 #define MAP_SIDEBAR_BTN_Y0_CONFIRM 96 // on the confirmation screen the buttons move down to make room for the warning
-#define MAP_SIDEBAR_BTN_STEP 38
+#define MAP_SIDEBAR_BTN_STEP 29
 
 typedef enum {
-    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Journal / Settings
+    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Journal / Special Actions / Settings / Title Screen
     MAP_SIDEBAR_VIEW_SLOTS,   // File 1..3 / Back
     MAP_SIDEBAR_VIEW_CONFIRM, // warning + Load / Cancel
+    MAP_SIDEBAR_VIEW_TITLE,   // Title Screen / Cancel
 } MapSidebarView;
 
 typedef enum {
     MAP_SIDEBAR_SAVE,
     MAP_SIDEBAR_LOAD,
     MAP_SIDEBAR_JOURNAL,
+    MAP_SIDEBAR_SPECIAL,
     MAP_SIDEBAR_SETTINGS,
+    MAP_SIDEBAR_TITLE,
 } MapSidebarMainButton;
+
+// Same soft-reset path as the reset hotkey / debug console.
+void TitleSetup_Init(GameState* gameState);
+static bool sMapSidebarControls = false; // Basic Controls parchment panel open over the map
 
 // Defined in soh/soh/SohGui/Menu.cpp (opens/closes the Ship menu, the same as Esc)
 extern void SohGui_ToggleMenuFromPause(void);
@@ -6367,9 +6435,10 @@ static s32 KaleidoScope_MapSidebarButtonCount(void) {
         case MAP_SIDEBAR_VIEW_SLOTS:
             return 4;
         case MAP_SIDEBAR_VIEW_CONFIRM:
+        case MAP_SIDEBAR_VIEW_TITLE:
             return 2;
         default:
-            return 4;
+            return 6;
     }
 }
 
@@ -6386,12 +6455,18 @@ static s32 KaleidoScope_MapSidebarGetLabels(u8** texs, s32* widths) {
             texs[0] = sSidebarTexLoad, widths[0] = SIDEBAR_TEX_LOAD_W;
             texs[1] = sSidebarTexCancel, widths[1] = SIDEBAR_TEX_CANCEL_W;
             return 2;
+        case MAP_SIDEBAR_VIEW_TITLE:
+            texs[0] = NULL, widths[0] = 0; // Title Screen: font label
+            texs[1] = sSidebarTexCancel, widths[1] = SIDEBAR_TEX_CANCEL_W;
+            return 2;
         default:
             texs[0] = sSidebarTexSave, widths[0] = SIDEBAR_TEX_SAVE_W;
             texs[1] = sSidebarTexLoad, widths[1] = SIDEBAR_TEX_LOAD_W;
             texs[2] = NULL, widths[2] = 0; // Journal: drawn with KaleidoScope_FontDraw
-            texs[3] = sSidebarTexSettings, widths[3] = SIDEBAR_TEX_SETTINGS_W;
-            return 4;
+            texs[3] = NULL, widths[3] = 0; // Special Actions: font label
+            texs[4] = sSidebarTexSettings, widths[4] = SIDEBAR_TEX_SETTINGS_W;
+            texs[5] = NULL, widths[5] = 0; // Title Screen: font label
+            return 6;
     }
 }
 
@@ -6499,12 +6574,21 @@ void KaleidoScope_MapSidebarLoadSlot(PlayState* play, s32 slot) {
 static bool KaleidoScope_MapSidebarHandleBack(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
 
-    if (!KaleidoScope_IsTabbedMapPage(pauseCtx) || !KaleidoScope_MapSidebarHasFocus(pauseCtx) ||
-        sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN) {
+    if (!KaleidoScope_IsTabbedMapPage(pauseCtx)) {
+        return false;
+    }
+    if (sMapSidebarControls) {
+        sMapSidebarControls = false;
+        KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+        return true;
+    }
+    if (!KaleidoScope_MapSidebarHasFocus(pauseCtx) || sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN) {
         return false;
     }
 
-    if (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM) {
+    if (sMapSidebarView == MAP_SIDEBAR_VIEW_TITLE) {
+        KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, MAP_SIDEBAR_TITLE);
+    } else if (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM) {
         KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_SLOTS, sMapSidebarSlot);
     } else {
         KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, MAP_SIDEBAR_LOAD);
@@ -6525,6 +6609,9 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
         // The cursor went back to the map: next time the sidebar is entered it starts at the main menu
         KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, 0);
         return;
+    }
+    if (sMapSidebarView != MAP_SIDEBAR_VIEW_MAIN) {
+        sMapSidebarControls = false;
     }
 
     count = KaleidoScope_MapSidebarButtonCount();
@@ -6579,10 +6666,31 @@ static void KaleidoScope_MapSidebarActivate(PlayState* play) {
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                     QuestLog_OpenFromPause();
                     break;
+                case MAP_SIDEBAR_SPECIAL:
+                    KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                    sMapSidebarControls = !sMapSidebarControls;
+                    break;
                 case MAP_SIDEBAR_SETTINGS:
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                     SohGui_ToggleMenuFromPause();
                     break;
+                case MAP_SIDEBAR_TITLE:
+                    KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                    KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_TITLE, 1); // starts on Cancel
+                    break;
+            }
+            break;
+
+        case MAP_SIDEBAR_VIEW_TITLE:
+            if (sMapSidebarIndex == 0) {
+                KaleidoScope_MapSidebarSfx(NA_SE_SY_FSEL_DECIDE_L);
+                sMapSidebarControls = false;
+                KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, 0);
+                SET_NEXT_GAMESTATE(&play->state, TitleSetup_Init, GameState);
+                play->state.running = false;
+            } else {
+                KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, MAP_SIDEBAR_TITLE);
             }
             break;
 
@@ -6610,12 +6718,30 @@ static void KaleidoScope_MapSidebarActivate(PlayState* play) {
     }
 }
 
+static const char* KaleidoScope_SidebarFontLabel(s32 i) {
+    bool id = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+
+    if (sMapSidebarView == MAP_SIDEBAR_VIEW_TITLE) {
+        return id ? "Layar Judul" : "Title Screen";
+    }
+    switch (i) {
+        case MAP_SIDEBAR_JOURNAL:
+            return id ? "Jurnal" : "Journal";
+        case MAP_SIDEBAR_SPECIAL:
+            return id ? "Aksi Spesial" : "Special Actions";
+        case MAP_SIDEBAR_TITLE:
+            return id ? "Layar Judul" : "Title Screen";
+        default:
+            return "";
+    }
+}
+
 static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     u8* texs[MAP_SIDEBAR_MAX_BUTTONS];
     s32 texW[MAP_SIDEBAR_MAX_BUTTONS];
-    bool disabled[MAP_SIDEBAR_MAX_BUTTONS] = { false, false, false, false };
+    bool disabled[MAP_SIDEBAR_MAX_BUTTONS] = { false, false, false, false, false, false };
     s32 count;
     s32 selected;
     s32 y0Base;
@@ -6630,7 +6756,9 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     count = KaleidoScope_MapSidebarGetLabels(texs, texW);
     // Highlights the button only when the sidebar has focus
     selected = KaleidoScope_MapSidebarHasFocus(pauseCtx) ? sMapSidebarIndex : -1;
-    y0Base = (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM) ? MAP_SIDEBAR_BTN_Y0_CONFIRM : MAP_SIDEBAR_BTN_Y0;
+    y0Base = (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM || sMapSidebarView == MAP_SIDEBAR_VIEW_TITLE)
+                 ? MAP_SIDEBAR_BTN_Y0_CONFIRM
+                 : MAP_SIDEBAR_BTN_Y0;
 
     if (sMapSidebarView == MAP_SIDEBAR_VIEW_SLOTS) {
         for (i = 0; i < 3; i++) {
@@ -6642,32 +6770,60 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
 
     KaleidoScope_SetupFillState(play);
 
-    // Dark left panel
-    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X, TAB_BAR_H + 10, MAP_SIDEBAR_X + MAP_SIDEBAR_W, SCREEN_HEIGHT - 16, 16,
-                            12, 10, (u8)(alpha * 200 / 255));
+    // Carved dark-brown panel with a gold inner frame.
+    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X, TAB_BAR_H + 8, MAP_SIDEBAR_X + MAP_SIDEBAR_W, SCREEN_HEIGHT - 14, 34,
+                            24, 16, (u8)(alpha * 225 / 255));
+    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X + 3, TAB_BAR_H + 11, MAP_SIDEBAR_X + MAP_SIDEBAR_W - 3,
+                            TAB_BAR_H + 12, 150, 112, 62, alpha);
+    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X + MAP_SIDEBAR_W - 4, TAB_BAR_H + 11,
+                            MAP_SIDEBAR_X + MAP_SIDEBAR_W - 3, SCREEN_HEIGHT - 17, 150, 112, 62, alpha);
+    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X + 3, SCREEN_HEIGHT - 18, MAP_SIDEBAR_X + MAP_SIDEBAR_W - 3,
+                            SCREEN_HEIGHT - 17, 150, 112, 62, alpha);
 
     for (i = 0; i < count; i++) {
         s32 x0 = MAP_SIDEBAR_BTN_X;
         s32 y0 = y0Base + i * MAP_SIDEBAR_BTN_STEP;
         s32 x1 = x0 + MAP_SIDEBAR_BTN_W;
         s32 y1 = y0 + MAP_SIDEBAR_BTN_H;
+        s32 band;
 
-        if (i == selected) {
-            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 92, 68, 40, alpha);
-            KaleidoScope_TabBarFill(play, x0, y0, x0 + 3, y1, 236, 200, 116, alpha); // barra dourada
-        } else if (disabled[i]) {
-            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 28, 22, 18, alpha);
-        } else {
-            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 46, 34, 24, alpha);
+        // Divider between Load and the rest of the system menu.
+        if (sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN && i == MAP_SIDEBAR_JOURNAL) {
+            KaleidoScope_TabBarFill(play, x0 + 6, y0 - 4, x1 - 6, y0 - 3, 150, 112, 62, alpha);
+            KaleidoScope_DrawDiamond(play, (x0 + x1) / 2, y0 - 4, 2, 190, 150, 84, alpha);
         }
-        // 1-unit border (top, bottom and right)
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 120, 92, 52, alpha);
-        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 120, 92, 52, alpha);
-        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 120, 92, 52, alpha);
+        // Tan parchment button, lighter at the top.
+        for (band = 0; band < 3; band++) {
+            s32 by0 = y0 + MAP_SIDEBAR_BTN_H * band / 3;
+            s32 by1 = y0 + MAP_SIDEBAR_BTN_H * (band + 1) / 3;
 
+            if (disabled[i]) {
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, 62, 50, 38, alpha);
+            } else if (i == selected) {
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(196 - band * 16), (u8)(158 - band * 14),
+                                        (u8)(100 - band * 10), alpha);
+            } else {
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(158 - band * 14), (u8)(122 - band * 12),
+                                        (u8)(76 - band * 8), alpha);
+            }
+        }
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 96, 66, 34, alpha);
+        if (i == selected) {
+            // Bright selection glow frame, as in the reference menu.
+            KaleidoScope_TabBarFill(play, x0 - 2, y0 - 2, x1 + 2, y0, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x0 - 2, y1, x1 + 2, y1 + 2, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x0 - 2, y0, x0, y1, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x1, y0, x1 + 2, y1, 255, 252, 240, alpha);
+        }
+        if (sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN && i == MAP_SIDEBAR_SPECIAL && sMapSidebarControls) {
+            KaleidoScope_TabBarFill(play, x1 - 12, y0 + 3, x1 - 5, y0 + 8, 236, 200, 116, alpha);
+        }
         // Gold marker on the file currently in use
         if (sMapSidebarView == MAP_SIDEBAR_VIEW_SLOTS && i < 3 && i == gSaveContext.fileNum) {
-            KaleidoScope_TabBarFill(play, x1 - 12, y0 + 11, x1 - 6, y0 + 17, 236, 200, 116, alpha);
+            KaleidoScope_TabBarFill(play, x1 - 12, y0 + 8, x1 - 6, y0 + 14, 236, 200, 116, alpha);
         }
     }
     gDPPipeSync(POLY_OPA_DISP++);
@@ -6678,23 +6834,26 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
 
     for (i = 0; i < count; i++) {
-        s32 x = MAP_SIDEBAR_BTN_X + 10;
         s32 y = y0Base + i * MAP_SIDEBAR_BTN_STEP + (MAP_SIDEBAR_BTN_H - TAB_TEX_H / 4) / 2;
-        if (texs[i] == NULL) { // Journal
-            const char* label = (gSaveContext.language == LANGUAGE_INDONESIAN_SETTING) ? "Jurnal" : "Journal";
-            s32 labelY = y0Base + i * MAP_SIDEBAR_BTN_STEP + 8;
 
-            if (i == selected) {
-                KaleidoScope_FontDraw(play, label, -1, x * 4, labelY, 110, 255, 244, 214, alpha);
-            } else {
-                KaleidoScope_FontDraw(play, label, -1, x * 4, labelY, 110, 190, 176, 146, alpha);
+        if (texs[i] == NULL) { // font label, centred on the button
+            const char* label = KaleidoScope_SidebarFontLabel(i);
+            s32 labelY = y0Base + i * MAP_SIDEBAR_BTN_STEP + 6;
+            s32 sc = 92;
+
+            while (sc > 54 && KaleidoScope_FontWidthQ(label, -1, sc) > (MAP_SIDEBAR_BTN_W - 8) * 4) {
+                sc -= 6;
             }
-        } else if (i == selected) {
-            KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 255, 244, 214, alpha);
-        } else if (disabled[i]) {
-            KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 100, 88, 72, alpha);
+            KaleidoScope_FontDrawCentered(play, label, (MAP_SIDEBAR_BTN_X + MAP_SIDEBAR_BTN_W / 2) * 4, labelY, sc,
+                                          62, 42, 22, alpha);
         } else {
-            KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 190, 176, 146, alpha);
+            s32 x = MAP_SIDEBAR_BTN_X + (MAP_SIDEBAR_BTN_W - texW[i] / 4) / 2;
+
+            if (disabled[i]) {
+                KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 110, 96, 78, alpha);
+            } else {
+                KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 62, 42, 22, alpha);
+            }
         }
     }
 
@@ -6705,7 +6864,78 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
         KaleidoScope_TabBarText(play, sSidebarTexWarn2, SIDEBAR_TEX_WARN2_W, MAP_SIDEBAR_BTN_X + 2, 70, 236, 200, 116,
                                 alpha);
     }
+    if (sMapSidebarView == MAP_SIDEBAR_VIEW_TITLE) {
+        const char* warn = (gSaveContext.language == LANGUAGE_INDONESIAN_SETTING)
+                               ? "Kembali ke layar judul?"
+                               : "Return to the title screen?";
 
+        KaleidoScope_FontDrawCentered(play, warn, (MAP_SIDEBAR_X + MAP_SIDEBAR_W / 2) * 4, 62, 72, 236, 200, 116,
+                                      alpha);
+    }
+
+    CLOSE_DISPS(play->state.gfxCtx);
+}
+
+// Basic Controls parchment panel (Special Actions), drawn over the map.
+// Function names only, so the guide stays true for touch and gamepad alike;
+// exact bindings live in Settings > Controls.
+static void KaleidoScope_DrawBasicControls(PlayState* play) {
+    static const char* rowsEn[10][2] = {
+        { "Move", "Left stick / touch stick" },   { "Target", "Hold target button" },
+        { "Action", "A button" },                 { "Back / Jump", "B button" },
+        { "Attack", "Sword button" },             { "Use Item", "Item buttons" },
+        { "Quick Select Items", "Hold quick-select" }, { "Open Map", "Map button / System tab" },
+        { "Play Ocarina", "Ocarina item" },       { "Talk to Navi", "Navi button" },
+    };
+    static const char* rowsId[10][2] = {
+        { "Bergerak", "Stick kiri / stick sentuh" }, { "Target", "Tahan tombol target" },
+        { "Aksi", "Tombol A" },                      { "Kembali / Lompat", "Tombol B" },
+        { "Serang", "Tombol pedang" },               { "Pakai Item", "Tombol item" },
+        { "Pilih Item Cepat", "Tahan quick-select" }, { "Buka Peta", "Tombol peta / tab System" },
+        { "Main Ocarina", "Item ocarina" },          { "Bicara ke Navi", "Tombol Navi" },
+    };
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 x0 = MAP_SIDEBAR_X + MAP_SIDEBAR_W + 12;
+    s32 x1 = rightEdge - 10;
+    s32 y0 = 36;
+    s32 y1 = 214;
+    s32 band;
+    s32 i;
+    bool id = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+
+    if (!sMapSidebarControls || x1 - x0 < 150) {
+        return;
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+    for (band = 0; band < 6; band++) {
+        KaleidoScope_TabBarFill(play, x0, y0 + (y1 - y0) * band / 6, x1, y0 + (y1 - y0) * (band + 1) / 6,
+                                (u8)(222 - band * 10), (u8)(190 - band * 12), (u8)(138 - band * 10),
+                                (u8)(alpha * 242 / 255));
+    }
+    KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 2, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, x0, y1 - 2, x1, y1, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, x0, y0, x0 + 2, y1, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, x1 - 2, y0, x1, y1, 96, 66, 34, alpha);
+    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 - 52, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 + 52, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_FontDrawCentered(play, id ? "Kontrol Dasar" : "Basic Controls", (x0 + x1) * 2, y0 + 7, 104, 62, 42,
+                                  22, alpha);
+    for (i = 0; i < 10; i++) {
+        s32 ry = y0 + 28 + i * 15;
+        const char* fn = id ? rowsId[i][0] : rowsEn[i][0];
+        const char* how = id ? rowsId[i][1] : rowsEn[i][1];
+
+        if (i % 2 == 0) {
+            KaleidoScope_TabBarFill(play, x0 + 8, ry - 2, x1 - 8, ry + 11, 196, 158, 102, (u8)(alpha * 120 / 255));
+        }
+        KaleidoScope_FontDraw(play, fn, -1, (x0 + 14) * 4, ry, 74, 62, 42, 22, alpha);
+        KaleidoScope_FontDraw(play, how, -1, (x0 + (x1 - x0) / 2) * 4, ry, 68, 96, 66, 34, alpha);
+    }
+    KaleidoScope_FontDrawCentered(play, id ? "Back / tap panel untuk tutup" : "Back / tap panel to close",
+                                  (x0 + x1) * 2, y1 - 13, 62, 122, 98, 66, alpha);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -7822,6 +8052,13 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
 
             // MapView owns tap/drag/pinch on the map area and its buttons;
             // tab bar / sidebar events fall through to the gesture below.
+            if (pauseCtx->pageIndex == PAUSE_MAP && sMapSidebarControls && x >= MAP_SIDEBAR_X + MAP_SIDEBAR_W) {
+                // Tap on the Basic Controls panel closes it; never a marker.
+                if (phase == TOUCH_PHASE_UP) {
+                    sMapSidebarControls = false;
+                }
+                continue;
+            }
             if (pauseCtx->pageIndex == PAUSE_MAP) {
                 s32 mapResult = KaleidoScope_MapViewPointer(play, 0, x, y, phase, pointerId);
 
@@ -8182,6 +8419,7 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && pauseCtx->state == 6 && KaleidoScope_IsTabbedMapPage(pauseCtx)) {
             KaleidoScope_MapViewSetDungeon(sInDungeonScene);
             KaleidoScope_MapViewDrawOverlay(play, 0);
+            KaleidoScope_DrawBasicControls(play);
         }
 
         // Equipment name inside the oval (equipment page with menu open)
