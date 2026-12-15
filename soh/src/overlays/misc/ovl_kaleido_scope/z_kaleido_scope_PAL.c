@@ -5153,36 +5153,45 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
     gDPSetRenderMode(POLY_OPA_DISP++, G_RM_CLD_SURF, G_RM_CLD_SURF2);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
 
-    // Parchment bar: warm tan bands settling into sepia, with a scalloped
-    // ornate edge hanging below it (code-drawn, no copied artwork).
+    // Dark-brown tab bar (reference remake menu): near-black brown bands, a
+    // thin gold rule under it and a small scalloped ornament hanging below
+    // the rule (code-drawn, no copied artwork).
     {
         s32 band;
         s32 sx;
 
         for (band = 0; band < 4; band++) {
             KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H * band / 4, rightEdge, TAB_BAR_H * (band + 1) / 4,
-                                    (u8)(198 - band * 22), (u8)(160 - band * 20), (u8)(104 - band * 14), alpha);
+                                    (u8)(52 - band * 6), (u8)(38 - band * 5), (u8)(24 - band * 3), alpha);
         }
-        KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 2, 110, 78, 40, alpha);
-        for (sx = leftEdge + 4; sx < rightEdge - 4; sx += 14) {
-            // Scallop: a small hanging diamond under the bar.
-            KaleidoScope_TabBarFill(play, sx, TAB_BAR_H + 2, sx + 7, TAB_BAR_H + 4, 150, 112, 62, alpha);
-            KaleidoScope_TabBarFill(play, sx + 2, TAB_BAR_H + 4, sx + 5, TAB_BAR_H + 6, 150, 112, 62, alpha);
-            KaleidoScope_TabBarFill(play, sx + 3, TAB_BAR_H + 6, sx + 4, TAB_BAR_H + 7, 110, 78, 40, alpha);
+        KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 1, 168, 128, 72, alpha);
+        for (sx = leftEdge + 6; sx < rightEdge - 6; sx += 18) {
+            // Scallop: a small hanging diamond under the gold rule.
+            KaleidoScope_TabBarFill(play, sx, TAB_BAR_H + 1, sx + 5, TAB_BAR_H + 3, 120, 90, 50, alpha);
+            KaleidoScope_TabBarFill(play, sx + 1, TAB_BAR_H + 3, sx + 4, TAB_BAR_H + 5, 120, 90, 50, alpha);
+            KaleidoScope_TabBarFill(play, sx + 2, TAB_BAR_H + 5, sx + 3, TAB_BAR_H + 6, 88, 64, 36, alpha);
         }
     }
 
-    // Active tab: deep brown raised block with a gold underline
+    // Active tab: lighter brown raised block with a bright gold underline
     for (i = 0; i < TAB_BAR_COUNT; i++) {
         if (KaleidoScope_TabIsActive(i, pauseCtx)) {
             s32 x = TAB_FIRST_X + i * TAB_WIDTH;
-            KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, 92, 62, 34, alpha);
-            KaleidoScope_TabBarFill(play, x, TAB_BAR_H - 2, x + TAB_WIDTH, TAB_BAR_H, 236, 200, 116, alpha);
+            s32 band;
+
+            for (band = 0; band < 4; band++) {
+                KaleidoScope_TabBarFill(play, x, TAB_BAR_H * band / 4, x + TAB_WIDTH, TAB_BAR_H * (band + 1) / 4,
+                                        (u8)(122 - band * 10), (u8)(88 - band * 8), (u8)(48 - band * 5), alpha);
+            }
+            KaleidoScope_TabBarFill(play, x, TAB_BAR_H - 2, x + TAB_WIDTH, TAB_BAR_H, 240, 204, 120, alpha);
         }
     }
 
-    // Hearts at the left end (mini hearts, five per row, up to twenty).
+    // Hearts at the top-left, just below the tab bar (as in the reference),
+    // ten per row, up to twenty. Code-drawn heart silhouette with a dark
+    // outline and a small highlight; no copied artwork.
     {
+        static const u8 sHeartRows[7] = { 0x36, 0x7F, 0x7F, 0x3E, 0x1C, 0x08, 0x00 };
         s32 maxHearts = gSaveContext.healthCapacity / 16;
         s32 h;
 
@@ -5192,25 +5201,42 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
             maxHearts = 20;
         }
         for (h = 0; h < maxHearts; h++) {
-            s32 hx = leftEdge + 3 + (h % 5) * 5;
-            s32 hy = 2 + (h / 5) * 5;
+            s32 hx = leftEdge + 7 + (h % 10) * 9;
+            s32 hy = TAB_BAR_H + 4 + (h / 10) * 9;
             bool full = gSaveContext.health >= (h + 1) * 16;
             bool partial = !full && gSaveContext.health > h * 16;
-            u8 hr = full ? 224 : (partial ? 200 : 92);
-            u8 hg = full ? 52 : (partial ? 110 : 66);
-            u8 hb = full ? 48 : (partial ? 52 : 52);
+            u8 hr = full ? 232 : (partial ? 214 : 84);
+            u8 hg = full ? 54 : (partial ? 116 : 58);
+            u8 hb = full ? 48 : (partial ? 54 : 48);
+            s32 row;
 
-            KaleidoScope_TabBarFill(play, hx, hy, hx + 2, hy + 2, hr, hg, hb, alpha);
-            KaleidoScope_TabBarFill(play, hx + 2, hy, hx + 4, hy + 2, hr, hg, hb, alpha);
-            KaleidoScope_TabBarFill(play, hx, hy + 2, hx + 4, hy + 3, hr, hg, hb, alpha);
-            KaleidoScope_TabBarFill(play, hx + 1, hy + 3, hx + 3, hy + 4, hr, hg, hb, alpha);
+            // Dark outline pass (silhouette grown by one unit), then the fill.
+            for (row = 0; row < 6; row++) {
+                s32 x0 = hx;
+                s32 x1 = hx + 7;
+
+                while (x0 < hx + 7 && !(sHeartRows[row] & (0x40 >> (x0 - hx)))) {
+                    x0++;
+                }
+                while (x1 > hx && !(sHeartRows[row] & (0x40 >> (x1 - hx - 1)))) {
+                    x1--;
+                }
+                KaleidoScope_TabBarFill(play, x0 - 1, hy + row, x1 + 1, hy + row + 1, 24, 12, 10, alpha);
+                KaleidoScope_TabBarFill(play, x0, hy + row, x1, hy + row + 1, hr, hg, hb, alpha);
+            }
+            if (full || partial) {
+                KaleidoScope_TabBarFill(play, hx + 1, hy + 1, hx + 3, hy + 2, 255, 170, 150, alpha);
+            }
         }
     }
 
-    // L and R button boxes at the ends
-    KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 92, 62, 34, alpha);
+    // L and R button boxes at the ends: dark fill, thin gold border
+    KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, 27, 6, 39, 16, 58, 42, 26, alpha);
     KaleidoScope_TabBarFill(play, TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 8, 5,
-                            TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 22, 17, 92, 62, 34, alpha);
+                            TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 22, 17, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 9, 6,
+                            TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 21, 16, 58, 42, 26, alpha);
     gDPPipeSync(POLY_OPA_DISP++);
 
     // Graphics state for IA8 textures colored by the primary color
@@ -5229,7 +5255,7 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
         }
         KaleidoScope_FontDrawCentered(play, sTabBarLabels[i].label,
                                       (TAB_FIRST_X + i * TAB_WIDTH + TAB_WIDTH / 2) * 4, 6, sc,
-                                      active ? 255 : 74, active ? 244 : 52, active ? 214 : 28, alpha);
+                                      active ? 255 : 216, active ? 248 : 196, active ? 228 : 158, alpha);
     }
 
     KaleidoScope_TabBarText(play, sTabTexBtnL, 24, 26 + (14 - 24 / 4) / 2, 5 + (12 - TAB_TEX_H / 4) / 2 + 1, 236, 226,
@@ -5606,9 +5632,9 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     u16 item = pauseCtx->cursorItem[PAUSE_ITEM];
     bool hasItem = (pauseCtx->cursorSpecialPos == 0) && (item != PAUSE_ITEM_NONE) && (item != ITEM_NONE) &&
                    (item < ARRAY_COUNT(gItemIcons));
-    s32 iconSize = (panelW - 16 < 64) ? (panelW - 16) : 64;
+    s32 iconSize = (panelW - 16 < 76) ? (panelW - 16) : 76;
     s32 iconX = centerX - iconSize / 2;
-    s32 iconY = TAB_BAR_H + 8;
+    s32 iconY = TAB_BAR_H + 16;
     s32 nameY = iconY + iconSize + 2;
     const TabItemText* text;
     s32 qty = 0;
@@ -5617,7 +5643,27 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
     char qtyStr[16];
     char maxStr[16];
 
-    if (panelW < 40 || !hasItem) {
+    if (panelW < 40) {
+        return;
+    }
+    if (!hasItem) {
+        // Empty slot: a faint code-drawn Triforce ornament in the black
+        // panel instead of a blank void (three triangles of filled rows).
+        s32 ty = TAB_BAR_H + 62;
+        s32 row;
+
+        KaleidoScope_SetupFillState(play);
+        for (row = 0; row < 12; row++) {
+            s32 hw = row / 2 + 1;
+
+            KaleidoScope_TabBarFill(play, centerX - hw, ty + row, centerX + hw + 1, ty + row + 1, 92, 70, 40,
+                                    (u8)(alpha * 160 / 255));
+            KaleidoScope_TabBarFill(play, centerX - 13 - hw, ty + 12 + row, centerX - 13 + hw + 1, ty + 13 + row, 92,
+                                    70, 40, (u8)(alpha * 160 / 255));
+            KaleidoScope_TabBarFill(play, centerX + 13 - hw, ty + 12 + row, centerX + 13 + hw + 1, ty + 13 + row, 92,
+                                    70, 40, (u8)(alpha * 160 / 255));
+        }
+        KaleidoScope_DrawDiamond(play, centerX, ty + 44, 2, 120, 92, 52, alpha);
         return;
     }
 
@@ -5626,14 +5672,23 @@ static void KaleidoScope_DrawItemDetailPanel(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // Ornate gold frame around the detail panel.
+    // No frame: the reference detail panel is plain black; only a soft
+    // radial glow behind the large icon separates it from the void.
     KaleidoScope_SetupFillState(play);
-    KaleidoScope_TabBarFill(play, panelL - 4, TAB_BAR_H + 4, panelR + 4, TAB_BAR_H + 6, 150, 112, 62, alpha);
-    KaleidoScope_TabBarFill(play, panelL - 4, SCREEN_HEIGHT - 18, panelR + 4, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
-    KaleidoScope_TabBarFill(play, panelL - 4, TAB_BAR_H + 4, panelL - 2, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
-    KaleidoScope_TabBarFill(play, panelR + 2, TAB_BAR_H + 4, panelR + 4, SCREEN_HEIGHT - 16, 150, 112, 62, alpha);
-    KaleidoScope_DrawDiamond(play, centerX, TAB_BAR_H + 5, 3, 190, 150, 84, alpha);
-    KaleidoScope_DrawDiamond(play, centerX, SCREEN_HEIGHT - 17, 3, 190, 150, 84, alpha);
+    {
+        s32 glowR = iconSize / 2 + 10;
+        s32 gy;
+
+        for (gy = -glowR; gy <= glowR; gy += 2) {
+            s32 hw = (s32)(glowR * sqrtf(1.0f - (f32)(gy * gy) / (f32)(glowR * glowR)));
+            u8 ga = (u8)(alpha * (glowR - abs(gy)) * 26 / (glowR * 255));
+
+            if (hw > 0 && ga > 0) {
+                KaleidoScope_TabBarFill(play, centerX - hw, iconY + iconSize / 2 + gy, centerX + hw,
+                                        iconY + iconSize / 2 + gy + 2, 150, 118, 70, ga);
+            }
+        }
+    }
 
     // Icone grande (RGBA32 32x32 ampliado)
     KaleidoScope_SetupFillState(play);
@@ -6030,7 +6085,7 @@ static void KaleidoScope_DrawFooterBadge(PlayState* play, s32 cx, s32 cy, u8 alp
     s32 i;
 
     for (i = 0; i < 11; i++) {
-        KaleidoScope_TabBarFill(play, cx - sHalf[i], cy - 5 + i, cx + sHalf[i] + 1, cy - 4 + i, 74, 56, 34, alpha);
+        KaleidoScope_TabBarFill(play, cx - sHalf[i], cy - 5 + i, cx + sHalf[i] + 1, cy - 4 + i, 110, 84, 48, alpha);
     }
 }
 
@@ -6052,9 +6107,11 @@ static void KaleidoScope_DrawFooterHints(PlayState* play) {
     s32 badgeBx = x2 + backW + gap + 5;
     s32 hintW;
 
-    // Translucent dark strip behind the hints
+    // Translucent black strip behind the hints, thin gold rule on top
     KaleidoScope_SetupFillState(play);
-    KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, SCREEN_HEIGHT, 18, 13, 10, (u8)(alpha * 7 / 10));
+    KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, SCREEN_HEIGHT, 8, 6, 5, (u8)(alpha * 8 / 10));
+    KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, FOOTER_STRIP_T + 1, 140, 108, 62,
+                            (u8)(alpha * 3 / 4));
     KaleidoScope_DrawFooterBadge(play, badgeAx, cy, alpha);
     KaleidoScope_DrawFooterBadge(play, badgeBx, cy, alpha);
 
@@ -6082,10 +6139,13 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
 
     KaleidoScope_SetupFillState(play);
 
-    // Base marrom e veios horizontais
-    KaleidoScope_TabBarFill(play, l, 0, r, SCREEN_HEIGHT, 58, 42, 28, alpha);
-    for (y = TAB_BAR_H + 2; y < SCREEN_HEIGHT; y += 6) {
-        KaleidoScope_TabBarFill(play, l, y, r, y + 2, 0, 0, 0, (u8)(alpha * 22 / 255));
+    // Dark-brown base with fine horizontal grain, as in the reference
+    KaleidoScope_TabBarFill(play, l, 0, r, SCREEN_HEIGHT, 46, 33, 21, alpha);
+    for (y = TAB_BAR_H + 2; y < SCREEN_HEIGHT; y += 4) {
+        KaleidoScope_TabBarFill(play, l, y, r, y + 1, 0, 0, 0, (u8)(alpha * 30 / 255));
+    }
+    for (y = TAB_BAR_H + 10; y < SCREEN_HEIGHT; y += 16) {
+        KaleidoScope_TabBarFill(play, l, y, r, y + 1, 128, 96, 58, (u8)(alpha * 16 / 255));
     }
 
     // Vignette at the top and bottom
@@ -6101,7 +6161,7 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
             u8 a = (u8)(alpha * ((i + 1) * 36) / 255);
             KaleidoScope_TabBarFill(play, panelX - 18 + i * 3, 0, panelX - 15 + i * 3, SCREEN_HEIGHT, 0, 0, 0, a);
         }
-        KaleidoScope_TabBarFill(play, panelX, 0, r, SCREEN_HEIGHT, 6, 6, 9, alpha);
+        KaleidoScope_TabBarFill(play, panelX, 0, r, SCREEN_HEIGHT, 5, 5, 7, alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
 
@@ -6256,7 +6316,7 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
     static const struct {
         s16 r;
         u8 cr, cg, cb;
-    } sHexLayers[4] = { { 78, 132, 102, 58 }, { 76, 92, 70, 46 }, { 64, 126, 98, 60 }, { 63, 82, 62, 40 } };
+    } sHexLayers[4] = { { 78, 140, 108, 62 }, { 76, 74, 55, 36 }, { 64, 120, 92, 54 }, { 63, 62, 46, 30 } };
     PauseContext* pauseCtx = &play->pauseCtx;
     s32 l = OTRGetRectDimensionFromLeftEdge(0);
     s16 selected = (pauseCtx->cursorSpecialPos == 0) ? pauseCtx->cursorSlot[PAUSE_QUEST] : -1;
@@ -6331,13 +6391,17 @@ static void KaleidoScope_DrawQuestFrames(PlayState* play, u8 alpha) {
         owned = KaleidoScope_IsQuestSlotOwned(slot);
 
         if (slot == selected) {
+            // Selected: bright gold fill ring inside a white outline, as in
+            // the reference slot language.
             KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 + 16, 255, 226, 140, (u8)(alpha * 90 / 255));
-            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 + 8, 255, 232, 150, alpha);
+            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 + 8, 255, 252, 240, alpha);
+            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4, 196, 144, 32, alpha);
         } else {
-            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 + 8, 22, 15, 10, alpha);
+            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 + 4, owned ? 140 : 84, owned ? 110 : 66,
+                                    owned ? 64 : 44, alpha);
+            KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4, 24, 18, 13, alpha);
         }
-        KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4, owned ? 176 : 112, owned ? 138 : 86, owned ? 78 : 54, alpha);
-        KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 - 8, owned ? 40 : 34, owned ? 29 : 25, owned ? 20 : 18,
+        KaleidoScope_QuestDiscQ(play, sxq, syq, ring * 4 - 8, owned ? 34 : 28, owned ? 25 : 21, owned ? 17 : 15,
                                 alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
@@ -6837,9 +6901,9 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
 
     KaleidoScope_SetupFillState(play);
 
-    // Carved dark-brown panel with a gold inner frame.
-    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X, TAB_BAR_H + 8, MAP_SIDEBAR_X + MAP_SIDEBAR_W, SCREEN_HEIGHT - 14, 34,
-                            24, 16, (u8)(alpha * 225 / 255));
+    // Near-black brown panel with a thin gold inner frame.
+    KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X, TAB_BAR_H + 8, MAP_SIDEBAR_X + MAP_SIDEBAR_W, SCREEN_HEIGHT - 14, 18,
+                            13, 9, (u8)(alpha * 235 / 255));
     KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X + 3, TAB_BAR_H + 11, MAP_SIDEBAR_X + MAP_SIDEBAR_W - 3,
                             TAB_BAR_H + 12, 150, 112, 62, alpha);
     KaleidoScope_TabBarFill(play, MAP_SIDEBAR_X + MAP_SIDEBAR_W - 4, TAB_BAR_H + 11,
@@ -6859,25 +6923,26 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
             KaleidoScope_TabBarFill(play, x0 + 6, y0 - 4, x1 - 6, y0 - 3, 150, 112, 62, alpha);
             KaleidoScope_DrawDiamond(play, (x0 + x1) / 2, y0 - 4, 2, 190, 150, 84, alpha);
         }
-        // Tan parchment button, lighter at the top.
+        // Dark slot-like button; the selected one is bright gold, as in
+        // the reference slot language.
         for (band = 0; band < 3; band++) {
             s32 by0 = y0 + MAP_SIDEBAR_BTN_H * band / 3;
             s32 by1 = y0 + MAP_SIDEBAR_BTN_H * (band + 1) / 3;
 
             if (disabled[i]) {
-                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, 62, 50, 38, alpha);
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, 34, 27, 20, alpha);
             } else if (i == selected) {
-                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(196 - band * 16), (u8)(158 - band * 14),
-                                        (u8)(100 - band * 10), alpha);
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(204 - band * 12), (u8)(152 - band * 10),
+                                        (u8)(44 - band * 6), alpha);
             } else {
-                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(158 - band * 14), (u8)(122 - band * 12),
-                                        (u8)(76 - band * 8), alpha);
+                KaleidoScope_TabBarFill(play, x0, by0, x1, by1, (u8)(56 - band * 6), (u8)(41 - band * 5),
+                                        (u8)(27 - band * 3), alpha);
             }
         }
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 140, 108, 62, alpha);
         if (i == selected) {
             // Bright selection glow frame, as in the reference menu.
             KaleidoScope_TabBarFill(play, x0 - 2, y0 - 2, x1 + 2, y0, 255, 252, 240, alpha);
@@ -6915,14 +6980,17 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
                 sc -= 6;
             }
             KaleidoScope_FontDrawCentered(play, label, (MAP_SIDEBAR_BTN_X + MAP_SIDEBAR_BTN_W / 2) * 4, labelY, sc,
-                                          62, 42, 22, alpha);
+                                          (i == selected) ? 48 : 236, (i == selected) ? 32 : 226,
+                                          (i == selected) ? 16 : 196, alpha);
         } else {
             s32 x = MAP_SIDEBAR_BTN_X + (MAP_SIDEBAR_BTN_W - texW[i] / 4) / 2;
 
             if (disabled[i]) {
                 KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 110, 96, 78, alpha);
+            } else if (i == selected) {
+                KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 48, 32, 16, alpha);
             } else {
-                KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 62, 42, 22, alpha);
+                KaleidoScope_TabBarText(play, texs[i], texW[i], x, y, 236, 226, 196, alpha);
             }
         }
     }
@@ -7057,21 +7125,20 @@ static void KaleidoScope_DrawControlList(PlayState* play) {
 
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
-    // Parchment panel, warm tan settling into sepia, brown frame.
+    // Black-brown panel like the item detail panel, thin gold frame.
     for (band = 0; band < 6; band++) {
         KaleidoScope_TabBarFill(play, x0, y0 + (y1 - y0) * band / 6, x1, y0 + (y1 - y0) * (band + 1) / 6,
-                                (u8)(222 - band * 10), (u8)(190 - band * 12), (u8)(138 - band * 10),
-                                (u8)(alpha * 242 / 255));
+                                (u8)(26 - band * 2), (u8)(19 - band * 2), (u8)(13 - band), (u8)(alpha * 242 / 255));
     }
-    KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 2, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, x0, y1 - 2, x1, y1, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, x0, y0, x0 + 2, y1, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, x1 - 2, y0, x1, y1, 96, 66, 34, alpha);
-    KaleidoScope_DrawDiamond(play, padCx - 58, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_DrawDiamond(play, padCx + 58, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_FontDrawCentered(play, id ? "Kontrol" : "Control", padCx * 4, y0 + 7, 100, 62, 42, 22,
+    KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 140, 108, 62, alpha);
+    KaleidoScope_DrawDiamond(play, padCx - 58, y0 + 13, 3, 190, 150, 84, alpha);
+    KaleidoScope_DrawDiamond(play, padCx + 58, y0 + 13, 3, 190, 150, 84, alpha);
+    KaleidoScope_FontDrawCentered(play, id ? "Kontrol" : "Control", padCx * 4, y0 + 7, 100, 255, 244, 214,
                                   alpha);
-    KaleidoScope_FontDrawCentered(play, "Xbox / PlayStation", padCx * 4, y0 + 20, 58, 122, 98, 66, alpha);
+    KaleidoScope_FontDrawCentered(play, "Xbox / PlayStation", padCx * 4, y0 + 20, 58, 190, 168, 128, alpha);
 
     // Gamepad silhouette: gold outline pass, then the dark body.
     KaleidoScope_SetupFillState(play);
@@ -7122,9 +7189,9 @@ static void KaleidoScope_DrawControlList(PlayState* play) {
         }
         // Left labels right-aligned against the pad; right labels left-aligned.
         KaleidoScope_FontDraw(play, labelL, -1,
-                              (padCx - padW / 2 - 10) * 4 - KaleidoScope_FontWidthQ(labelL, -1, scL), ry, scL, 62,
-                              42, 22, alpha);
-        KaleidoScope_FontDraw(play, labelR, -1, (padCx + padW / 2 + 10) * 4, ry, scR, 62, 42, 22, alpha);
+                              (padCx - padW / 2 - 10) * 4 - KaleidoScope_FontWidthQ(labelL, -1, scL), ry, scL, 236,
+                              226, 196, alpha);
+        KaleidoScope_FontDraw(play, labelR, -1, (padCx + padW / 2 + 10) * 4, ry, scR, 236, 226, 196, alpha);
         KaleidoScope_SetupFillState(play);
         KaleidoScope_TabBarFill(play, padCx - padW / 2 - 8, lineY, anchorLx, lineY + 1, 150, 118, 66,
                                 (u8)(alpha * 170 / 255));
@@ -7138,7 +7205,7 @@ static void KaleidoScope_DrawControlList(PlayState* play) {
         play,
         id ? "PlayStation: L2/L1/R2/R1, Silang Aksi, Lingkaran Simpan, Segitiga Lompat, Kotak Serang"
            : "PlayStation: L2/L1/R2/R1, Cross Actions, Circle Put Away, Triangle Jump, Square Attack",
-        padCx * 4, y1 - 15, 50, 96, 66, 34, alpha);
+        padCx * 4, y1 - 15, 50, 190, 168, 128, alpha);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -7621,38 +7688,12 @@ static void KaleidoScope_TouchEquipSlotRect(s16 slot, f32* x0, f32* y0, f32* x1,
 // as one tidy grid around Link's oval instead of loose icons. Border only:
 // the icons were already drawn by DrawPages and stay fully visible.
 static void KaleidoScope_DrawEquipSlotFrames(PlayState* play) {
-    PauseContext* pauseCtx = &play->pauseCtx;
-    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
-    s32 slot;
-
-    if (!KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
-        return;
-    }
-    OPEN_DISPS(play->state.gfxCtx);
-    KaleidoScope_SetupFillState(play);
-    for (slot = 0; slot < 16; slot++) {
-        f32 fx0, fy0, fx1, fy1;
-        s32 x0, y0, x1, y1;
-        bool selected = pauseCtx->cursorSpecialPos == 0 && pauseCtx->cursorPoint[PAUSE_EQUIP] == slot;
-        u8 fr = selected ? 255 : 150;
-        u8 fg = selected ? 252 : 112;
-        u8 fb = selected ? 240 : 62;
-        s32 t = selected ? 2 : 1;
-
-        KaleidoScope_TouchEquipSlotRect((s16)slot, &fx0, &fy0, &fx1, &fy1);
-        x0 = (s32)fx0;
-        y0 = (s32)fy0;
-        x1 = (s32)fx1;
-        y1 = (s32)fy1;
-        // Dark inset behind the border corners, then the frame itself.
-        KaleidoScope_TabBarFill(play, x0 - 1, y0 - 1, x1 + 1, y0, 34, 24, 16, (u8)(alpha * 160 / 255));
-        KaleidoScope_TabBarFill(play, x0 - 1, y1, x1 + 1, y1 + 1, 34, 24, 16, (u8)(alpha * 160 / 255));
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + t, fr, fg, fb, alpha);
-        KaleidoScope_TabBarFill(play, x0, y1 - t, x1, y1, fr, fg, fb, alpha);
-        KaleidoScope_TabBarFill(play, x0, y0, x0 + t, y1, fr, fg, fb, alpha);
-        KaleidoScope_TabBarFill(play, x1 - t, y0, x1, y1, fr, fg, fb, alpha);
-    }
-    CLOSE_DISPS(play->state.gfxCtx);
+    // Intentionally empty: the octagonal slot frames are drawn before the
+    // icons by KaleidoScope_DrawEquipFrames (z_kaleido_equipment.c). This
+    // screen-space pass used to redraw every slot as a plain rectangle on
+    // top of the icons, which squared off the octagons and covered the
+    // icon edges. Touch hit-zones are unaffected (they never read this).
+    (void)play;
 }
 
 static bool KaleidoScope_TouchQuestSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
@@ -8177,25 +8218,26 @@ static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
 
     KaleidoScope_SavePanelSync(play);
     KaleidoScope_SetupFillState(play);
-    // Dim backdrop, then a parchment panel in the pause menu's brown-gold
-    // language (the old near-black box read as a dead overlay).
+    // Dim backdrop, then a black-brown panel with a thin gold frame, in
+    // the same language as the detail/Control panels.
     KaleidoScope_TabBarFill(play, left, 0, right, SCREEN_HEIGHT, 10, 8, 6, (u8)(alpha * 200 / 255));
     {
         s32 band;
 
         for (band = 0; band < 6; band++) {
             KaleidoScope_TabBarFill(play, cx - 92, 50 + 152 * band / 6, cx + 92, 50 + 152 * (band + 1) / 6,
-                                    (u8)(222 - band * 10), (u8)(190 - band * 12), (u8)(138 - band * 10), alpha);
+                                    (u8)(30 - band * 2), (u8)(22 - band * 2), (u8)(15 - band), alpha);
         }
     }
-    KaleidoScope_TabBarFill(play, cx - 92, 50, cx + 92, 52, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, cx - 92, 200, cx + 92, 202, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, cx - 92, 50, cx - 90, 202, 96, 66, 34, alpha);
-    KaleidoScope_TabBarFill(play, cx + 90, 50, cx + 92, 202, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, cx - 92, 50, cx + 92, 51, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, cx - 92, 201, cx + 92, 202, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, cx - 92, 50, cx - 91, 202, 140, 108, 62, alpha);
+    KaleidoScope_TabBarFill(play, cx + 91, 50, cx + 92, 202, 140, 108, 62, alpha);
+    KaleidoScope_DrawDiamond(play, cx, 50, 3, 190, 150, 84, alpha);
     title = (pauseCtx->unk_1EC == 4)
                 ? (count == 1 ? (indonesian ? "Tersimpan!" : "Saved!") : (indonesian ? "Lanjutkan?" : "Continue?"))
                 : (indonesian ? "Simpan permainan?" : "Would you like to save?");
-    KaleidoScope_FontDrawCentered(play, title, cx * 4, 62, 100, 62, 42, 22, alpha);
+    KaleidoScope_FontDrawCentered(play, title, cx * 4, 62, 100, 255, 244, 214, alpha);
     for (i = 0; i < count; i++) {
         s32 x0, y0, x1, y1;
         bool focused = (i == sTabbedSaveIndex);
@@ -8213,21 +8255,22 @@ static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
         }
         KaleidoScope_SavePanelRect(i, &x0, &y0, &x1, &y1);
         KaleidoScope_SetupFillState(play);
-        // Tan parchment button like the sidebar; focused gets the bright
-        // selection frame, so the tappable target is unmistakable.
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, focused ? 210 : 170, focused ? 172 : 134,
-                                focused ? 112 : 84, alpha);
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 96, 66, 34, alpha);
-        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 96, 66, 34, alpha);
+        // Dark slot-like button like the sidebar; focused is bright gold
+        // with the white selection frame, so the tappable target is clear.
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, focused ? 204 : 56, focused ? 152 : 41,
+                                focused ? 44 : 27, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 140, 108, 62, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 140, 108, 62, alpha);
         if (focused) {
             KaleidoScope_TabBarFill(play, x0 - 2, y0 - 2, x1 + 2, y0, 255, 252, 240, alpha);
             KaleidoScope_TabBarFill(play, x0 - 2, y1, x1 + 2, y1 + 2, 255, 252, 240, alpha);
             KaleidoScope_TabBarFill(play, x0 - 2, y0, x0, y1, 255, 252, 240, alpha);
             KaleidoScope_TabBarFill(play, x1, y0, x1 + 2, y1, 255, 252, 240, alpha);
         }
-        KaleidoScope_FontDrawCentered(play, label, cx * 4, y0 + 8, 88, 62, 42, 22, alpha);
+        KaleidoScope_FontDrawCentered(play, label, cx * 4, y0 + 8, 88, focused ? 48 : 236,
+                                      focused ? 32 : 226, focused ? 16 : 196, alpha);
     }
 }
 

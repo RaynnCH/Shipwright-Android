@@ -684,26 +684,32 @@ static void KaleidoScope_EquipDrawFrame(PlayState* play, s16 cx, s16 cy, s16 hw,
     u8 br, bg, bb; // border
     u8 fr, fg, fb; // inner fill
 
+    // Reference slot language: dark fill, thin gold border; equipped is
+    // bright gold; selected adds a white outline over the gold.
     if (selected) {
-        br = 255; bg = 250; bb = 230;
+        br = 255; bg = 252; bb = 240;
         if (equipped) {
-            fr = 176; fg = 128; fb = 24;
+            fr = 204; fg = 152; fb = 40;
         } else {
-            fr = 70; fg = 54; fb = 34;
+            fr = 88; fg = 66; fb = 38;
         }
     } else if (equipped) {
-        br = 214; bg = 170; bb = 70;
-        fr = 176; fg = 128; fb = 24;
+        br = 226; bg = 182; bb = 84;
+        fr = 188; fg = 138; fb = 28;
     } else if (owned) {
-        br = 96; bg = 76; bb = 50;
-        fr = 22; fg = 17; fb = 13;
+        br = 140; bg = 110; bb = 64;
+        fr = 24; fg = 18; fb = 13;
     } else {
-        br = 62; bg = 49; bb = 34;
-        fr = 14; fg = 11; fb = 9;
+        br = 84; bg = 66; bb = 44;
+        fr = 16; fg = 12; fb = 9;
     }
 
-    KaleidoScope_EquipDrawPoly(play, cx, cy, hw, hh, cut, br, bg, bb, alpha);
-    KaleidoScope_EquipDrawPoly(play, cx, cy, hw - 2, hh - 2, cut - 1, fr, fg, fb, alpha);
+    {
+        s16 inset = selected ? 2 : 1; // thin gold line; thicker white when selected
+
+        KaleidoScope_EquipDrawPoly(play, cx, cy, hw, hh, cut, br, bg, bb, alpha);
+        KaleidoScope_EquipDrawPoly(play, cx, cy, hw - inset, hh - inset, cut - inset, fr, fg, fb, alpha);
+    }
 }
 
 // Link panel and slot frames, drawn before the icons (same matrix as the icons, so they follow
@@ -890,8 +896,8 @@ static void KaleidoScope_DrawEquipOvalImageAt(PlayState* play, s16 cx, s16 cy, s
     // 2) Rings (flat color): dark shadow outside and a gold line over the image edge
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 6, hh + 6, hw + 2, hh + 2, 38, 29, 20, alpha);
-    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 3, hh + 3, hw - 1, hh - 1, 164, 128, 74, alpha);
+    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 6, hh + 6, hw + 2, hh + 2, 24, 17, 11, alpha);
+    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 3, hh + 3, hw - 1, hh - 1, 196, 156, 88, alpha);
 
     // Restores the graphics state the rest of the page expects
     gDPPipeSync(POLY_OPA_DISP++);

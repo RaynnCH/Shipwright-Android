@@ -617,12 +617,12 @@ static const KaleidoSlotStyle sSlotStyle[24] = {
     STYLE_NORMAL,
     STYLE_NORMAL,
     STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
-    STYLE_NORMAL,
+    STYLE_HEX, // bottom row: hexagons, as in the reference
+    STYLE_HEX,
+    STYLE_HEX,
+    STYLE_HEX,
+    STYLE_HEX,
+    STYLE_HEX,
 };
 
 // 1 = also draws a frame on empty slots (as the remake does with bottles), 0 = only where there is an item
@@ -704,7 +704,7 @@ static void KaleidoScope_DrawItemFrames(PlayState* play) {
         const KaleidoSlotStyle* st = &sSlotStyle[i];
         bool hasItem = gSaveContext.inventory.items[i] != ITEM_NONE;
         bool isSel = cursorOn && (i == selected);
-        s32 grow = (isSel && CHECK_AGE_REQ_SLOT(i)) ? 1 : 0;
+        s32 grow = (isSel && CHECK_AGE_REQ_SLOT(i)) ? 2 : 0; // selected slot sits larger, as in the reference
         s32 b = isSel ? 2 : 1;
         s32 W = st->fw / 2 + grow;
         s32 H = st->fh / 2 + grow;
@@ -728,18 +728,18 @@ static void KaleidoScope_DrawItemFrames(PlayState* play) {
         // Border
         gDPPipeSync(POLY_OPA_DISP++);
         if (isSel) {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 250, 230, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 252, 240, alpha);
         } else {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 96, 76, 50, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 140, 110, 64, alpha);
         }
         KaleidoScope_DrawPoly(&POLY_OPA_DISP, v);
 
         // Inner fill
         gDPPipeSync(POLY_OPA_DISP++);
         if (isSel) {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 176, 128, 24, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 204, 152, 40, alpha);
         } else {
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 22, 17, 13, alpha);
+            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 24, 18, 13, alpha);
         }
         KaleidoScope_DrawPoly(&POLY_OPA_DISP, v + 8);
     }
