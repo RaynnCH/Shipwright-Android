@@ -1168,6 +1168,23 @@ static PreRender sPlayerPreRender;
 // Tabbed menu: frames the opening is held (state 5) before the menu becomes interactive
 #define TAB_OPEN_HOLD_FRAMES 6
 static s32 sTabOpenHold = 0;
+
+// The Map and System tabs share the PAUSE_MAP page. This flag is the only
+// thing that separates them: true = System (sidebar + Control List panel,
+// no map drawn), false = Map (sidebar + full map). It persists across pause
+// sessions, so the pause reopens on the view the player last used. External
+// open paths (e.g. an "Open Map" shortcut) can force a view through
+// KaleidoScope_SetPauseMapSystemView below.
+static bool sPauseMapShowSystem = true;
+
+void KaleidoScope_SetPauseMapSystemView(bool systemView) {
+    sPauseMapShowSystem = systemView;
+}
+
+static bool KaleidoScope_IsSystemView(PauseContext* pauseCtx) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && pauseCtx->pageIndex == PAUSE_MAP &&
+           sPauseMapShowSystem;
+}
 static void* sPreRenderCvg;
 
 // The renderer treats an odd texture address as an N64 segmented address and resolves it through the
@@ -1393,6 +1410,13 @@ void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt) {
         gSaveContext.buttonStatus[8] = BTN_ENABLED;
     }
 
+    // Landing on the shared Map/System page: stepping forward (Items -> Map)
+    // shows the map, stepping back (Collection -> System) shows System.
+    if (D_8082ABEC[pauseCtx->mode & 7] == PAUSE_MAP &&
+        CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) {
+        sPauseMapShowSystem = (pt == 0);
+    }
+
     osSyncPrintf("kscope->kscp_pos+pt = %d\n", pauseCtx->pageIndex + pt);
     LUSLOG_INFO("Pause page switch: from=%d pt=%d mode=%d dest=%d state=%d cursorSpecial=%d",
                 (int)pauseCtx->pageIndex, (int)pt, (int)pauseCtx->mode, (int)D_8082ABEC[pauseCtx->mode & 7],
@@ -1435,11 +1459,29 @@ void KaleidoScope_HandlePageToggles(PauseContext* pauseCtx, Input* input) {
     }
 
     if (CHECK_BTN_ALL(input->press.button, BTN_R)) {
+        // Tab order ... Items, Map, System, Collection ...: R on the Map view
+        // steps to System first instead of jumping straight to Collection.
+        if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && pauseCtx->pageIndex == PAUSE_MAP &&
+            !sPauseMapShowSystem) {
+            sPauseMapShowSystem = true;
+            pauseCtx->cursorSpecialPos = PAUSE_CURSOR_PAGE_LEFT; // sidebar focus
+            Audio_PlaySfxGeneral(NA_SE_SY_WIN_SCROLL_RIGHT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            return;
+        }
         KaleidoScope_SwitchPage(pauseCtx, 2);
         return;
     }
 
     if (CHECK_BTN_ALL(input->press.button, PageLeft_BTN)) {
+        if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && pauseCtx->pageIndex == PAUSE_MAP &&
+            sPauseMapShowSystem) {
+            sPauseMapShowSystem = false;
+            pauseCtx->cursorSpecialPos = 0; // back to the map cursor
+            Audio_PlaySfxGeneral(NA_SE_SY_WIN_SCROLL_LEFT, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            return;
+        }
         KaleidoScope_SwitchPage(pauseCtx, 0);
         return;
     }
@@ -1978,6 +2020,11 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
                 break;
 
             case PAUSE_MAP: {
+                if (KaleidoScope_IsSystemView(pauseCtx)) {
+                    // System tab: the right side is the Control List panel
+                    // (drawn screen-space in KaleidoScope_Draw), never the map.
+                    break;
+                }
                 // MapView zoom/pan only on the settled interactive page;
                 // opening/closing and the save prompt keep the vanilla
                 // framing so the page never jumps mid-animation.
@@ -4019,7 +4066,7 @@ bool KaleidoScope_IsMapTabShown(PauseContext* pauseCtx) {
 // ---------------------------------------------------------------------------------------------------------------
 #define TAB_TEX_H 40
 #define TAB_BAR_H 22
-#define TAB_WIDTH 56
+#define TAB_WIDTH 46 // five tabs: Collection, Equipment, Items, Map, System
 #define TAB_FIRST_X 48
 
 static u8 sTabTexCollection[4800] __attribute__((aligned(16))) = {
@@ -5001,23 +5048,38 @@ static u8 sTabTexBtnR[960] __attribute__((aligned(16))) = {
 };
 
 typedef struct {
-    u8* tex;
-    s16 w;
+    const char* label;
     u16 page;
+    bool systemView; // only meaningful for the two PAUSE_MAP tabs (Map / System)
 } TabBarLabel;
 
 void KaleidoScope_FontDrawCentered(PlayState* play, const char* str, s32 cxq, s32 y, s32 sc, u8 r, u8 g, u8 b, u8 a);
 s32 KaleidoScope_FontWidthQ(const char* str, s32 len, s32 sc);
 
-// Tab order from left to right (same as the game's page ring): Collection, Equipment, Items, System.
-// The System tab is the Map page: world/dungeon map plus the system sidebar
-// (Save / Load / Journal / Special Actions / Settings / Title Screen).
-static TabBarLabel sTabBarLabels[4] = {
-    { sTabTexCollection, 120, PAUSE_QUEST },
-    { sTabTexEquipment, 128, PAUSE_EQUIP },
-    { sTabTexItems, 64, PAUSE_ITEM },
-    { sTabTexMap, 48, PAUSE_MAP },
+// Tab order from left to right: Collection, Equipment, Items, Map, System.
+// Map and System share the PAUSE_MAP page and are separated only by
+// sPauseMapShowSystem: Map draws the full map, System draws the sidebar
+// (Save / Load / Journal / Control List / Map / Settings / Title Screen)
+// with the Control List parchment panel on the right -- never the map.
+// Labels are drawn with the tab font (like the old System label): the IA8
+// label textures could render invisibly (the Items tab was often missing),
+// the font path is the one already proven on screen.
+#define TAB_BAR_COUNT 5
+static TabBarLabel sTabBarLabels[TAB_BAR_COUNT] = {
+    { "Collection", PAUSE_QUEST, false }, { "Equipment", PAUSE_EQUIP, false },
+    { "Items", PAUSE_ITEM, false },       { "Map", PAUSE_MAP, false },
+    { "System", PAUSE_MAP, true },
 };
+
+static bool KaleidoScope_TabIsActive(s32 index, PauseContext* pauseCtx) {
+    if (index < 0 || index >= TAB_BAR_COUNT || sTabBarLabels[index].page != pauseCtx->pageIndex) {
+        return false;
+    }
+    if (pauseCtx->pageIndex == PAUSE_MAP) {
+        return sTabBarLabels[index].systemView == sPauseMapShowSystem;
+    }
+    return true;
+}
 
 void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 right, s32 bottom, u8 r, u8 g, u8 b,
                                     u8 a) {
@@ -5071,6 +5133,11 @@ static void KaleidoScope_TabBarText(PlayState* play, u8* tex, s32 texW, s32 x, s
 }
 
 static void KaleidoScope_DrawTabBar(PlayState* play) {
+    // The IA8 tab label textures are no longer drawn (font labels instead);
+    // keep the data referenced so -Wunused-variable stays quiet.
+    (void)sTabTexCollection;
+    (void)sTabTexEquipment;
+    (void)sTabTexItems;
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
@@ -5106,8 +5173,8 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
     }
 
     // Active tab: deep brown raised block with a gold underline
-    for (i = 0; i < 4; i++) {
-        if (sTabBarLabels[i].page == pauseCtx->pageIndex) {
+    for (i = 0; i < TAB_BAR_COUNT; i++) {
+        if (KaleidoScope_TabIsActive(i, pauseCtx)) {
             s32 x = TAB_FIRST_X + i * TAB_WIDTH;
             KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, 92, 62, 34, alpha);
             KaleidoScope_TabBarFill(play, x, TAB_BAR_H - 2, x + TAB_WIDTH, TAB_BAR_H, 236, 200, 116, alpha);
@@ -5142,8 +5209,8 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
 
     // L and R button boxes at the ends
     KaleidoScope_TabBarFill(play, 26, 5, 40, 17, 92, 62, 34, alpha);
-    KaleidoScope_TabBarFill(play, TAB_FIRST_X + 4 * TAB_WIDTH + 8, 5, TAB_FIRST_X + 4 * TAB_WIDTH + 22, 17, 92, 62, 34,
-                            alpha);
+    KaleidoScope_TabBarFill(play, TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 8, 5,
+                            TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 22, 17, 92, 62, 34, alpha);
     gDPPipeSync(POLY_OPA_DISP++);
 
     // Graphics state for IA8 textures colored by the primary color
@@ -5151,24 +5218,23 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
                       TEXEL0, 0, PRIMITIVE, 0);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
 
-    for (i = 0; i < 4; i++) {
-        s32 x = TAB_FIRST_X + i * TAB_WIDTH + (TAB_WIDTH - sTabBarLabels[i].w / 4) / 2;
-        bool active = sTabBarLabels[i].page == pauseCtx->pageIndex;
+    // Every label uses the tab font, shrunk to fit its tab, so all five tabs
+    // (Items included) are always visible in both states.
+    for (i = 0; i < TAB_BAR_COUNT; i++) {
+        bool active = KaleidoScope_TabIsActive(i, pauseCtx);
+        s32 sc = 84;
 
-        if (i == 3) {
-            // System tab label drawn with the tab font (no IA8 texture).
-            KaleidoScope_FontDrawCentered(play, "System", (TAB_FIRST_X + i * TAB_WIDTH + TAB_WIDTH / 2) * 4, 6, 92,
-                                          active ? 255 : 74, active ? 244 : 52, active ? 214 : 28, alpha);
-        } else if (active) {
-            KaleidoScope_TabBarText(play, sTabBarLabels[i].tex, sTabBarLabels[i].w, x, 7, 255, 244, 214, alpha);
-        } else {
-            KaleidoScope_TabBarText(play, sTabBarLabels[i].tex, sTabBarLabels[i].w, x, 7, 74, 52, 28, alpha);
+        while (sc > 48 && KaleidoScope_FontWidthQ(sTabBarLabels[i].label, -1, sc) > (TAB_WIDTH - 4) * 4) {
+            sc -= 6;
         }
+        KaleidoScope_FontDrawCentered(play, sTabBarLabels[i].label,
+                                      (TAB_FIRST_X + i * TAB_WIDTH + TAB_WIDTH / 2) * 4, 6, sc,
+                                      active ? 255 : 74, active ? 244 : 52, active ? 214 : 28, alpha);
     }
 
     KaleidoScope_TabBarText(play, sTabTexBtnL, 24, 26 + (14 - 24 / 4) / 2, 5 + (12 - TAB_TEX_H / 4) / 2 + 1, 236, 226,
                             196, alpha);
-    KaleidoScope_TabBarText(play, sTabTexBtnR, 24, TAB_FIRST_X + 4 * TAB_WIDTH + 8 + (14 - 24 / 4) / 2,
+    KaleidoScope_TabBarText(play, sTabTexBtnR, 24, TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 8 + (14 - 24 / 4) / 2,
                             5 + (12 - TAB_TEX_H / 4) / 2 + 1, 236, 226, 196, alpha);
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -5867,7 +5933,7 @@ static void KaleidoScope_DrawTabBarRupees(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
-    s32 tabsEnd = TAB_FIRST_X + 4 * TAB_WIDTH + 22;
+    s32 tabsEnd = TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 22;
     s32 rupees = (gSaveContext.rupees < 0) ? 0 : gSaveContext.rupees;
     s32 capacity = CUR_CAPACITY(UPG_WALLET);
     s32 wallet = CUR_UPG_VALUE(UPG_WALLET);
@@ -6378,19 +6444,19 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
 }
 
 // ---- System tab sidebar (on the Map page) ----
-#define MAP_SIDEBAR_MAX_BUTTONS 6
+#define MAP_SIDEBAR_MAX_BUTTONS 7
 // Positions in screen units (320x240). To move everything further left/right, change only MAP_SIDEBAR_X.
 #define MAP_SIDEBAR_X 0
 #define MAP_SIDEBAR_W 104
 #define MAP_SIDEBAR_BTN_X (MAP_SIDEBAR_X + 8)
 #define MAP_SIDEBAR_BTN_W 88
-#define MAP_SIDEBAR_BTN_H 23
-#define MAP_SIDEBAR_BTN_Y0 44
+#define MAP_SIDEBAR_BTN_H 21
+#define MAP_SIDEBAR_BTN_Y0 38
 #define MAP_SIDEBAR_BTN_Y0_CONFIRM 96 // on the confirmation screen the buttons move down to make room for the warning
-#define MAP_SIDEBAR_BTN_STEP 29
+#define MAP_SIDEBAR_BTN_STEP 26
 
 typedef enum {
-    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Journal / Special Actions / Settings / Title Screen
+    MAP_SIDEBAR_VIEW_MAIN,    // Save / Load / Journal / Control List / Map / Settings / Title Screen
     MAP_SIDEBAR_VIEW_SLOTS,   // File 1..3 / Back
     MAP_SIDEBAR_VIEW_CONFIRM, // warning + Load / Cancel
     MAP_SIDEBAR_VIEW_TITLE,   // Title Screen / Cancel
@@ -6400,14 +6466,16 @@ typedef enum {
     MAP_SIDEBAR_SAVE,
     MAP_SIDEBAR_LOAD,
     MAP_SIDEBAR_JOURNAL,
-    MAP_SIDEBAR_SPECIAL,
+    MAP_SIDEBAR_CONTROL_LIST, // was "Special Actions": shows the Control List panel (System view)
+    MAP_SIDEBAR_MAP,          // shows the full map (Map view)
     MAP_SIDEBAR_SETTINGS,
     MAP_SIDEBAR_TITLE,
 } MapSidebarMainButton;
 
 // Same soft-reset path as the reset hotkey / debug console.
 void TitleSetup_Init(GameState* gameState);
-static bool sMapSidebarControls = false; // Basic Controls parchment panel open over the map
+// (The old sMapSidebarControls toggle is gone: the Control List panel is
+// simply what the System view draws on the right, the map is the Map view.)
 
 // Defined in soh/soh/SohGui/Menu.cpp (opens/closes the Ship menu, the same as Esc)
 extern void SohGui_ToggleMenuFromPause(void);
@@ -6438,7 +6506,7 @@ static s32 KaleidoScope_MapSidebarButtonCount(void) {
         case MAP_SIDEBAR_VIEW_TITLE:
             return 2;
         default:
-            return 6;
+            return 7;
     }
 }
 
@@ -6463,10 +6531,11 @@ static s32 KaleidoScope_MapSidebarGetLabels(u8** texs, s32* widths) {
             texs[0] = sSidebarTexSave, widths[0] = SIDEBAR_TEX_SAVE_W;
             texs[1] = sSidebarTexLoad, widths[1] = SIDEBAR_TEX_LOAD_W;
             texs[2] = NULL, widths[2] = 0; // Journal: drawn with KaleidoScope_FontDraw
-            texs[3] = NULL, widths[3] = 0; // Special Actions: font label
-            texs[4] = sSidebarTexSettings, widths[4] = SIDEBAR_TEX_SETTINGS_W;
-            texs[5] = NULL, widths[5] = 0; // Title Screen: font label
-            return 6;
+            texs[3] = NULL, widths[3] = 0; // Control List: font label
+            texs[4] = NULL, widths[4] = 0; // Map: font label
+            texs[5] = sSidebarTexSettings, widths[5] = SIDEBAR_TEX_SETTINGS_W;
+            texs[6] = NULL, widths[6] = 0; // Title Screen: font label
+            return 7;
     }
 }
 
@@ -6577,11 +6646,6 @@ static bool KaleidoScope_MapSidebarHandleBack(PlayState* play) {
     if (!KaleidoScope_IsTabbedMapPage(pauseCtx)) {
         return false;
     }
-    if (sMapSidebarControls) {
-        sMapSidebarControls = false;
-        KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
-        return true;
-    }
     if (!KaleidoScope_MapSidebarHasFocus(pauseCtx) || sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN) {
         return false;
     }
@@ -6610,10 +6674,6 @@ static void KaleidoScope_MapSidebarUpdate(PlayState* play) {
         KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, 0);
         return;
     }
-    if (sMapSidebarView != MAP_SIDEBAR_VIEW_MAIN) {
-        sMapSidebarControls = false;
-    }
-
     count = KaleidoScope_MapSidebarButtonCount();
     if (sMapSidebarIndex < 0) {
         sMapSidebarIndex = 0;
@@ -6666,9 +6726,15 @@ static void KaleidoScope_MapSidebarActivate(PlayState* play) {
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
                     QuestLog_OpenFromPause();
                     break;
-                case MAP_SIDEBAR_SPECIAL:
+                case MAP_SIDEBAR_CONTROL_LIST:
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
-                    sMapSidebarControls = !sMapSidebarControls;
+                    sPauseMapShowSystem = true; // right panel = Control List
+                    KaleidoScope_MapViewCloseList();
+                    break;
+                case MAP_SIDEBAR_MAP:
+                    KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
+                    sPauseMapShowSystem = false; // right panel = full map
+                    play->pauseCtx.cursorSpecialPos = 0; // hand focus to the map cursor
                     break;
                 case MAP_SIDEBAR_SETTINGS:
                     KaleidoScope_MapSidebarSfx(NA_SE_SY_DECIDE);
@@ -6684,7 +6750,6 @@ static void KaleidoScope_MapSidebarActivate(PlayState* play) {
         case MAP_SIDEBAR_VIEW_TITLE:
             if (sMapSidebarIndex == 0) {
                 KaleidoScope_MapSidebarSfx(NA_SE_SY_FSEL_DECIDE_L);
-                sMapSidebarControls = false;
                 KaleidoScope_MapSidebarSetView(MAP_SIDEBAR_VIEW_MAIN, 0);
                 SET_NEXT_GAMESTATE(&play->state, TitleSetup_Init, GameState);
                 play->state.running = false;
@@ -6727,8 +6792,10 @@ static const char* KaleidoScope_SidebarFontLabel(s32 i) {
     switch (i) {
         case MAP_SIDEBAR_JOURNAL:
             return id ? "Jurnal" : "Journal";
-        case MAP_SIDEBAR_SPECIAL:
-            return id ? "Aksi Spesial" : "Special Actions";
+        case MAP_SIDEBAR_CONTROL_LIST:
+            return id ? "Daftar Kontrol" : "Control List";
+        case MAP_SIDEBAR_MAP:
+            return id ? "Peta" : "Map";
         case MAP_SIDEBAR_TITLE:
             return id ? "Layar Judul" : "Title Screen";
         default:
@@ -6741,7 +6808,7 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     u8* texs[MAP_SIDEBAR_MAX_BUTTONS];
     s32 texW[MAP_SIDEBAR_MAX_BUTTONS];
-    bool disabled[MAP_SIDEBAR_MAX_BUTTONS] = { false, false, false, false, false, false };
+    bool disabled[MAP_SIDEBAR_MAX_BUTTONS] = { false, false, false, false, false, false, false };
     s32 count;
     s32 selected;
     s32 y0Base;
@@ -6818,7 +6885,10 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
             KaleidoScope_TabBarFill(play, x0 - 2, y0, x0, y1, 255, 252, 240, alpha);
             KaleidoScope_TabBarFill(play, x1, y0, x1 + 2, y1, 255, 252, 240, alpha);
         }
-        if (sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN && i == MAP_SIDEBAR_SPECIAL && sMapSidebarControls) {
+        // Gold tick on whichever right-panel view is showing.
+        if (sMapSidebarView == MAP_SIDEBAR_VIEW_MAIN &&
+            ((i == MAP_SIDEBAR_CONTROL_LIST && sPauseMapShowSystem) ||
+             (i == MAP_SIDEBAR_MAP && !sPauseMapShowSystem))) {
             KaleidoScope_TabBarFill(play, x1 - 12, y0 + 3, x1 - 5, y0 + 8, 236, 200, 116, alpha);
         }
         // Gold marker on the file currently in use
@@ -6876,37 +6946,89 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-// Basic Controls parchment panel (Special Actions), drawn over the map.
-// Function names only, so the guide stays true for touch and gamepad alike;
-// exact bindings live in Settings > Controls.
-static void KaleidoScope_DrawBasicControls(PlayState* play) {
-    // Xbox / PlayStation default mapping (not the Switch button-swap):
-    // LT Target, LB/RB Quick Select, View Open Map, Menu Open Menu,
-    // RT Use Item, A Actions (Dash on hold), B Put Away, Y Jump, X Attack,
-    // D-pad accessory/ocarina/Navi/boots, right stick camera.
-    static const char* rowsEn[8][2] = {
-        { "Move", "L Stick" },        { "Target", "LT" },
-        { "Quick Select Items", "LB / RB" }, { "Open Map", "View" },
-        { "Open Menu", "Menu" },      { "Use Item", "RT" },
-        { "Actions / Dash", "A (hold)" }, { "Put Away", "B" },
+// ---- Control List panel (System tab, right side) ----
+// Original code-drawn gamepad silhouette (stacked filled rectangles/discs,
+// no copied artwork) on a parchment panel, with mapping labels on both
+// sides and leader lines to the control they name. Xbox / PlayStation
+// default mapping (not the Switch button-swap): LT Target, LB/RB Quick
+// Select, View Open Map, Menu Open Menu, RT Use Item, A Actions (Dash on
+// hold), B Put Away, Y Jump, X Attack, D-pad accessory/ocarina/Navi/boots,
+// right stick camera. PlayStation equivalents are in the footer line.
+
+static void KaleidoScope_ControlDisc(PlayState* play, s32 cx, s32 cy, s32 r, u8 cr, u8 cg, u8 cb, u8 a) {
+    s32 y;
+
+    for (y = cy - r; y <= cy + r; y++) {
+        f32 t = (f32)(y - cy) / (f32)(r + 1);
+        s32 chord = (s32)((r + 1) * sqrtf(1.0f - t * t));
+
+        if (chord > 0) {
+            KaleidoScope_TabBarFill(play, cx - chord, y, cx + chord, y + 1, cr, cg, cb, a);
+        }
+    }
+}
+
+static void KaleidoScope_ControlRoundRect(PlayState* play, s32 x0, s32 y0, s32 x1, s32 y1, s32 rad, u8 cr, u8 cg,
+                                          u8 cb, u8 a) {
+    s32 y;
+
+    for (y = y0; y < y1; y++) {
+        s32 inset = 0;
+
+        if (y < y0 + rad) {
+            f32 t = (f32)(y0 + rad - y) / (f32)rad;
+            inset = rad - (s32)(rad * sqrtf(1.0f - t * t));
+        } else if (y >= y1 - rad) {
+            f32 t = (f32)(y - (y1 - rad) + 1) / (f32)rad;
+            inset = rad - (s32)(rad * sqrtf(1.0f - t * t));
+        }
+        KaleidoScope_TabBarFill(play, x0 + inset, y, x1 - inset, y + 1, cr, cg, cb, a);
+    }
+}
+
+// One gamepad silhouette in a single colour; called twice (gold, slightly
+// larger, then dark) to get an outlined body with grips.
+static void KaleidoScope_ControlPadShape(PlayState* play, s32 cx, s32 cy, s32 w, s32 grow, u8 cr, u8 cg, u8 cb,
+                                         u8 a) {
+    s32 hw = w / 2 + grow;
+    s32 hh = w * 26 / 100 + grow;
+    s32 i;
+
+    // Shoulder bumps (LT/LB and RT/RB) peeking over the top edge.
+    KaleidoScope_ControlRoundRect(play, cx - hw + 6, cy - hh - 5 - grow, cx - hw + 30, cy - hh + 4, 4, cr, cg, cb, a);
+    KaleidoScope_ControlRoundRect(play, cx + hw - 30, cy - hh - 5 - grow, cx + hw - 6, cy - hh + 4, 4, cr, cg, cb, a);
+    // Main body.
+    KaleidoScope_ControlRoundRect(play, cx - hw, cy - hh, cx + hw, cy + hh, 14 + grow, cr, cg, cb, a);
+    // Grips: stacks stepping down and outward from the lower corners.
+    for (i = 0; i < 16; i++) {
+        s32 gy = cy + hh - 8 + i;
+        s32 out = i * 3 / 4;
+        s32 gw = 24 - i / 3;
+
+        KaleidoScope_TabBarFill(play, cx - hw - out, gy, cx - hw - out + gw + grow, gy + 1, cr, cg, cb, a);
+        KaleidoScope_TabBarFill(play, cx + hw + out - gw - grow, gy, cx + hw + out, gy + 1, cr, cg, cb, a);
+    }
+}
+
+static void KaleidoScope_DrawControlList(PlayState* play) {
+    typedef struct {
+        const char* en;
+        const char* id;
+        s32 anchorDx; // leader-line target, offset from pad centre
+        s32 anchorDy;
+    } ControlRow;
+    // Left column, top to bottom; anchors on the pad's left half.
+    static const ControlRow rowsL[8] = {
+        { "Target  LT", "Target  LT", -34, -30 },       { "Quick Select  LB", "Pilih Cepat  LB", -24, -28 },
+        { "Open Map  View", "Buka Peta  View", -10, -16 }, { "Move  L Stick", "Bergerak  Stick L", -30, -6 },
+        { "Accessory  D-pad", "Aksesori  D-pad", -18, 12 }, { "Ocarina  D-pad", "Ocarina  D-pad", -18, 12 },
+        { "Navi  D-pad", "Navi  D-pad", -18, 12 },         { "Boots  D-pad", "Boots  D-pad", -18, 12 },
     };
-    static const char* rowsEnR[8][2] = {
-        { "Jump", "Y" },              { "Attack", "X" },
-        { "Rotate Camera", "R Stick" }, { "Reset Camera", "R (press)" },
-        { "Toggle Accessory", "D-pad" }, { "Play Ocarina", "D-pad" },
-        { "Talk to Navi", "D-pad" },  { "Toggle Boots", "D-pad" },
-    };
-    static const char* rowsId[8][2] = {
-        { "Bergerak", "Stick L" },    { "Target", "LT" },
-        { "Pilih Item Cepat", "LB / RB" }, { "Buka Peta", "View" },
-        { "Buka Menu", "Menu" },      { "Pakai Item", "RT" },
-        { "Aksi / Dash", "A (tahan)" }, { "Simpan", "B" },
-    };
-    static const char* rowsIdR[8][2] = {
-        { "Lompat", "Y" },            { "Serang", "X" },
-        { "Putar Kamera", "Stick R" }, { "Reset Kamera", "R (tekan)" },
-        { "Aksesori", "D-pad" },      { "Main Ocarina", "D-pad" },
-        { "Bicara ke Navi", "D-pad" }, { "Ganti Boots", "D-pad" },
+    static const ControlRow rowsR[8] = {
+        { "RT  Use Item", "RT  Pakai Item", 34, -30 },     { "RB  Quick Select", "RB  Pilih Cepat", 24, -28 },
+        { "Menu  Open Menu", "Menu  Buka Menu", 10, -16 }, { "A  Actions / Dash", "A  Aksi / Dash", 32, 2 },
+        { "B  Put Away", "B  Simpan", 40, -6 },            { "Y  Jump", "Y  Lompat", 32, -14 },
+        { "X  Attack", "X  Serang", 24, -6 },              { "R Stick  Camera", "Stick R  Kamera", 14, 14 },
     };
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
@@ -6917,14 +7039,25 @@ static void KaleidoScope_DrawBasicControls(PlayState* play) {
     s32 y1 = 214;
     s32 band;
     s32 i;
-    s32 col;
     bool id = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+    s32 padCx = (x0 + x1) / 2;
+    s32 padCy = 122;
+    s32 padW = (x1 - x0) * 42 / 100;
+    s32 colW;
 
-    if (!sMapSidebarControls || x1 - x0 < 150) {
+    if (x1 - x0 < 150) {
         return;
     }
+    if (padW < 84) {
+        padW = 84;
+    } else if (padW > 124) {
+        padW = 124;
+    }
+    colW = (x1 - x0 - padW) / 2 - 14;
+
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
+    // Parchment panel, warm tan settling into sepia, brown frame.
     for (band = 0; band < 6; band++) {
         KaleidoScope_TabBarFill(play, x0, y0 + (y1 - y0) * band / 6, x1, y0 + (y1 - y0) * (band + 1) / 6,
                                 (u8)(222 - band * 10), (u8)(190 - band * 12), (u8)(138 - band * 10),
@@ -6934,37 +7067,78 @@ static void KaleidoScope_DrawBasicControls(PlayState* play) {
     KaleidoScope_TabBarFill(play, x0, y1 - 2, x1, y1, 96, 66, 34, alpha);
     KaleidoScope_TabBarFill(play, x0, y0, x0 + 2, y1, 96, 66, 34, alpha);
     KaleidoScope_TabBarFill(play, x1 - 2, y0, x1, y1, 96, 66, 34, alpha);
-    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 - 62, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 + 62, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_FontDrawCentered(play, id ? "Kontrol Dasar - Xbox" : "Basic Controls - Xbox", (x0 + x1) * 2,
-                                  y0 + 7, 100, 62, 42, 22, alpha);
-    for (col = 0; col < 2; col++) {
-        s32 colX = x0 + 8 + col * ((x1 - x0) / 2);
+    KaleidoScope_DrawDiamond(play, padCx - 58, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_DrawDiamond(play, padCx + 58, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_FontDrawCentered(play, id ? "Daftar Kontrol" : "Control List", padCx * 4, y0 + 7, 100, 62, 42, 22,
+                                  alpha);
+    KaleidoScope_FontDrawCentered(play, "Xbox / PlayStation", padCx * 4, y0 + 20, 58, 122, 98, 66, alpha);
 
-        for (i = 0; i < 8; i++) {
-            s32 ry = y0 + 30 + i * 16;
-            const char* fn = id ? (col ? rowsIdR[i][0] : rowsId[i][0]) : (col ? rowsEnR[i][0] : rowsEn[i][0]);
-            const char* how = id ? (col ? rowsIdR[i][1] : rowsId[i][1]) : (col ? rowsEnR[i][1] : rowsEn[i][1]);
-            s32 sc = 66;
+    // Gamepad silhouette: gold outline pass, then the dark body.
+    KaleidoScope_SetupFillState(play);
+    KaleidoScope_ControlPadShape(play, padCx, padCy, padW, 2, 150, 112, 62, alpha);
+    KaleidoScope_ControlPadShape(play, padCx, padCy, padW, 0, 40, 34, 30, alpha);
+    // Left stick, D-pad (plus), right stick.
+    KaleidoScope_ControlDisc(play, padCx - padW * 30 / 100, padCy - 6, 8, 70, 62, 56, alpha);
+    KaleidoScope_ControlDisc(play, padCx - padW * 30 / 100, padCy - 6, 5, 30, 26, 24, alpha);
+    KaleidoScope_TabBarFill(play, padCx - padW * 18 / 100 - 3, padCy + 4, padCx - padW * 18 / 100 + 4, padCy + 20, 70,
+                            62, 56, alpha);
+    KaleidoScope_TabBarFill(play, padCx - padW * 18 / 100 - 8, padCy + 9, padCx - padW * 18 / 100 + 9, padCy + 15, 70,
+                            62, 56, alpha);
+    KaleidoScope_ControlDisc(play, padCx + padW * 14 / 100, padCy + 14, 8, 70, 62, 56, alpha);
+    KaleidoScope_ControlDisc(play, padCx + padW * 14 / 100, padCy + 14, 5, 30, 26, 24, alpha);
+    // View / Menu dots and the ABXY diamond.
+    KaleidoScope_ControlDisc(play, padCx - 10, padCy - 16, 3, 120, 108, 96, alpha);
+    KaleidoScope_ControlDisc(play, padCx + 10, padCy - 16, 3, 120, 108, 96, alpha);
+    {
+        static const char* face[4] = { "Y", "X", "B", "A" };
+        static const s32 faceDx[4] = { 0, -11, 11, 0 };
+        static const s32 faceDy[4] = { -11, 0, 0, 11 };
+        s32 fx = padCx + padW * 32 / 100;
+        s32 fy = padCy - 6;
 
-            if (i % 2 == 0) {
-                KaleidoScope_TabBarFill(play, colX, ry - 2, colX + (x1 - x0) / 2 - 8, ry + 12, 196, 158, 102,
-                                        (u8)(alpha * 120 / 255));
-            }
-            while (sc > 44 && KaleidoScope_FontWidthQ(fn, -1, sc) > ((x1 - x0) / 2 - 44) * 4) {
-                sc -= 6;
-            }
-            KaleidoScope_FontDraw(play, fn, -1, (colX + 4) * 4, ry, sc, 62, 42, 22, alpha);
-            KaleidoScope_FontDraw(play, how, -1, (colX + (x1 - x0) / 2 - 42) * 4, ry, 62, 96, 66, 34, alpha);
+        for (i = 0; i < 4; i++) {
+            KaleidoScope_ControlDisc(play, fx + faceDx[i], fy + faceDy[i], 6, 84, 74, 66, alpha);
+            KaleidoScope_FontDrawCentered(play, face[i], (fx + faceDx[i]) * 4, fy + faceDy[i] - 4, 52, 236, 226, 196,
+                                          alpha);
         }
     }
+
+    // Mapping labels with leader lines to their control on the pad.
+    for (i = 0; i < 8; i++) {
+        s32 ry = y0 + 36 + i * 15;
+        const char* labelL = id ? rowsL[i].id : rowsL[i].en;
+        const char* labelR = id ? rowsR[i].id : rowsR[i].en;
+        s32 scL = 58;
+        s32 scR = 58;
+        s32 lineY = ry + 4;
+        s32 anchorLx = padCx + rowsL[i].anchorDx * padW / 100;
+        s32 anchorRx = padCx + rowsR[i].anchorDx * padW / 100;
+
+        while (scL > 40 && KaleidoScope_FontWidthQ(labelL, -1, scL) > colW * 4) {
+            scL -= 6;
+        }
+        while (scR > 40 && KaleidoScope_FontWidthQ(labelR, -1, scR) > colW * 4) {
+            scR -= 6;
+        }
+        // Left labels right-aligned against the pad; right labels left-aligned.
+        KaleidoScope_FontDraw(play, labelL, -1,
+                              (padCx - padW / 2 - 10) * 4 - KaleidoScope_FontWidthQ(labelL, -1, scL), ry, scL, 62,
+                              42, 22, alpha);
+        KaleidoScope_FontDraw(play, labelR, -1, (padCx + padW / 2 + 10) * 4, ry, scR, 62, 42, 22, alpha);
+        KaleidoScope_SetupFillState(play);
+        KaleidoScope_TabBarFill(play, padCx - padW / 2 - 8, lineY, anchorLx, lineY + 1, 150, 118, 66,
+                                (u8)(alpha * 170 / 255));
+        KaleidoScope_TabBarFill(play, anchorRx, lineY, padCx + padW / 2 + 8, lineY + 1, 150, 118, 66,
+                                (u8)(alpha * 170 / 255));
+        KaleidoScope_ControlDisc(play, anchorLx, lineY, 2, 190, 150, 84, alpha);
+        KaleidoScope_ControlDisc(play, anchorRx, lineY, 2, 190, 150, 84, alpha);
+    }
+
     KaleidoScope_FontDrawCentered(
         play,
         id ? "PlayStation: L2/L1/R2/R1, Silang Aksi, Lingkaran Simpan, Segitiga Lompat, Kotak Serang"
            : "PlayStation: L2/L1/R2/R1, Cross Actions, Circle Put Away, Triangle Jump, Square Attack",
-        (x0 + x1) * 2, y1 - 24, 52, 96, 66, 34, alpha);
-    KaleidoScope_FontDrawCentered(play, id ? "Back / tap panel untuk tutup" : "Back / tap panel to close",
-                                  (x0 + x1) * 2, y1 - 13, 62, 122, 98, 66, alpha);
+        padCx * 4, y1 - 15, 50, 96, 66, 34, alpha);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
@@ -7399,7 +7573,9 @@ static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
 }
 
 static void KaleidoScope_TouchSidebarBtnRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
-    s32 y0Base = (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM) ? MAP_SIDEBAR_BTN_Y0_CONFIRM : MAP_SIDEBAR_BTN_Y0;
+    s32 y0Base = (sMapSidebarView == MAP_SIDEBAR_VIEW_CONFIRM || sMapSidebarView == MAP_SIDEBAR_VIEW_TITLE)
+                     ? MAP_SIDEBAR_BTN_Y0_CONFIRM
+                     : MAP_SIDEBAR_BTN_Y0;
 
     *x0 = MAP_SIDEBAR_BTN_X;
     *x1 = *x0 + MAP_SIDEBAR_BTN_W;
@@ -7438,6 +7614,45 @@ static void KaleidoScope_TouchEquipSlotRect(s16 slot, f32* x0, f32* y0, f32* x1,
     *x1 = cx + half;
     *y0 = cy - half;
     *y1 = cy + half;
+}
+
+// Uniform slot frames for the Equipment tab, centred on the exact rects the
+// touch hit-test uses (KaleidoScope_TouchEquipSlotRect), so every slot reads
+// as one tidy grid around Link's oval instead of loose icons. Border only:
+// the icons were already drawn by DrawPages and stay fully visible.
+static void KaleidoScope_DrawEquipSlotFrames(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 slot;
+
+    if (!KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
+        return;
+    }
+    OPEN_DISPS(play->state.gfxCtx);
+    KaleidoScope_SetupFillState(play);
+    for (slot = 0; slot < 16; slot++) {
+        f32 fx0, fy0, fx1, fy1;
+        s32 x0, y0, x1, y1;
+        bool selected = pauseCtx->cursorSpecialPos == 0 && pauseCtx->cursorPoint[PAUSE_EQUIP] == slot;
+        u8 fr = selected ? 255 : 150;
+        u8 fg = selected ? 252 : 112;
+        u8 fb = selected ? 240 : 62;
+        s32 t = selected ? 2 : 1;
+
+        KaleidoScope_TouchEquipSlotRect((s16)slot, &fx0, &fy0, &fx1, &fy1);
+        x0 = (s32)fx0;
+        y0 = (s32)fy0;
+        x1 = (s32)fx1;
+        y1 = (s32)fy1;
+        // Dark inset behind the border corners, then the frame itself.
+        KaleidoScope_TabBarFill(play, x0 - 1, y0 - 1, x1 + 1, y0, 34, 24, 16, (u8)(alpha * 160 / 255));
+        KaleidoScope_TabBarFill(play, x0 - 1, y1, x1 + 1, y1 + 1, 34, 24, 16, (u8)(alpha * 160 / 255));
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + t, fr, fg, fb, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - t, x1, y1, fr, fg, fb, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + t, y1, fr, fg, fb, alpha);
+        KaleidoScope_TabBarFill(play, x1 - t, y0, x1, y1, fr, fg, fb, alpha);
+    }
+    CLOSE_DISPS(play->state.gfxCtx);
 }
 
 static bool KaleidoScope_TouchQuestSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
@@ -7498,10 +7713,10 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
         if (x >= 18.0f && x < TAB_FIRST_X) {
             return TOUCH_HIT_TAB_PREV;
         }
-        if (x >= TAB_FIRST_X + 4 * TAB_WIDTH && x < TAB_FIRST_X + 4 * TAB_WIDTH + 30) {
+        if (x >= TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH && x < TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 30) {
             return TOUCH_HIT_TAB_NEXT;
         }
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < TAB_BAR_COUNT; i++) {
             s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
 
             if (x >= x0 && x < x0 + TAB_WIDTH) {
@@ -7608,7 +7823,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
                     return TOUCH_HIT_SIDEBAR_BTN;
                 }
             }
-            if (x >= MAP_SIDEBAR_X + MAP_SIDEBAR_W && y >= TAB_BAR_H) {
+            if (!sPauseMapShowSystem && x >= MAP_SIDEBAR_X + MAP_SIDEBAR_W && y >= TAB_BAR_H) {
                 return TOUCH_HIT_MAP_AREA;
             }
             break;
@@ -7625,7 +7840,7 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
 
     // The hit-test already bounds these, but never let a stale or mismatched index reach the
     // cursor state or the sidebar/chip tables below.
-    if ((hit == TOUCH_HIT_TAB && (index < 0 || index >= 4)) ||
+    if ((hit == TOUCH_HIT_TAB && (index < 0 || index >= TAB_BAR_COUNT)) ||
         (hit == TOUCH_HIT_ITEM_SLOT && (index < 0 || index >= 24)) ||
         (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= ItemAssign_TargetCount())) ||
         (hit == TOUCH_HIT_EQUIP_SLOT && (index < 0 || index >= 16)) ||
@@ -7642,22 +7857,63 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
     }
     switch (hit) {
         case TOUCH_HIT_TAB:
+            if (sTabBarLabels[index].page == PAUSE_MAP) {
+                sPauseMapShowSystem = sTabBarLabels[index].systemView;
+                if (!sPauseMapShowSystem) {
+                    // Map view: leave sidebar focus to the map cursor.
+                    if (pauseCtx->pageIndex == PAUSE_MAP) {
+                        pauseCtx->cursorSpecialPos = 0;
+                    }
+                } else {
+                    KaleidoScope_MapViewCloseList();
+                    if (pauseCtx->pageIndex == PAUSE_MAP) {
+                        pauseCtx->cursorSpecialPos = PAUSE_CURSOR_PAGE_LEFT;
+                    }
+                }
+            }
             sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
             break;
 
-        case TOUCH_HIT_TAB_PREV: // page ring: Item -> Map -> Quest -> Equip -> Item
-            sTouchPendingPage = (pauseCtx->pageIndex + 3) % 4;
-            break;
+        case TOUCH_HIT_TAB_PREV:
+        case TOUCH_HIT_TAB_NEXT: {
+            // Five tab stops (Collection, Equipment, Items, Map, System);
+            // Map <-> System is a view flip on the same page, the rest are
+            // page-ring steps towards the target page.
+            s32 stop = 0;
+            s32 target;
+            s32 i;
 
-        case TOUCH_HIT_TAB_NEXT:
-            sTouchPendingPage = (pauseCtx->pageIndex + 1) % 4;
+            for (i = 0; i < TAB_BAR_COUNT; i++) {
+                if (KaleidoScope_TabIsActive(i, pauseCtx)) {
+                    stop = i;
+                    break;
+                }
+            }
+            target = (stop + ((hit == TOUCH_HIT_TAB_NEXT) ? 1 : TAB_BAR_COUNT - 1)) % TAB_BAR_COUNT;
+            if (sTabBarLabels[target].page == PAUSE_MAP) {
+                sPauseMapShowSystem = sTabBarLabels[target].systemView;
+                if (sPauseMapShowSystem) {
+                    KaleidoScope_MapViewCloseList();
+                }
+            }
+            if (sTabBarLabels[target].page == pauseCtx->pageIndex) {
+                sTouchPendingPage = -1;
+                pauseCtx->cursorSpecialPos =
+                    (pauseCtx->pageIndex == PAUSE_MAP && sPauseMapShowSystem) ? PAUSE_CURSOR_PAGE_LEFT : 0;
+            } else {
+                sTouchPendingPage = sTabBarLabels[target].page;
+            }
             break;
+        }
 
         case TOUCH_HIT_GLASS_TAB:
             if (index == 4) { // Journal
                 sTouchPendingPage = -1;
                 QuestLog_OpenFromPause();
             } else {
+                if (sTabBarLabels[index].page == PAUSE_MAP) {
+                    sPauseMapShowSystem = false; // Glass rail entry is the Map
+                }
                 sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
             }
             break;
@@ -7779,7 +8035,7 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
     OPEN_DISPS(play->state.gfxCtx);
 
     KaleidoScope_SetupFillState(play);
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < TAB_BAR_COUNT; i++) {
         s32 x0 = TAB_FIRST_X + i * TAB_WIDTH;
 
         KaleidoScope_TouchOutline(play, x0, 0, x0 + TAB_WIDTH, TAB_BAR_H, alpha);
@@ -7849,6 +8105,9 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
 static s32 sTabbedSaveIndex = 0;
 static s32 sTabbedSaveDownIndex = -1; // choice the current finger went down on, -1 = none in this prompt
 static s32 sTabbedSavePendingIndex = -1; // tapped choice waiting for the prompt to accept A, -1 = none
+static s32 sTabbedSaveAge = 0;           // frames since the prompt opened (state 7)
+static s32 sTabbedSavePendingAge = 0;    // frames the pending choice has waited
+static s32 sTabbedSavePendingPhase = 0;  // unk_1EC when the pending choice was queued
 
 bool KaleidoScope_TabbedSavePanelActive(PlayState* play) {
     return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_GlassEnabled() &&
@@ -7899,10 +8158,10 @@ static void KaleidoScope_SavePanelRect(s32 index, s32* x0, s32* y0, s32* x1, s32
     s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
     s32 cx = (left + right) / 2;
 
-    *x0 = cx - 70;
-    *x1 = cx + 70;
-    *y0 = 92 + index * 27;
-    *y1 = *y0 + 22;
+    *x0 = cx - 76;
+    *x1 = cx + 76;
+    *y0 = 90 + index * 30;
+    *y1 = *y0 + 26;
 }
 
 static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
@@ -7918,16 +8177,25 @@ static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
 
     KaleidoScope_SavePanelSync(play);
     KaleidoScope_SetupFillState(play);
-    KaleidoScope_TabBarFill(play, left, 0, right, SCREEN_HEIGHT, 4, 5, 8, (u8)(alpha * 235 / 255));
-    KaleidoScope_TabBarFill(play, cx - 86, 54, cx + 86, 196, 14, 16, 24, alpha);
-    KaleidoScope_TabBarFill(play, cx - 86, 54, cx + 86, 55, 236, 200, 116, alpha);
-    KaleidoScope_TabBarFill(play, cx - 86, 195, cx + 86, 196, 236, 200, 116, alpha);
-    KaleidoScope_TabBarFill(play, cx - 86, 54, cx - 85, 196, 236, 200, 116, alpha);
-    KaleidoScope_TabBarFill(play, cx + 85, 54, cx + 86, 196, 236, 200, 116, alpha);
+    // Dim backdrop, then a parchment panel in the pause menu's brown-gold
+    // language (the old near-black box read as a dead overlay).
+    KaleidoScope_TabBarFill(play, left, 0, right, SCREEN_HEIGHT, 10, 8, 6, (u8)(alpha * 200 / 255));
+    {
+        s32 band;
+
+        for (band = 0; band < 6; band++) {
+            KaleidoScope_TabBarFill(play, cx - 92, 50 + 152 * band / 6, cx + 92, 50 + 152 * (band + 1) / 6,
+                                    (u8)(222 - band * 10), (u8)(190 - band * 12), (u8)(138 - band * 10), alpha);
+        }
+    }
+    KaleidoScope_TabBarFill(play, cx - 92, 50, cx + 92, 52, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, cx - 92, 200, cx + 92, 202, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, cx - 92, 50, cx - 90, 202, 96, 66, 34, alpha);
+    KaleidoScope_TabBarFill(play, cx + 90, 50, cx + 92, 202, 96, 66, 34, alpha);
     title = (pauseCtx->unk_1EC == 4)
                 ? (count == 1 ? (indonesian ? "Tersimpan!" : "Saved!") : (indonesian ? "Lanjutkan?" : "Continue?"))
                 : (indonesian ? "Simpan permainan?" : "Would you like to save?");
-    KaleidoScope_FontDrawCentered(play, title, cx * 4, 66, 100, 255, 244, 214, alpha);
+    KaleidoScope_FontDrawCentered(play, title, cx * 4, 62, 100, 62, 42, 22, alpha);
     for (i = 0; i < count; i++) {
         s32 x0, y0, x1, y1;
         bool focused = (i == sTabbedSaveIndex);
@@ -7945,11 +8213,21 @@ static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
         }
         KaleidoScope_SavePanelRect(i, &x0, &y0, &x1, &y1);
         KaleidoScope_SetupFillState(play);
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, focused ? 92 : 30, focused ? 68 : 32, focused ? 40 : 44,
-                                alpha);
-        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 236, 200, 116, alpha);
-        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 236, 200, 116, alpha);
-        KaleidoScope_FontDrawCentered(play, label, cx * 4, y0 + 7, 84, 255, 244, 214, alpha);
+        // Tan parchment button like the sidebar; focused gets the bright
+        // selection frame, so the tappable target is unmistakable.
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y1, focused ? 210 : 170, focused ? 172 : 134,
+                                focused ? 112 : 84, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x0, y0, x0 + 1, y1, 96, 66, 34, alpha);
+        KaleidoScope_TabBarFill(play, x1 - 1, y0, x1, y1, 96, 66, 34, alpha);
+        if (focused) {
+            KaleidoScope_TabBarFill(play, x0 - 2, y0 - 2, x1 + 2, y0, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x0 - 2, y1, x1 + 2, y1 + 2, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x0 - 2, y0, x0, y1, 255, 252, 240, alpha);
+            KaleidoScope_TabBarFill(play, x1, y0, x1 + 2, y1, 255, 252, 240, alpha);
+        }
+        KaleidoScope_FontDrawCentered(play, label, cx * 4, y0 + 8, 88, 62, 42, 22, alpha);
     }
 }
 
@@ -7970,8 +8248,11 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
         sTouchDeferredAction = 0;
         return;
     }
-    if (QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) {
-        // The journal / SoH menu owns touch input while open; leave its pointer queue alone
+    if ((QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) && !(tabbed && pauseCtx->state == 7)) {
+        // The journal / SoH menu owns touch input while open; leave its pointer queue alone.
+        // The save prompt is modal and drawn on top, so it is exempt: with the
+        // journal overlay still flagged open, this early return used to starve
+        // the prompt of every tap and Back/OK action (dead Yes/No).
         sTouchGestureActive = false;
         sTouchPendingPage = -1;
         sTouchDeferredAction = 0;
@@ -7991,7 +8272,10 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             sTabbedSaveIndex = 0;
             sTabbedSaveDownIndex = -1;
             sTabbedSavePendingIndex = -1;
+            sTabbedSaveAge = 0;
+            sTabbedSavePendingAge = 0;
         }
+        sTabbedSaveAge++;
         KaleidoScope_SavePanelSync(play);
         if (CHECK_BTN_ALL(input->press.button, BTN_DUP)) {
             sTabbedSaveIndex =
@@ -8022,7 +8306,12 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                 if (phase == TOUCH_PHASE_DOWN) {
                     sTabbedSaveDownIndex = hitIndex;
                 } else {
-                    if (hitIndex >= 0 && hitIndex == sTabbedSaveDownIndex) {
+                    if (hitIndex >= 0 && (hitIndex == sTabbedSaveDownIndex ||
+                                          (sTabbedSaveDownIndex < 0 && sTabbedSaveAge > 20))) {
+                        // The age guard keeps the UP of the tap that opened
+                        // the prompt (sidebar Save / Back pill) from ever
+                        // confirming a choice; a later UP whose DOWN was lost
+                        // to chrome-state lag or a queue clear still counts.
                         // Queue, do not inject yet: during the opening
                         // animation (unk_1EC == 0) or while the Better Save
                         // textbox is still typing, an A press is swallowed
@@ -8030,6 +8319,8 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                         // the prompt actually accepts a choice.
                         sTabbedSaveIndex = hitIndex;
                         sTabbedSavePendingIndex = hitIndex;
+                        sTabbedSavePendingAge = 0;
+                        sTabbedSavePendingPhase = pauseCtx->unk_1EC;
                         KaleidoScope_SavePanelSync(play);
                     }
                     sTabbedSaveDownIndex = -1;
@@ -8038,15 +8329,45 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                 sTabbedSaveDownIndex = -1;
             }
         }
-        if (sTabbedSavePendingIndex >= 0 && (pauseCtx->unk_1EC == 1 || pauseCtx->unk_1EC == 4) &&
-            (CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) == 0 ||
-             Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE)) {
-            sTabbedSaveIndex = sTabbedSavePendingIndex;
-            sTabbedSavePendingIndex = -1;
-            KaleidoScope_SavePanelSync(play);
-            KaleidoScope_TouchInject(play, BTN_A);
-            if (pauseCtx->unk_1EC <= 1 && sTabbedSaveIndex == 0) {
-                sTabbedSaveIndex = 0; // Continue prompt starts on Continue
+        if (sTabbedSavePendingIndex >= 0) {
+            // Fire as soon as the prompt can accept a choice. The old gate
+            // also required the Better Save textbox to be in TEXT_STATE_CHOICE
+            // with no fallback: if that textbox never started (prompt opened
+            // straight from the sidebar), the pending tap waited forever and
+            // Yes/No looked dead. Now: fire immediately when the vanilla
+            // prompt is ready (unk_1EC 1/4) and either Better Save is off or
+            // its textbox is at the choice; otherwise fire anyway after a
+            // short wait, and re-inject every 30 frames while the prompt is
+            // still unaccepted (unk_1EC 0/1). Accepting moves unk_1EC to
+            // 2/4/5, so a retry can never double-save.
+            if (sTabbedSavePendingPhase <= 1 && pauseCtx->unk_1EC >= 2) {
+                // Queued for the Yes/No phase and already accepted: never let
+                // it auto-fire on the Continue prompt that follows a save.
+                sTabbedSavePendingIndex = -1;
+                sTabbedSavePendingAge = 0;
+            } else {
+            bool textboxReady = CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) == 0 ||
+                                Message_GetState(&play->msgCtx) == TEXT_STATE_CHOICE;
+            bool promptReady = pauseCtx->unk_1EC == 1 || pauseCtx->unk_1EC == 4;
+
+            sTabbedSavePendingAge++;
+            if ((promptReady && textboxReady) || sTabbedSavePendingAge == 45 ||
+                (sTabbedSavePendingAge > 45 && (sTabbedSavePendingAge % 30) == 0 && pauseCtx->unk_1EC <= 1)) {
+                sTabbedSaveIndex = sTabbedSavePendingIndex;
+                if (promptReady && textboxReady) {
+                    sTabbedSavePendingIndex = -1;
+                    sTabbedSavePendingAge = 0;
+                }
+                KaleidoScope_SavePanelSync(play);
+                KaleidoScope_TouchInject(play, BTN_A);
+                if (pauseCtx->unk_1EC <= 1 && sTabbedSaveIndex == 0) {
+                    sTabbedSaveIndex = 0; // Continue prompt starts on Continue
+                }
+            }
+            if (sTabbedSavePendingPhase <= 1 && pauseCtx->unk_1EC >= 2) {
+                sTabbedSavePendingIndex = -1; // accepted (or closing): stop retrying
+                sTabbedSavePendingAge = 0;
+            }
             }
         }
     } else if (tabbed && pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0) {
@@ -8079,16 +8400,11 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             x = leftEdge + nx * (rightEdge - leftEdge);
             y = ny * SCREEN_HEIGHT;
 
-            // MapView owns tap/drag/pinch on the map area and its buttons;
-            // tab bar / sidebar events fall through to the gesture below.
-            if (pauseCtx->pageIndex == PAUSE_MAP && sMapSidebarControls && x >= MAP_SIDEBAR_X + MAP_SIDEBAR_W) {
-                // Tap on the Basic Controls panel closes it; never a marker.
-                if (phase == TOUCH_PHASE_UP) {
-                    sMapSidebarControls = false;
-                }
-                continue;
-            }
-            if (pauseCtx->pageIndex == PAUSE_MAP) {
+            // MapView owns tap/drag/pinch on the map area and its buttons,
+            // but only on the Map view; on the System view the right side
+            // is the Control List panel and taps there fall through to the
+            // gesture below (tab swipe still works, no map markers).
+            if (pauseCtx->pageIndex == PAUSE_MAP && !sPauseMapShowSystem) {
                 s32 mapResult = KaleidoScope_MapViewPointer(play, 0, x, y, phase, pointerId);
 
                 if (mapResult == 2 || mapResult == 3) {
@@ -8195,6 +8511,8 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                     // pressed during the opening animation.
                     sTabbedSaveIndex = (pauseCtx->unk_1EC == 4) ? 0 : 1;
                     sTabbedSavePendingIndex = sTabbedSaveIndex;
+                    sTabbedSavePendingAge = 0;
+                    sTabbedSavePendingPhase = pauseCtx->unk_1EC;
                     KaleidoScope_SavePanelSync(play);
                 } else if (KaleidoScope_MapViewListOpen()) {
                     KaleidoScope_MapViewCloseList(); // Back closes the area list first
@@ -8204,6 +8522,8 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             } else if (action == TOUCH_MENU_ACTION_OK) {
                 if (pauseCtx->state == 7) {
                     sTabbedSavePendingIndex = sTabbedSaveIndex;
+                    sTabbedSavePendingAge = 0;
+                    sTabbedSavePendingPhase = pauseCtx->unk_1EC;
                 } else {
                     KaleidoScope_TouchInject(play, BTN_A);
                 }
@@ -8227,7 +8547,8 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                         (int)pauseCtx->cursorPoint[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
                         (int)sMapSidebarView, (int)sMapSidebarIndex);
             sTouchPendingPage = -1;
-            pauseCtx->cursorSpecialPos = (pauseCtx->pageIndex == PAUSE_MAP) ? PAUSE_CURSOR_PAGE_LEFT : 0;
+            pauseCtx->cursorSpecialPos =
+                (pauseCtx->pageIndex == PAUSE_MAP && sPauseMapShowSystem) ? PAUSE_CURSOR_PAGE_LEFT : 0;
             if (pauseCtx->pageIndex == PAUSE_MAP && sGlassPendingSidebar >= 0) {
                 sMapSidebarIndex = sGlassPendingSidebar;
                 sGlassPendingSidebar = -1;
@@ -8442,18 +8763,24 @@ void KaleidoScope_Draw(PlayState* play) {
             KaleidoScope_DrawMapSidebar(play);
         }
 
-        // MapView native map interface (position chip, zoom/marker/list
-        // buttons, info strip) over the Tabbed map; the save prompt keeps
-        // the plain map + panel.
+        // Right side of the shared Map/System page: the Map tab gets the
+        // MapView interface (position chip, zoom/marker/list buttons, info
+        // strip) over the full map; the System tab gets the Control List
+        // parchment panel and no map at all. Nothing map-related is drawn
+        // over the System sidebar/panel.
         if (tabbedMenu && pauseCtx->state == 6 && KaleidoScope_IsTabbedMapPage(pauseCtx)) {
-            KaleidoScope_MapViewSetDungeon(sInDungeonScene);
-            KaleidoScope_MapViewDrawOverlay(play, 0);
-            KaleidoScope_DrawBasicControls(play);
+            if (sPauseMapShowSystem) {
+                KaleidoScope_DrawControlList(play);
+            } else {
+                KaleidoScope_MapViewSetDungeon(sInDungeonScene);
+                KaleidoScope_MapViewDrawOverlay(play, 0);
+            }
         }
 
         // Equipment name inside the oval (equipment page with menu open)
         if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_EQUIP &&
             KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
+            KaleidoScope_DrawEquipSlotFrames(play);
             KaleidoScope_DrawEquipDetailPanel(play);
         }
 
@@ -8819,7 +9146,9 @@ void KaleidoScope_Update(PlayState* play) {
     // MapView first: an open area list owns B/A/stick, and zoom/pan input
     // must be consumed before Glass/Touch or the map draw react to it.
     KaleidoScope_MapViewSetDungeon(sInDungeonScene);
-    KaleidoScope_MapViewUpdate(play);
+    if (!KaleidoScope_IsSystemView(pauseCtx)) {
+        KaleidoScope_MapViewUpdate(play);
+    }
     if (KaleidoScope_GlassEnabled()) {
         KaleidoScope_GlassUpdateInput(play);
     }

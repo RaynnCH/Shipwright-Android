@@ -38,9 +38,12 @@ int main() {
         // functions by key, plus the centred bottom utility bar.
         Layout rd;for(int i=0;i<BindingCount;i++)b[i]=DefaultAction(4,i);
         rd.build(4,844,390,{47,0,47,21},1,0,false,true,p,b);
-        // Every GameCube slot is reused at the exact same bounds and colour;
-        // only the key (hence binding/function) inside the slot changes.
-        const char* slotPairs[][2]={{"a","a"},{"l","b"},{"cd","cl"},{"b","cr"},
+        // Every GameCube slot is reused at the exact same bounds; only the
+        // key (hence binding/function) inside the slot changes. B/X are
+        // swapped vs their GameCube slots (X Attack left of A, B Put Away
+        // at the old X slot) and keep their own colours, so those two pairs
+        // match on bounds only.
+        const char* slotPairs[][2]={{"a","a"},{"b","b"},{"cd","cl"},{"l","cr"},
             {"fairy","cd"},{"z","z"},{"r","r"},
             {"du","du"},{"dd","dd"},{"dl","dl"},{"dr","dr"},
             {"move","move"},{"look","look"},{"eye","eye"}};
@@ -49,10 +52,15 @@ int main() {
             assert(u&&v);
             assert(u->bounds.x==v->bounds.x&&u->bounds.y==v->bounds.y&&
                    u->bounds.w==v->bounds.w&&u->bounds.h==v->bounds.h);
-            assert(u->color==v->color);
+            if(std::string(pair[0])!="b"&&std::string(pair[0])!="l")
+                assert(u->color==v->color);
         }
+        assert(rd.find("b")->color==0x537397&&rd.find("l")->color==0xa13d42);
+        // Sword sits left of A; Put Away is up where X used to be.
+        assert(rd.find("b")->bounds.cx()<rd.find("a")->bounds.cx());
+        assert(rd.find("l")->bounds.cy()<rd.find("a")->bounds.cy());
         // ABXY labels on the style-4 binding keys: A Action, X Attack,
-        // Y Jump, B Put Away -- label/position follow the GameCube slot.
+        // Y Jump, B Put Away -- bindings unchanged by the B/X swap.
         auto a=rd.find("a"),x=rd.find("b"),y=rd.find("cd"),bb=rd.find("l");
         assert(a->label=="A"&&x->label=="X"&&y->label=="Y"&&bb->label=="B");
         assert(a->mask==0x8000&&x->mask==0x4000&&y->mask==0x01000000&&bb->mask==0x20);

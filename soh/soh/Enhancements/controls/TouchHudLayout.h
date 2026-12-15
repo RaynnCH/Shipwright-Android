@@ -99,13 +99,16 @@ struct Layout {
                 // ReDemake = the GameCube (style 2) layout itself: same slots,
                 // offsets, sizes and colours as the style 2 block above. Only
                 // the key in each slot changes so ReDemake functions stay
-                // synced: A=a (Action), B=l (Put Away), Y=cd (Jump), X=b
-                // (Attack), Z=fairy (use item), C-up slot=cr (next quick
+                // synced: A=a (Action), left-of-A=b (X Attack), Y=cd
+                // (Jump), old X slot=l (B Put Away), Z=fairy (use item),
+                // C-up slot=cr (next quick
                 // item), L=z (Target), R=r (quick item), Extra slot=cl (LB
                 // quick-select). Keep in sync with IntegratedTouchView mode 4.
                 auto dock=[&](const char* k,const char* label,float ro,float bo,float size,uint32_t color){face(k,label,(w-safe[2]-(ro+size/2)*unit)/w,(h-(bo+size/2)*unit)/h,size,color);};
-                dock("a","A",62,64,74,0x22707b);dock("l","B",158,48,58,0xa13d42);
-                dock("cd","Y",124,138,58,0x715b96);dock("b","X",28,144,58,0x537397);
+                // B/X swapped sides vs the GameCube slots (sword left of
+                // A); bindings untouched, only dock offsets move.
+                dock("a","A",62,64,74,0x22707b);dock("b","X",158,48,58,0x537397);
+                dock("cd","Y",124,138,58,0x715b96);dock("l","B",28,144,58,0xa13d42);
                 float rx=(w-safe[2]-63*unit)/w;
                 add("fairy","Z",rx,95*unit/h,78,46,0x764f9e);face("cr","\u25b6",.69,.47,28,yellow);
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);

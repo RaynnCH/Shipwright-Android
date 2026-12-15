@@ -126,11 +126,12 @@ final class IntegratedTouchView extends View {
         layoutControls(); invalidate();
     }
 
-    // Mode 4 moved onto the exact GameCube (mode 2) geometry in fix4: saved
-    // preset4 positions from the old ReDemake dress would override every slot
-    // and hide the new layout, so mode 4 placements live under a fresh key.
-    // The editor still works the same; Reset returns to the GameCube basis.
-    private String placementKey() { return mode == 4 ? "preset4gc" : "preset" + mode; }
+    // Mode 4 moved onto the exact GameCube (mode 2) geometry in fix4, then
+    // B/X swapped sides: saved positions from either older dress would
+    // override the slots and hide the swap, so mode 4 placements live under
+    // a versioned key (preset4 -> preset4gc -> preset4gc2). The editor still
+    // works the same; Reset returns to the default basis.
+    private String placementKey() { return mode == 4 ? "preset4gc2" : "preset" + mode; }
 
     void resume() { suspended = false; invalidate(); }
     void suspend() { suspended = true; if (editing) finishEditing(false); cancelInputs(); host.integratedTouchReset(); }
@@ -194,10 +195,10 @@ final class IntegratedTouchView extends View {
     private float stripStartX;         // where that drag started
     private int stripBase;             // item that was selected when the drag started (or was tapped)
     private int stripCount;
-    /** The item strip (OoT Remake style) is centred at (W/2, .47H); slots are .213H apart and .134H wide. Keep in
+    /** The item strip (OoT Remake style) is centred at (W/2, .47H); slots are .266H apart and .168H wide. Keep in
      *  sync with RemakeControlsOverlay. Returns the strip offset (-3..3) of the slot under (x,y), or MIN_VALUE. */
     private int stripOffsetAt(float x, float y) {
-        float h = getHeight(), spacing = h*.213f, half = h*.134f*.6f;
+        float h = getHeight(), spacing = h*.266f, half = h*.168f*.6f;
         if (Math.abs(y - h*.47f) > half) return Integer.MIN_VALUE;
         int k = Math.round((x - getWidth()*.5f) / spacing);
         if (k < -3 || k > 3 || Math.abs(x - (getWidth()*.5f + k*spacing)) > half) return Integer.MIN_VALUE;
@@ -250,7 +251,7 @@ final class IntegratedTouchView extends View {
         // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
         if (!stripMoved && Math.abs(x - stripStartX) < getHeight()*.04f) return;
         stripMoved = true;
-        stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.213f)));
+        stripSelect(stripBase - Math.round((x - stripStartX) / (getHeight()*.266f)));
     }
     /** ReDemake style while an ocarina song is being played: A, C-down, C-right, C-left, C-up are the five notes. */
     private boolean ocarinaNotes() { return mode == 4 && (state & 128) != 0 && (state & 1) == 0; }
@@ -270,29 +271,35 @@ final class IntegratedTouchView extends View {
     private boolean chromePillsActive() {
         return menuTouchActive() && (state & MENU_GLASS_BIT) == 0;
     }
-    // Compact Back/OK pills in the bottom corners, inside the safe insets. Kept small so they
-    // never cover the equip chips or menu content (the old 96x64 pills did).
+    // Pause confirm/back as round touchscreen face buttons in the bottom
+    // corners, inside the safe insets, instead of OK/Back pills. Labels and
+    // colours follow the active layout: Xbox/Modern (3) and the other pads
+    // confirm with A and go back with B; ReDemake (4) confirms with A and
+    // goes back with X. The actions sent (1=Back, 2=OK) are unchanged.
     private void layoutChrome() {
-        float width = Math.min(62*unit, Math.max(44*unit, (getWidth()-left-right-16*unit)/2));
-        float height = 38*unit, bottomEdge = getHeight()-bottom;
-        chromeBack.set(left, bottomEdge-height, left+width, bottomEdge);
-        chromeOk.set(getWidth()-right-width, bottomEdge-height, getWidth()-right, bottomEdge);
+        float size = 56*unit, bottomEdge = getHeight()-bottom;
+        chromeBack.set(left, bottomEdge-size, left+size, bottomEdge);
+        chromeOk.set(getWidth()-right-size, bottomEdge-size, getWidth()-right, bottomEdge);
     }
     private void drawChrome(Canvas canvas) {
-        drawChromeButton(canvas, chromeBack, "Back", chromeAction == 1);
-        drawChromeButton(canvas, chromeOk, "OK", chromeAction == 2);
+        // Colours match each layout's face buttons in layoutControls().
+        int okColor = mode == 1 ? 0xff346bcc : mode == 3 ? 0xff426e54 : 0xff22707b;
+        int backColor = mode == 4 ? 0xff537397 : mode == 1 ? 0xff38a05f
+                : mode == 3 ? 0xff85535b : 0xffa13d42;
+        drawChromeButton(canvas, chromeBack, mode == 4 ? "X" : "B", backColor, chromeAction == 1);
+        drawChromeButton(canvas, chromeOk, "A", okColor, chromeAction == 2);
     }
-    private void drawChromeButton(Canvas canvas, RectF bounds, String label, boolean pressed) {
-        float radius = bounds.height()/2;
+    private void drawChromeButton(Canvas canvas, RectF bounds, String label, int color, boolean pressed) {
+        float cx = bounds.centerX(), cy = bounds.centerY(), r = bounds.width()/2;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0x10141c | (Math.round(255*opacity*(pressed ? .95f : .78f)) << 24));
-        canvas.drawRoundRect(bounds, radius, radius, paint);
+        paint.setColor((color & 0xffffff) | (Math.round(255*opacity*(pressed ? .95f : .62f)) << 24));
+        canvas.drawCircle(cx, cy, r, paint);
         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth((pressed ? 2.5f : 1.5f)*unit);
-        paint.setColor(pressed ? 0xffffcf64 : ((Math.round(opacity*255) << 24) | 0xe6c97a));
-        canvas.drawRoundRect(bounds, radius, radius, paint);
+        paint.setColor(pressed ? 0xffffffff : ((Math.round(opacity*200) << 24) | 0xffffff));
+        canvas.drawCircle(cx, cy, r - paint.getStrokeWidth()/2, paint);
         paint.setStyle(Paint.Style.FILL); paint.setColor(Color.WHITE);
-        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(14*unit);
-        canvas.drawText(label, bounds.centerX(), bounds.centerY()-(paint.ascent()+paint.descent())/2, paint);
+        paint.setTextAlign(Paint.Align.CENTER); paint.setTextSize(24*unit);
+        canvas.drawText(label, cx, cy-(paint.ascent()+paint.descent())/2, paint);
     }
     private void sendChromePointerNormalized(float x, float y, int phase, int pointerId) {
         chromeLastX = x; chromeLastY = y;
@@ -416,16 +423,19 @@ final class IntegratedTouchView extends View {
                 // offsets, sizes and colours as the mode 2 block above. Only
                 // the key in each slot changes so the ReDemake functions stay
                 // synced (bindings/remap/ocarina notes follow the key):
-                // A slot = a (Action), B slot = l (Put Away), Y slot = cd
-                // (Jump), X slot = b (Attack), Z pill = fairy (use item,
+                // A slot = a (Action), left-of-A slot = b (X Attack), Y
+                // slot = cd (Jump), old X slot = l (B Put Away), Z pill =
+                // fairy (use item,
                 // ItemDown like GameCube's Z), C-up slot = cr (next quick
                 // item, ocarina note), L pill = z (Target, as GameCube),
                 // R pill = r (quick item), Extra slot = cl (LB quick-select
                 // hold). Keep in sync with TouchHudLayout.h style 4.
                 dockedFace("a", "A",0x8000,9,0xff22707b,62,64,74);
-                dockedFace("l", "B",0x20,-1,0xffa13d42,158,48,58);
+                // B and X swapped sides (sword left of A, Put Away where X
+                // was); bindings are untouched, only the dock offsets move.
+                dockedFace("b", "X",0x4000,0,0xff537397,158,48,58);
                 dockedFace("cd", "Y",4,2,0xff715b96,124,138,58);
-                dockedFace("b", "X",0x4000,0,0xff537397,28,144,58);
+                dockedFace("l", "B",0x20,-1,0xffa13d42,28,144,58);
                 float triggerX=(getWidth()-63*unit)/getWidth();
                 add("fairy", "Z",8,8,0xff764f9e,triggerX,.40f,78,46,-1);
                 face("cr", "\u25b6", 1,3,yellow,.69f,.47f,28);
@@ -550,91 +560,27 @@ final class IntegratedTouchView extends View {
         return c.stick == 0 ? floatingLeft : c.stick == 1 && floatingRight;
     }
 
-    private void drawDiamond(Canvas canvas, float cx, float cy, float r, int color) {
-        android.graphics.Path path = new android.graphics.Path();
-        path.moveTo(cx, cy - r); path.lineTo(cx + r, cy); path.lineTo(cx, cy + r); path.lineTo(cx - r, cy);
-        path.close();
-        paint.setStyle(Paint.Style.FILL); paint.setColor(color); canvas.drawPath(path, paint);
-    }
-
-
-    private void drawTriangle(Canvas canvas, float cx, float cy, float r, double angle, int color) {
-        android.graphics.Path path = new android.graphics.Path();
-        for (int i = 0; i < 3; i++) {
-            double a = angle + i * 2 * Math.PI / 3;
-            float x = cx + (float) Math.cos(a) * r, y = cy + (float) Math.sin(a) * r;
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
-        path.close();
-        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.2f * unit); paint.setColor(color);
-        canvas.drawPath(path, paint);
-    }
-
+    // Plain GameCube-style chip: one flat fill and a single thin ring.
+    // No inner rings, diamonds, triangles or other ornament -- the old
+    // gold double-ring decoration read as clutter at button size.
     private void drawOrnamentChip(Canvas canvas, Control c, boolean down, int alpha, boolean hasContent,
                                   boolean footer, boolean round, boolean transparentBase) {
-        float cx = c.bounds.centerX(), cy = c.bounds.centerY();
-        float r = Math.min(c.bounds.width(), c.bounds.height()) / 2f;
         boolean face = c.label.length() == 1 && "ABXY".contains(c.label);
         int fill = down ? 0x3a4a34 : face ? (c.color & 0xffffff) : footer ? 0x141a24 : 0x10141c;
         int fillAlpha = hasContent ? Math.min(alpha, 40) : face ? Math.round(alpha * .58f) : Math.round(alpha * .8f);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(fill | (fillAlpha << 24));
-        if (transparentBase) paint.setColor(Color.TRANSPARENT);
+        paint.setColor(transparentBase ? Color.TRANSPARENT : fill | (fillAlpha << 24));
         if (round) canvas.drawOval(c.bounds, paint);
         else canvas.drawRoundRect(c.bounds, c.bounds.height() / 2, c.bounds.height() / 2, paint);
         if (transparentBase) return;
-        int gold = (Math.round(opacity * 255) << 24) | 0xe6c97a;
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth((selected.equals(c.key) ? 3 : 1.8f) * unit);
-        paint.setColor(editing && selected.equals(c.key) ? 0xffffcf64 : gold);
-        if (round) canvas.drawOval(c.bounds, paint);
-        else canvas.drawRoundRect(c.bounds, c.bounds.height() / 2, c.bounds.height() / 2, paint);
-        // Inner gold ring + style accent ring (round chips) / inset border (pills).
-        RectF inset = new RectF(c.bounds);
-        inset.inset(3.2f * unit, 3.2f * unit);
-        paint.setStrokeWidth(1f * unit);
-        paint.setColor((Math.round(opacity * 190) << 24) | 0xc9a24d);
-        if (round) canvas.drawOval(inset, paint);
-        else canvas.drawRoundRect(inset, inset.height() / 2, inset.height() / 2, paint);
-        if (round && c.stick < 0) {
-            paint.setColor((Math.round(opacity * 210) << 24) | (c.color & 0xffffff));
-            canvas.drawCircle(cx, cy, r - 6f * unit, paint);
-            drawDiamond(canvas, cx, c.bounds.top + 1.5f * unit, 3f * unit, gold);
-            drawDiamond(canvas, cx, c.bounds.bottom - 1.5f * unit, 3f * unit, gold);
-            // Ornament ring: small triangles at the cardinal points, Triforce
-            // trio crowning the big attack button.
-            for (int i = 0; i < 4; i++) {
-                double a = i * Math.PI / 2;
-                drawTriangle(canvas, cx + (float) Math.cos(a) * (r - 1f * unit),
-                        cy + (float) Math.sin(a) * (r - 1f * unit), 3.4f * unit, a, gold);
-            }
-            if (c.bounds.width() >= 64 * unit) {
-                float tr = 4.2f * unit, ty = c.bounds.top - 2f * unit;
-                drawTriangle(canvas, cx, ty - tr * .6f, tr, -Math.PI / 2, gold);
-                drawTriangle(canvas, cx - tr * .95f, ty + tr * .7f, tr, -Math.PI / 2, gold);
-                drawTriangle(canvas, cx + tr * .95f, ty + tr * .7f, tr, -Math.PI / 2, gold);
-            }
-        } else if (!round) {
-            drawDiamond(canvas, c.bounds.left + 7f * unit, cy, 2.6f * unit, gold);
-            drawDiamond(canvas, c.bounds.right - 7f * unit, cy, 2.6f * unit, gold);
-        }
-        if (c.stick >= 0) {
-            // Tick marks around the stick base.
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.4f * unit); paint.setColor(gold);
-            for (int i = 0; i < 4; i++) {
-                double a = i * Math.PI / 2;
-                drawTriangle(canvas, cx + (float) Math.cos(a) * (r - 4f * unit),
-                        cy + (float) Math.sin(a) * (r - 4f * unit), 5f * unit, a, gold);
-            }
-            for (int i = 0; i < 8; i++) {
-                double a = i * Math.PI / 4;
-                float x1 = cx + (float) Math.cos(a) * (r - 7f * unit);
-                float y1 = cy + (float) Math.sin(a) * (r - 7f * unit);
-                float x2 = cx + (float) Math.cos(a) * (r - 3f * unit);
-                float y2 = cy + (float) Math.sin(a) * (r - 3f * unit);
-                canvas.drawLine(x1, y1, x2, y2, paint);
-            }
-        }
+        paint.setStrokeWidth((editing && selected.equals(c.key) ? 2.5f : 1.5f) * unit);
+        paint.setColor(editing && selected.equals(c.key) ? 0xffffcf64
+                : (Math.round(opacity * 200) << 24) | 0xffffff);
+        RectF ring = new RectF(c.bounds);
+        ring.inset(paint.getStrokeWidth() / 2, paint.getStrokeWidth() / 2);
+        if (round) canvas.drawOval(ring, paint);
+        else canvas.drawRoundRect(ring, ring.height() / 2, ring.height() / 2, paint);
     }
 
     // ReDemake (mode 4) renders exactly like GameCube (mode 2): the same
@@ -785,8 +731,8 @@ final class IntegratedTouchView extends View {
             } else drawOrnamentChip(canvas, c, down, alpha, hasContent, footer, round, transparentBase);
             paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             float buttonScale = Math.min(c.bounds.width(),c.bounds.height()) / (c.key.equals("a") && (mode==2||mode==4) ? 74*unit : 58*unit);
-            // Mode 4's B slot holds the Put Away key (no item slot): letter it
-            // like GameCube's B, not like a small footer label.
+            // Mode 4's B button holds the Put Away key (no item slot): letter it
+            // like a face button, not like a small footer label.
             boolean faceLetter = (c.slot >= 0 || c.mask == 0x01000000 || (mode==4 && c.key.equals("l"))) && c.label.length() == 1;
             paint.setTextAlign(hasContent ? Paint.Align.RIGHT : Paint.Align.CENTER);
             paint.setTextSize((faceLetter ? (hasContent ? 13 : c.key.equals("a") && (mode==2||mode==4) ? 31 : 24)*buttonScale : 13)*unit);
@@ -795,12 +741,9 @@ final class IntegratedTouchView extends View {
                 float knobY = c.cy+c.dy*c.bounds.height()*.34f;
                 paint.setColor((Math.round(opacity*235)<<24)|0x1a2029);
                 canvas.drawCircle(knobX,knobY,13*unit,paint);
-                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.6f*unit);
-                paint.setColor((Math.round(opacity*255)<<24)|0xe6c97a);
-                canvas.drawCircle(knobX,knobY,13*unit,paint);
-                canvas.drawCircle(knobX,knobY,9.5f*unit,paint);
-                drawDiamond(canvas,knobX,knobY,3.2f*unit,
-                        (Math.round(opacity*255)<<24)|0xe6c97a);
+                paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.5f*unit);
+                paint.setColor((Math.round(opacity*200)<<24)|0xffffff);
+                canvas.drawCircle(knobX,knobY,13*unit-paint.getStrokeWidth()/2,paint);
                 paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
             } else if (barSegment) {
                 drawBarSegment(canvas,c);

@@ -906,7 +906,8 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
                 { CVAR_ENHANCEMENT("ManualJump"), 1, 0 },
                 { CVAR_ENHANCEMENT("Sprint"), 1, 0 },
-                { CVAR_ENHANCEMENT("SprintMode"), 2, 0 },
+                { CVAR_ENHANCEMENT("SprintMode"), 3, 0 },
+                { CVAR_ENHANCEMENT("SprintSpeed"), 150, 130 },
                 // Y is the jump button: without these a saved "Disabled" Y
                 // assignment (and Jump Button = Off) survives the profile,
                 // so Manual Jump is on but no touch button can jump.
@@ -970,7 +971,7 @@ void SohMenu::AddMenuSettings() {
                 CVarSetInteger(CVAR_SETTING("TouchControls.ReDemakeApplied"), 1);
                 CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
                 CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
-                CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2);
+                CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 3);
                 CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
             }
             SetMobileIntegratedTouch();
@@ -1064,7 +1065,7 @@ void SohMenu::AddMenuSettings() {
             // Xbox layout of Modern Item Switching on the Modern touch style. Order of keys:
             // a, b, cl, cd, cr, cu, z, l, r, du, dd, dl, dr, start, fairy, map
             static const int xbox[TouchHud::BindingCount] = {
-                TouchHud::ActionA,    // a      A: actions, hold after a roll to sprint
+                TouchHud::ActionA,    // a      A: actions, tap to roll into a sprint, hold to keep sprinting
                 TouchHud::ItemDown,   // b      X: jump (like the original ReDemake gamepad layout)
                 TouchHud::ItemLeft,   // cl     LB: hold for quick select items
                 TouchHud::SwordB,     // cd     Y: attack
@@ -1085,14 +1086,15 @@ void SohMenu::AddMenuSettings() {
             CVarSetInteger(CVAR_SETTING("TouchControls.Style"), 3);
             CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
             CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
-            CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2);
+            CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 3);
             CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
             SetMobileIntegratedTouch();
         })
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
             "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
             "(D-pad left/right or the left stick picks), RT uses the item, Y attacks, X jumps, B puts away, A "
-            "acts and rolls (hold after a roll to sprint). Also turns on Modern Item Switching, Sprint and Free Look."));
+            "acts and rolls (tap A to roll into a sprint, hold A to keep sprinting). Also turns on Modern Item "
+            "Switching, Sprint and Free Look."));
     AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.SwipeLook"))
         .RaceDisable(false)

@@ -17,9 +17,10 @@ void Player_Action_Roll(Player* player, PlayState* play);
 }
 
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
-#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll
+#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll,
+                                                        // 3 = tap A (roll) to start, hold A to keep sprinting
 // Settings (ReDemake > Sprint). Defaults reproduce the previous fixed behaviour.
-#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 130)
+#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 150 = roll speed)
 #define CVAR_SPRINT_SENSITIVITY CVAR_ENHANCEMENT("SprintSensitivity")       // stick push needed to start, percent
 #define CVAR_SPRINT_STAMINA CVAR_ENHANCEMENT("SprintStamina")               // sprint uses stamina
 #define CVAR_SPRINT_STAMINA_SEC CVAR_ENHANCEMENT("SprintStaminaSeconds")    // full stamina lasts this long
@@ -48,6 +49,15 @@ constexpr float kGameFps = 20.0f;          // the player update runs at the game
 
 static bool sToggled = false;
 static bool sRolledHeld = false; // mode 2: A was held through a roll
+static bool sTapPending = false; // mode 3: A pressed while running, waiting to see the roll start
+static int sTapPendingFrames = 0;
+static bool sTapArmed = false;   // mode 3: tap confirmed (rolling), sprint starts as the roll ends
+static int sTapGraceFrames = 0;  // mode 3: sprint kept alive briefly after a tap, holding A keeps it going
+static float sPoseBlend = 1.0f;  // 0 during a roll, eases back in over ~6 ticks so the pose does not pop
+// Mode 3 tuning (20 Hz ticks): a tap alone sprints for this long after the roll; holding A has no limit.
+constexpr int kTapGraceFrames = 14;   // 0.7 s
+constexpr int kTapPendingFrames = 6;  // window for the A press to turn into a roll (context actions expire)
+constexpr float kRollChainMinSpeed = 6.0f; // roll entered at run speed, not a standstill roll
 static bool sActive = false;
 static int sStillFrames = 0;
 static int sDustTimer = 0;
@@ -67,6 +77,11 @@ static bool SprintEnabled() {
 static void ClearSprint() {
     sToggled = false;
     sRolledHeld = false;
+    sTapPending = false;
+    sTapPendingFrames = 0;
+    sTapArmed = false;
+    sTapGraceFrames = 0;
+    sPoseBlend = 1.0f;
     sActive = false;
     sStillFrames = 0;
     sDustTimer = 0;
@@ -158,7 +173,51 @@ static void UpdateSprint() {
     const bool moving = player->linearVelocity > startSpeed;
     const bool allowed = CanSprintNow(player);
 
-    if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 2) {
+    const int sprintMode = CVarGetInteger(CVAR_SPRINT_MODE, 0);
+    const bool rolling = player->actionFunc == Player_Action_Roll;
+    if (sprintMode == 3) {
+        // Remake style: tap A while running and Link rolls as usual, then comes out of the roll already
+        // sprinting; keep A held to keep sprinting, let go and the sprint winds down after a short grace.
+        // A stays the vanilla context/roll button - nothing is suppressed - so a press that turns into
+        // talking/opening/climbing instead of a roll simply expires unarmed. Tapping A again mid-sprint
+        // rolls again and re-arms, so roll and sprint chain into each other without a speed dip: the
+        // ramp pre-warms during the roll (pose is gated off while rolling, see Sprint_GetPose) and the
+        // default top speed equals the roll's own speed target (1.5x run, see Player_Action_Roll).
+        const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
+        const bool aPressed = CHECK_BTN_ALL(input->press.button, BTN_A);
+        if (aPressed && moving && allowed) {
+            sTapPending = true;
+            sTapPendingFrames = kTapPendingFrames;
+        }
+        if (rolling && (sTapPending || (aHeld && player->linearVelocity >= kRollChainMinSpeed))) {
+            sTapArmed = true;
+            sTapPending = false;
+        } else if (sTapPending && --sTapPendingFrames <= 0) {
+            sTapPending = false;
+        }
+        if (rolling && player->av2.bonked) {
+            sTapArmed = false; // bonked into a wall: do not sprint out of it
+            sTapGraceFrames = 0;
+        }
+        if (rolling && sTapArmed) {
+            sTapGraceFrames = kTapGraceFrames;
+            sActive = false; // speed/pose take over the frame the roll ends, ramp already warm
+        } else if (sTapArmed && moving && allowed) {
+            sActive = aHeld || sTapGraceFrames > 0;
+            if (!aHeld && sTapGraceFrames > 0) {
+                sTapGraceFrames--;
+            }
+            if (!sActive) {
+                sTapArmed = false;
+            }
+        } else {
+            sActive = false;
+            if (!rolling) {
+                sTapArmed = false;
+                sTapGraceFrames = 0;
+            }
+        }
+    } else if (sprintMode == 2) {
         // Same button as the roll (A): roll as usual, keep A held and Link keeps going as a sprint.
         const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
         if (aHeld && player->actionFunc == Player_Action_Roll) {
@@ -168,7 +227,7 @@ static void UpdateSprint() {
             sRolledHeld = false;
         }
         sActive = sRolledHeld && moving && allowed;
-    } else if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 1) {
+    } else if (sprintMode == 1) {
         sActive = held && moving && allowed;
     } else {
         if (pressed) {
@@ -182,6 +241,8 @@ static void UpdateSprint() {
         sActive = sToggled && moving && allowed;
     }
 
+    sPoseBlend = rolling ? 0.0f : std::min(1.0f, sPoseBlend + 1.0f / 6.0f);
+
     // Stamina: drains while sprinting, refills otherwise. At zero sprint stops until a third has recovered.
     if (CVarGetInteger(CVAR_SPRINT_STAMINA, 0)) {
         const float drain = 1.0f / (std::max(1, CVarGetInteger(CVAR_SPRINT_STAMINA_SEC, 8)) * kGameFps);
@@ -193,6 +254,8 @@ static void UpdateSprint() {
             sActive = false;
             sToggled = false;
             sRolledHeld = false;
+            sTapArmed = false;
+            sTapGraceFrames = 0;
         }
         sStamina = sActive ? std::max(0.0f, sStamina - drain) : std::min(1.0f, sStamina + refill);
         if (sStamina <= 0.0f) {
@@ -200,6 +263,8 @@ static void UpdateSprint() {
             sActive = false;
             sToggled = false;
             sRolledHeld = false;
+            sTapArmed = false;
+            sTapGraceFrames = 0;
         }
     } else {
         sStamina = 1.0f;
@@ -217,7 +282,10 @@ static void UpdateSprint() {
         // 0 frames means "no easing": jump straight to the end value.
         const int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 10), 0, 30);
         const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 5), 0, 30);
-        if (sActive) {
+        // Mode 3: pre-warm the ramp during the armed roll so Link exits it at full sprint speed with no
+        // dip or second wind-up. The pose stays gated off until the roll ends (Sprint_GetPose).
+        const bool preWarming = sprintMode == 3 && sTapArmed && rolling;
+        if (sActive || preWarming) {
             sRamp = upFrames == 0 ? 1.0f : std::min(1.0f, sRamp + 1.0f / upFrames);
         } else {
             sRamp = downFrames == 0 ? 0.0f : std::max(0.0f, sRamp - 1.0f / downFrames);
@@ -266,7 +334,7 @@ extern "C" float Sprint_GetRunFactor(Player* player) {
         return 1.0f;
     }
     const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp); // smoothstep
-    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 130), 100, 200) / 100.0f;
+    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 150), 100, 200) / 100.0f; // 150% = roll speed
     return (1.0f + (top - 1.0f) * t) * (1.0f + (sSlope - 1.0f) * t);
 }
 
@@ -511,11 +579,14 @@ extern "C" float Sprint_GetHeadPitch(Player* player) {
 }
 
 extern "C" float Sprint_GetPose(Player* player) {
+    // No sprint pose during a roll: the ramp pre-warms there (mode 3 chain), but leaning/widening the
+    // limbs would distort the roll animation. The pose eases in with the ramp once the roll ends.
     if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState) ||
-        !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
+        player->actionFunc == Player_Action_Roll || !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
         return 0.0f;
     }
-    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
+    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * sPoseBlend *
+           (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
 }
 
 // Tiredness 0..1 (out of stamina): used for the slumped, panting pose.
@@ -539,10 +610,12 @@ extern "C" float Sprint_GetAnimFactor(Player* player) {
     if (sRamp <= 0.0f || player != GET_PLAYER(gPlayState)) {
         return 1.0f;
     }
-    // Run playback already scales with velocity. Like Dawnlight, play the run cycle at only half the speed bonus
-    // (130% movement -> 115% playback) so the stride does not look sped up; divide out the velocity scaling.
+    // Run playback already scales with velocity. Play the cycle at only 35% of the speed bonus
+    // (150% movement -> ~117% cadence) and let the widened stride (SPRINT_STRIDE) cover the ground:
+    // cadence x stride ~= 1.17 x 1.32 ~= 1.55, close to the 1.5x ground speed, so the feet neither
+    // skate nor look sped up; divide out the velocity scaling already in the playback speed.
     float run = Sprint_GetRunFactor(player);
-    return (1.0f + (run - 1.0f) * 0.5f) / run;
+    return (1.0f + (run - 1.0f) * 0.35f) / run;
 }
 
 static void RegisterSprint() {

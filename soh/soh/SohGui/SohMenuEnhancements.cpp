@@ -2585,7 +2585,8 @@ void SohMenu::AddMenuReDemake() {
             "Lets Link sprint on the ground. Everything below only appears while this is on."));
     static const std::map<int32_t, const char*> sprintModes = { { 0, "Tap The Sprint Button To Toggle" },
                                                                 { 1, "Hold The Sprint Button" },
-                                                                { 2, "Hold A After Rolling" } };
+                                                                { 2, "Hold A After Rolling" },
+                                                                { 3, "Tap A To Sprint, Hold A To Keep Going" } };
     AddWidget(path, "How To Sprint", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("SprintMode"))
         .RaceDisable(false)
@@ -2594,6 +2595,9 @@ void SohMenu::AddMenuReDemake() {
             "Tap The Sprint Button To Toggle: tap once to start; it ends when you stop moving or tap again.\n"
             "Hold The Sprint Button: sprint only while the Sprint button is held.\n"
             "Hold A After Rolling: roll with A as usual and keep A held to keep running fast.\n"
+            "Tap A To Sprint, Hold A To Keep Going: tap A while running - Link rolls and comes out of it "
+            "already sprinting at roll speed; keep A held to keep sprinting, let go to wind down. Tap A "
+            "again mid-sprint to roll and chain straight back into the sprint.\n"
             "The Sprint button is set under Controls (right column)."));
 
     AddWidget(path, "Speed", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
@@ -2601,7 +2605,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(130).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(150).Format("%d%%").ShowButtons(true).Tooltip(
             "Running speed at full sprint compared with a normal run (100% = no change). Above about 150% wall and "
             "ledge collisions become less reliable."));
     AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
@@ -2846,17 +2850,18 @@ void SohMenu::AddMenuReDemake() {
     AddWidget(path, "Enable Ragdoll", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("Ragdoll"))
         .RaceDisable(false)
-        .Options(CheckboxOptions().Tooltip(
-            "Procedural ragdoll: when Link is knocked back or falls hard, his limbs flail with spring-damper "
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Procedural ragdoll (on by default): when Link bonks a wall while rolling, is knocked back, or "
+            "falls hard, his limbs flail with spring-damper "
             "joint physics layered over the normal animation, then settle back. This is an approximation - the "
             "original model has no physics skeleton, so there is no per-limb collision and gameplay, root motion "
             "and hitboxes are unchanged."));
     AddWidget(path, "Ragdoll Strength", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("RagdollStrength"))
         .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Ragdoll"), 0); })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("Ragdoll"), 1); })
         .Options(IntSliderOptions().Min(10).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How hard knockbacks and hard landings throw Link's limbs. 100% is the tuned default."));
+            "How hard roll bonks, knockbacks and hard landings throw Link's limbs. 100% is the tuned default."));
 
 }
 

@@ -513,7 +513,7 @@ void RemakeControlsOverlay_Draw() {
         // No usable item: shows an empty slot in the center instead of just darkening the screen
         const float ecx = vp->Pos.x + W * 0.5f;
         const float ecy = vp->Pos.y + H * 0.47f;
-        const float esize = H * 0.134f * 1.12f;
+        const float esize = H * 0.168f * 1.12f;
         const float ehalf = esize * 0.5f;
         const ImVec2 emn(ecx - ehalf, ecy - ehalf);
         const ImVec2 emx(ecx + ehalf, ecy + ehalf);
@@ -539,7 +539,7 @@ void RemakeControlsOverlay_Draw() {
         const float rcy = vp->Pos.y + H * 0.5f;
         const float R = H * 0.30f;
         const float kTwoPi = 6.2831853f;
-        const float slotSize = fminf(H * 0.135f, kTwoPi * R / (float)count * 0.82f);
+        const float slotSize = fminf(H * 0.169f, kTwoPi * R / (float)count * 0.98f);
         const int fadeR = (int)(255.0f * sFade);
         dl->AddCircle(ImVec2(rcx, rcy), R, IM_COL32(230, 201, 122, (int)(120.0f * sFade)), 96, 2.0f);
         auto ringPos = [&](int i) {
@@ -628,8 +628,9 @@ void RemakeControlsOverlay_Draw() {
     // Proportional measures relative to screen height (values taken from the reference image, 1080p)
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.47f;
-    const float slotBase = H * 0.134f; // side of a regular slot
-    const float spacing = H * 0.213f;  // distance between slot centers
+    const float slotBase = H * 0.168f; // side of a regular slot (~25% larger)
+    const float spacing = H * 0.266f;  // distance between slot centers (keep in
+                                       // sync with IntegratedTouchView.stripOffsetAt)
 
     auto drawSlot = [&](int pos) {
         const int idx = ((pos % count) + count) % count;

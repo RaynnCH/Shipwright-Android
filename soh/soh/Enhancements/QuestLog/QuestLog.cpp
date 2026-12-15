@@ -881,6 +881,11 @@ extern "C" void QuestLog_Draw(void) {
         // With the tabbed pause menu the left panel (Save / Load / Settings) leaves its lower part empty: the card
         // goes there in a narrow, short form and the Journal button above the menu entries, so the map stays free.
         const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        if (tabbed) {
+            // The System sidebar already carries Journal; the floating chip and
+            // objective card only overlapped Save/Settings in the tabbed pause.
+            return;
+        }
         const float baseFs = std::max(13.0f, H * 0.032f);
         if (CVarGetInteger(kPause, 1) != 0) {
             if (tabbed) {

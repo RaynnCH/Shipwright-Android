@@ -1377,6 +1377,13 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                 if (lean != 0.0f) {
                     Matrix_RotateX(lean, MTXMODE_APPLY);
                 }
+                // Sprint: torso counter-twist over the stride cycle (shoulders swing against the hips,
+                // remake style). Phase from the run animation itself; pose is 0 outside a sprint/roll.
+                const f32 sprintPose = Sprint_GetPose(this);
+                if (sprintPose != 0.0f && this->skelAnime.animLength > 0.0f) {
+                    const s16 phase = (s16)(this->skelAnime.curFrame / this->skelAnime.animLength * 65536.0f);
+                    Matrix_RotateY(Math_SinS(phase) * sprintPose * SPRINT_TWIST_RAD, MTXMODE_APPLY);
+                }
             }
         } else if (limbIndex == PLAYER_LIMB_L_FOREARM || limbIndex == PLAYER_LIMB_R_FOREARM) {
             // Sprint: bend the elbows (rot->z, negative = more bent; same sign on both arms).

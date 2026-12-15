@@ -7,7 +7,7 @@ extern "C" {
 #include "macros.h"
 }
 
-#define CVAR_RAGDOLL CVAR_ENHANCEMENT("Ragdoll")
+#define CVAR_RAGDOLL CVAR_ENHANCEMENT("Ragdoll") // default ON (see RagdollEnabled)
 #define CVAR_RAGDOLL_STRENGTH CVAR_ENHANCEMENT("RagdollStrength") // percent, default 100
 
 namespace {
@@ -56,6 +56,22 @@ Joint sJoints[kJointCount] = {
 float sBlend = 0.0f;      // 0 = pure animation, 1 = full ragdoll offsets
 float sEnergy = 0.0f;     // remaining flail energy, decays on the ground
 bool sWasDamaged = false;
+// Queued explicit impact (bonk / hard landing) from gameplay logic,
+// consumed by the next Ragdoll_Update. Expires so a stale queue cannot
+// fire after a cutscene/transition.
+float sPendingStrength = 0.0f;
+float sPendingDirX = 0.0f;
+float sPendingDirZ = 0.0f;
+int sPendingTtl = 0;
+int sImpulseCooldown = 0; // suppresses the landing heuristic right after an explicit/damage impulse
+
+// Default ON: this is a headline ReDemake feature on this branch, and a
+// default-off toggle made it look broken (roll bonk did nothing). The
+// menu checkbox uses the same default; turning it off stores 0 and is
+// honoured everywhere below.
+bool RagdollEnabled() {
+    return CVarGetInteger(CVAR_RAGDOLL, 1) != 0;
+}
 bool sWasAirborne = false;
 float sPrevVelY = 0.0f;
 uint32_t sRng = 0x2545F491u;
@@ -81,11 +97,40 @@ void Impulse(float strength, float dirX, float dirZ) {
 
 } // namespace
 
+extern "C" void Ragdoll_TriggerImpact(Player* player, f32 strength, s16 yaw) {
+    if (player == nullptr || !RagdollEnabled() || strength <= 0.0f) {
+        return;
+    }
+    const float strengthScale =
+        std::clamp(CVarGetInteger(CVAR_RAGDOLL_STRENGTH, 100), 10, 200) / 100.0f;
+    const float dir = yaw * (3.14159265f / 32768.0f);
+    // Keep the strongest queued impact if two land in the same frame.
+    if (strength * strengthScale >= sPendingStrength) {
+        sPendingStrength = std::clamp(strength, 0.1f, 1.3f) * strengthScale;
+        sPendingDirX = std::sin(dir);
+        sPendingDirZ = std::cos(dir);
+    }
+    sPendingTtl = 10;
+}
+
+extern "C" void Ragdoll_TriggerBonk(Player* player, f32 speed) {
+    if (player == nullptr) {
+        return;
+    }
+    // Vanilla bonk needs roll speed >= 7; scale the throw with impact
+    // speed and fling limbs toward the wall Link just hit (his facing).
+    const float strength = std::clamp(0.55f + (speed - 7.0f) * 0.09f, 0.55f, 1.15f);
+    Ragdoll_TriggerImpact(player, strength, player->actor.shape.rot.y);
+}
+
 extern "C" void Ragdoll_Update(Player* player) {
-    if (player == nullptr || !CVarGetInteger(CVAR_RAGDOLL, 0)) {
+    if (player == nullptr || !RagdollEnabled()) {
         sBlend = 0.0f;
         sEnergy = 0.0f;
         sWasDamaged = false;
+        sPendingStrength = 0.0f;
+        sPendingTtl = 0;
+        sImpulseCooldown = 0;
         return;
     }
 
@@ -97,21 +142,48 @@ extern "C" void Ragdoll_Update(Player* player) {
     const bool excluded = (flags & (PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_ON_HORSE |
                                     PLAYER_STATE1_IN_WATER | PLAYER_STATE1_CLIMBING_LADDER)) != 0;
 
+    if (sImpulseCooldown > 0) {
+        sImpulseCooldown--;
+    }
     if (!excluded) {
-        // Knockback / hit: throw the joints along the knockback direction.
-        if ((damaged && !sWasDamaged) || player->knockbackSpeed > 2.0f) {
-            float dir = player->knockbackRot * (3.14159265f / 32768.0f);
-            float mag = std::clamp(0.35f + player->knockbackSpeed * 0.10f, 0.35f, 1.2f) * strength;
-            Impulse(mag, std::sin(dir), std::cos(dir));
+        // Explicit impact queued by gameplay logic: roll bonk (sets
+        // neither DAMAGED nor knockbackSpeed, so it is invisible to the
+        // polling below) and hard-fall landing (func_80843E64).
+        if (sPendingTtl > 0 && sPendingStrength > 0.0f) {
+            Impulse(sPendingStrength, sPendingDirX, sPendingDirZ);
+            sImpulseCooldown = 8;
+            sPendingStrength = 0.0f;
+            sPendingTtl = 0;
         }
-        // Hard fall: landing impact flails the limbs; a long freefall
-        // already loosens them on the way down.
+        // Enemy knockback / hit: rising edge of DAMAGED only. The old
+        // level-triggered `knockbackSpeed > 2` clause re-fired every
+        // draw while the field stayed set (it is not cleared by the
+        // hit response), pinning the flail on; magnitude still reads it.
+        if (damaged && !sWasDamaged) {
+            const s16 yaw = (player->knockbackType != 0 /* PLAYER_KNOCKBACK_NONE */)
+                                ? player->knockbackRot
+                                : player->actor.shape.rot.y;
+            float dir = yaw * (3.14159265f / 32768.0f);
+            float mag = std::clamp(0.45f + player->knockbackSpeed * 0.10f, 0.45f, 1.2f) * strength;
+            Impulse(mag, std::sin(dir), std::cos(dir));
+            sImpulseCooldown = 8;
+        }
+        // Hard fall: a long freefall loosens the limbs on the way down.
+        // The landing itself is triggered explicitly from
+        // func_80843E64 (fallDistance >= 400); this velocity heuristic
+        // is only a fallback for hard landings below that tier, and is
+        // suppressed briefly after an explicit/damage impulse so the
+        // two do not stack into a double throw.
         if (airborne && player->fallDistance > 260) {
             sEnergy = std::min(1.2f, sEnergy + 0.03f * strength);
         }
-        if (!airborne && sWasAirborne && sPrevVelY < -11.0f) {
+        if (!airborne && sWasAirborne && sPrevVelY < -11.0f && sImpulseCooldown == 0) {
             Impulse(std::clamp((-sPrevVelY - 8.0f) * 0.07f, 0.25f, 1.1f) * strength, RandSigned() * 0.4f, 1.0f);
+            sImpulseCooldown = 8;
         }
+    }
+    if (sPendingTtl > 0 && --sPendingTtl == 0) {
+        sPendingStrength = 0.0f; // expired (e.g. queued into a cutscene)
     }
     sWasDamaged = damaged;
     sWasAirborne = airborne;

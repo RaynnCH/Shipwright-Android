@@ -63,11 +63,14 @@ static void RegisterSpeedModifiers() {
 
     // Airborne (jump) velocity. z_player clamps linearVelocity to the vanilla run speed limit when this returns true;
     // skip that clamp so the amplified running velocity carries into the jump.
-    COND_VB_SHOULD(VB_PLAYER_LIMIT_JUMP_SPEED, speedModifierActive || bunnyHoodActive, {
+    COND_VB_SHOULD(VB_PLAYER_LIMIT_JUMP_SPEED, speedModifierActive || bunnyHoodActive || sprintEnabled, {
         Player* player = va_arg(args, Player*);
-        if (ShouldAmplifyJump(player)) {
-            f32 maxSpeed =
-                (R_RUN_SPEED_LIMIT / 100.0f) * Ship_GetBunnyHoodJumpFactor(player) * GetSpeedModifierJumpFactor();
+        // Sprinting carries its speed into the jump too (roll -> sprint -> jump chains without the
+        // vanilla clamp cutting Link back to normal run speed mid-air).
+        const f32 sprintFactor = Sprint_GetRunFactor(player);
+        if (ShouldAmplifyJump(player) || sprintFactor != 1.0f) {
+            f32 maxSpeed = (R_RUN_SPEED_LIMIT / 100.0f) * Ship_GetBunnyHoodJumpFactor(player) *
+                           GetSpeedModifierJumpFactor() * sprintFactor;
             player->linearVelocity = CLAMP(player->linearVelocity, -maxSpeed, maxSpeed);
             *should = false;
         }
