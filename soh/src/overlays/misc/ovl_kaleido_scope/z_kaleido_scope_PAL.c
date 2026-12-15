@@ -6793,7 +6793,7 @@ static const char* KaleidoScope_SidebarFontLabel(s32 i) {
         case MAP_SIDEBAR_JOURNAL:
             return id ? "Jurnal" : "Journal";
         case MAP_SIDEBAR_CONTROL_LIST:
-            return id ? "Daftar Kontrol" : "Control List";
+            return id ? "Kontrol" : "Control";
         case MAP_SIDEBAR_MAP:
             return id ? "Peta" : "Map";
         case MAP_SIDEBAR_TITLE:
@@ -7069,7 +7069,7 @@ static void KaleidoScope_DrawControlList(PlayState* play) {
     KaleidoScope_TabBarFill(play, x1 - 2, y0, x1, y1, 96, 66, 34, alpha);
     KaleidoScope_DrawDiamond(play, padCx - 58, y0 + 13, 3, 120, 88, 48, alpha);
     KaleidoScope_DrawDiamond(play, padCx + 58, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_FontDrawCentered(play, id ? "Daftar Kontrol" : "Control List", padCx * 4, y0 + 7, 100, 62, 42, 22,
+    KaleidoScope_FontDrawCentered(play, id ? "Kontrol" : "Control", padCx * 4, y0 + 7, 100, 62, 42, 22,
                                   alpha);
     KaleidoScope_FontDrawCentered(play, "Xbox / PlayStation", padCx * 4, y0 + 20, 58, 122, 98, 66, alpha);
 
