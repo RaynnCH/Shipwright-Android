@@ -6880,19 +6880,33 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
 // Function names only, so the guide stays true for touch and gamepad alike;
 // exact bindings live in Settings > Controls.
 static void KaleidoScope_DrawBasicControls(PlayState* play) {
-    static const char* rowsEn[10][2] = {
-        { "Move", "Left stick / touch stick" },   { "Target", "Hold target button" },
-        { "Action", "A button" },                 { "Back / Jump", "B button" },
-        { "Attack", "Sword button" },             { "Use Item", "Item buttons" },
-        { "Quick Select Items", "Hold quick-select" }, { "Open Map", "Map button / System tab" },
-        { "Play Ocarina", "Ocarina item" },       { "Talk to Navi", "Navi button" },
+    // Xbox / PlayStation default mapping (not the Switch button-swap):
+    // LT Target, LB/RB Quick Select, View Open Map, Menu Open Menu,
+    // RT Use Item, A Actions (Dash on hold), B Put Away, Y Jump, X Attack,
+    // D-pad accessory/ocarina/Navi/boots, right stick camera.
+    static const char* rowsEn[8][2] = {
+        { "Move", "L Stick" },        { "Target", "LT" },
+        { "Quick Select Items", "LB / RB" }, { "Open Map", "View" },
+        { "Open Menu", "Menu" },      { "Use Item", "RT" },
+        { "Actions / Dash", "A (hold)" }, { "Put Away", "B" },
     };
-    static const char* rowsId[10][2] = {
-        { "Bergerak", "Stick kiri / stick sentuh" }, { "Target", "Tahan tombol target" },
-        { "Aksi", "Tombol A" },                      { "Kembali / Lompat", "Tombol B" },
-        { "Serang", "Tombol pedang" },               { "Pakai Item", "Tombol item" },
-        { "Pilih Item Cepat", "Tahan quick-select" }, { "Buka Peta", "Tombol peta / tab System" },
-        { "Main Ocarina", "Item ocarina" },          { "Bicara ke Navi", "Tombol Navi" },
+    static const char* rowsEnR[8][2] = {
+        { "Jump", "Y" },              { "Attack", "X" },
+        { "Rotate Camera", "R Stick" }, { "Reset Camera", "R (press)" },
+        { "Toggle Accessory", "D-pad" }, { "Play Ocarina", "D-pad" },
+        { "Talk to Navi", "D-pad" },  { "Toggle Boots", "D-pad" },
+    };
+    static const char* rowsId[8][2] = {
+        { "Bergerak", "Stick L" },    { "Target", "LT" },
+        { "Pilih Item Cepat", "LB / RB" }, { "Buka Peta", "View" },
+        { "Buka Menu", "Menu" },      { "Pakai Item", "RT" },
+        { "Aksi / Dash", "A (tahan)" }, { "Simpan", "B" },
+    };
+    static const char* rowsIdR[8][2] = {
+        { "Lompat", "Y" },            { "Serang", "X" },
+        { "Putar Kamera", "Stick R" }, { "Reset Kamera", "R (tekan)" },
+        { "Aksesori", "D-pad" },      { "Main Ocarina", "D-pad" },
+        { "Bicara ke Navi", "D-pad" }, { "Ganti Boots", "D-pad" },
     };
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
@@ -6903,6 +6917,7 @@ static void KaleidoScope_DrawBasicControls(PlayState* play) {
     s32 y1 = 214;
     s32 band;
     s32 i;
+    s32 col;
     bool id = gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
 
     if (!sMapSidebarControls || x1 - x0 < 150) {
@@ -6919,21 +6934,35 @@ static void KaleidoScope_DrawBasicControls(PlayState* play) {
     KaleidoScope_TabBarFill(play, x0, y1 - 2, x1, y1, 96, 66, 34, alpha);
     KaleidoScope_TabBarFill(play, x0, y0, x0 + 2, y1, 96, 66, 34, alpha);
     KaleidoScope_TabBarFill(play, x1 - 2, y0, x1, y1, 96, 66, 34, alpha);
-    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 - 52, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 + 52, y0 + 13, 3, 120, 88, 48, alpha);
-    KaleidoScope_FontDrawCentered(play, id ? "Kontrol Dasar" : "Basic Controls", (x0 + x1) * 2, y0 + 7, 104, 62, 42,
-                                  22, alpha);
-    for (i = 0; i < 10; i++) {
-        s32 ry = y0 + 28 + i * 15;
-        const char* fn = id ? rowsId[i][0] : rowsEn[i][0];
-        const char* how = id ? rowsId[i][1] : rowsEn[i][1];
+    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 - 62, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_DrawDiamond(play, (x0 + x1) / 2 + 62, y0 + 13, 3, 120, 88, 48, alpha);
+    KaleidoScope_FontDrawCentered(play, id ? "Kontrol Dasar - Xbox" : "Basic Controls - Xbox", (x0 + x1) * 2,
+                                  y0 + 7, 100, 62, 42, 22, alpha);
+    for (col = 0; col < 2; col++) {
+        s32 colX = x0 + 8 + col * ((x1 - x0) / 2);
 
-        if (i % 2 == 0) {
-            KaleidoScope_TabBarFill(play, x0 + 8, ry - 2, x1 - 8, ry + 11, 196, 158, 102, (u8)(alpha * 120 / 255));
+        for (i = 0; i < 8; i++) {
+            s32 ry = y0 + 30 + i * 16;
+            const char* fn = id ? (col ? rowsIdR[i][0] : rowsId[i][0]) : (col ? rowsEnR[i][0] : rowsEn[i][0]);
+            const char* how = id ? (col ? rowsIdR[i][1] : rowsId[i][1]) : (col ? rowsEnR[i][1] : rowsEn[i][1]);
+            s32 sc = 66;
+
+            if (i % 2 == 0) {
+                KaleidoScope_TabBarFill(play, colX, ry - 2, colX + (x1 - x0) / 2 - 8, ry + 12, 196, 158, 102,
+                                        (u8)(alpha * 120 / 255));
+            }
+            while (sc > 44 && KaleidoScope_FontWidthQ(fn, -1, sc) > ((x1 - x0) / 2 - 44) * 4) {
+                sc -= 6;
+            }
+            KaleidoScope_FontDraw(play, fn, -1, (colX + 4) * 4, ry, sc, 62, 42, 22, alpha);
+            KaleidoScope_FontDraw(play, how, -1, (colX + (x1 - x0) / 2 - 42) * 4, ry, 62, 96, 66, 34, alpha);
         }
-        KaleidoScope_FontDraw(play, fn, -1, (x0 + 14) * 4, ry, 74, 62, 42, 22, alpha);
-        KaleidoScope_FontDraw(play, how, -1, (x0 + (x1 - x0) / 2) * 4, ry, 68, 96, 66, 34, alpha);
     }
+    KaleidoScope_FontDrawCentered(
+        play,
+        id ? "PlayStation: L2/L1/R2/R1, Silang Aksi, Lingkaran Simpan, Segitiga Lompat, Kotak Serang"
+           : "PlayStation: L2/L1/R2/R1, Cross Actions, Circle Put Away, Triangle Jump, Square Attack",
+        (x0 + x1) * 2, y1 - 24, 52, 96, 66, 34, alpha);
     KaleidoScope_FontDrawCentered(play, id ? "Back / tap panel untuk tutup" : "Back / tap panel to close",
                                   (x0 + x1) * 2, y1 - 13, 62, 122, 98, 66, alpha);
     CLOSE_DISPS(play->state.gfxCtx);
