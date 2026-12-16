@@ -78,13 +78,14 @@ public class MainActivity extends SDLActivity{
     private static final int TOUCH_FACE_BUTTON_LAYOUT_GAMECUBE = 2;
     private static final String SUPPORT_FILES_VERSION_MARKER = ".android_support_files_version";
     // Bump only for support archive/layout changes. Extractor YAML is content-versioned separately.
-    private static final String SUPPORT_FILES_VERSION = "soh-9.3.1-torch-support-2";
+    private static final String SUPPORT_FILES_VERSION = "soh-9.3.1-torch-support-3";
     private AlertDialog dataRootMigrationDialog;
     private AlertDialog setupProgressDialog;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        recordPreviousExit();
 
         Log.i("SoH", "onCreate start");
 
@@ -221,6 +222,79 @@ public class MainActivity extends SDLActivity{
         }
 
         return new File(configuredPath);
+    }
+
+    /**
+     * Records why the previous process ended (Android 11+) into last-exit.txt in the data folder, or in the app's own
+     * external files folder when the data folder is not writable yet. A native crash trace is added as readable text
+     * (frames, signal) and, raw, as last-exit-trace.bin. It only reads system history, installs no crash handler and
+     * runs on a background thread so it cannot delay or affect start-up.
+     */
+    private void recordPreviousExit() {
+        if (Build.VERSION.SDK_INT < 30) {
+            return;
+        }
+        final File primary = getDefaultDataRootFolder();
+        final File fallback = getExternalFilesDir(null);
+        new Thread(() -> {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                java.util.List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(null, 0, 5);
+                if (exits == null || exits.isEmpty()) {
+                    return;
+                }
+                File dir = (primary.isDirectory() && primary.canWrite()) ? primary : fallback;
+                if (dir == null) {
+                    return;
+                }
+                StringBuilder report = new StringBuilder();
+                boolean savedRaw = false;
+                for (android.app.ApplicationExitInfo info : exits) {
+                    report.append(new java.util.Date(info.getTimestamp())).append(" reason=").append(info.getReason())
+                            .append(" status=").append(info.getStatus()).append(" importance=")
+                            .append(info.getImportance()).append(" desc=").append(info.getDescription()).append("\n");
+                    int reason = info.getReason();
+                    if (reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        reason == android.app.ApplicationExitInfo.REASON_ANR) {
+                        try (InputStream trace = info.getTraceInputStream()) {
+                            if (trace != null) {
+                                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                                byte[] buffer = new byte[8192];
+                                int length;
+                                while ((length = trace.read(buffer)) > 0 && bytes.size() < 262144) {
+                                    bytes.write(buffer, 0, length);
+                                }
+                                byte[] data = bytes.toByteArray();
+                                if (!savedRaw && reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                                    try (FileOutputStream raw = new FileOutputStream(new File(dir, "last-exit-trace.bin"))) {
+                                        raw.write(data);
+                                    }
+                                    savedRaw = true;
+                                }
+                                // Readable parts of the trace (signal line, frames with library names and symbols)
+                                StringBuilder run = new StringBuilder();
+                                int lines = 0;
+                                for (byte b : data) {
+                                    if (b >= 32 && b < 127) {
+                                        run.append((char) b);
+                                    } else {
+                                        if (run.length() >= 6 && lines < 200) {
+                                            report.append("  ").append(run).append("\n");
+                                            lines++;
+                                        }
+                                        run.setLength(0);
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                    report.append("\n");
+                }
+                try (FileOutputStream out = new FileOutputStream(new File(dir, "last-exit.txt"))) {
+                    out.write(report.toString().getBytes("UTF-8"));
+                }
+            } catch (Throwable ignored) { }
+        }, "SoH-last-exit").start();
     }
 
     private File getDefaultDataRootFolder() {
@@ -505,9 +579,19 @@ public class MainActivity extends SDLActivity{
                         == PackageManager.PERMISSION_GRANTED;
     }
 
+    // Permission is asked at most once per session: a denial must never turn
+    // into a dialog every second while the ocarina is out.
+    private boolean micPermissionRequested = false;
+    private boolean micPermissionDenied = false;
+
+    public boolean micPermissionDenied() {
+        return micPermissionDenied && !hasMicPermission();
+    }
+
     public void requestMicPermission() {
         runOnUiThread(() -> {
-            if (!hasMicPermission()) {
+            if (!hasMicPermission() && !micPermissionRequested) {
+                micPermissionRequested = true;
                 ActivityCompat.requestPermissions(this, new String[]{ Manifest.permission.RECORD_AUDIO },
                         MIC_PERMISSION_REQUEST_CODE);
             }
@@ -824,7 +908,9 @@ public class MainActivity extends SDLActivity{
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
+        if (requestCode == MIC_PERMISSION_REQUEST_CODE) {
+            micPermissionDenied = !hasMicPermission();
+        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
             if (hasStoragePermission()) {
                 beginSetupOrChooseDataRoot();
             } else {
@@ -923,8 +1009,23 @@ public class MainActivity extends SDLActivity{
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && integratedTouchView != null) {
+            Log.i("SoH", "onWindowFocusChanged(true): invalidate touch view");
+            integratedTouchView.invalidate();
+        }
+    }
+
+    @Override
     public void onBackPressed() {
-        if (integratedTouchView == null || !integratedTouchView.cancelEditing()) super.onBackPressed();
+        if (integratedTouchView != null && integratedTouchView.cancelEditing()) return;
+        // A menu context (pause/journal/save prompt) consumes Back; otherwise the
+        // old path forwards it to SDL, which opens the SoH menu.
+        try {
+            if (integratedBackPressed()) return;
+        } catch (UnsatisfiedLinkError notYetImplemented) { }
+        super.onBackPressed();
     }
 
     @Override
@@ -963,14 +1064,22 @@ public class MainActivity extends SDLActivity{
     private IntegratedTouchView integratedTouchView;
     private boolean integratedLookHeld;
     native int integratedTouchState();
+    native int[] integratedTouchRing();
+    native void integratedRingSelect(int index);
+    native void integratedQuickSelectSize(int percent, boolean commit);
     native int[] integratedTouchBindings(int mode);
     native void integratedTouchButton(int mask, boolean down);
     native void integratedTouchStick(int x, int y);
     native void integratedTouchReset();
     native void integratedTouchLayout(float[] anchors, boolean active, boolean naviUtilityIcon);
+    // Native-touch menu: normalized pointer (phase 0 down, 1 move, 2 up, 3 cancel),
+    // chrome action (1 Back, 2 OK), and system Back routing (true = menu handled it).
+    native void integratedTouchPointer(float x, float y, int phase, int pointerId);
+    native void integratedTouchMenuAction(int action);
+    native boolean integratedBackPressed();
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {
-        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(3, mode)))
+        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(4, mode)))
                 .putFloat("integratedTouchScale", scale).putFloat("integratedTouchOpacity", opacity)
                 .putBoolean("touchTransparentSticks", transparentSticks)
                 .putBoolean("touchRightStickFloating", floatingRight).apply();
@@ -994,6 +1103,7 @@ public class MainActivity extends SDLActivity{
                 mask == 0x100 ? 3 : mask == 0x8000 ? 4 : mask == 0x4000 ? 5 : -1;
         if (direction >= 0) nativeMenuNavKey(direction, down);
     }
+    native void setRegularHudVisible(boolean visible);
     native boolean integratedRightStick(int x, int y);
     void integratedLook(float x, float y, boolean active) {
         if (integratedRightStick(active ? Math.round(x*85) : 0, active ? Math.round(-y*85) : 0)) {
@@ -1241,6 +1351,7 @@ public class MainActivity extends SDLActivity{
                 return;
             }
         }
+        setRegularHudVisible(!touchControlsDisabled && preferences.getBoolean(PREF_TOUCH_CONTROLS_HIDDEN, false));
         overlayView.setVisibility(touchControlsDisabled ? View.GONE : View.VISIBLE);
 
         if (buttonGroup != null) {
