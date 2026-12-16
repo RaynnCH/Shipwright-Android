@@ -133,6 +133,19 @@ tasks.register("verifyLibultrashipAndroidSupport") {
                     "Check that the libultraship submodule points at the android-vulkan fork.")
         }
         def vulkanBackendFile = file("${libultrashipDir}/src/fast/backends/gfx_vulkan.cpp")
+        // Bridge until the libultraship gitlink is bumped to fork commit
+        // 37ed9c8 (orientation/preTransform, swapchain recreate loop and
+        // surface-loss fixes): the connector cannot update a gitlink, so
+        // apply the same change from CMake/patches at build time. It is a
+        // no-op once the submodule already contains the fix; delete the
+        // patch and this block after the gitlink bump.
+        if (vulkanBackendFile.exists() && !vulkanBackendFile.text.contains("mSwapchainDrawableExtent")) {
+            def patchFile = file("${rootProject.projectDir}/../CMake/patches/libultraship-vulkan-orientation.patch")
+            exec {
+                workingDir libultrashipDir
+                commandLine "git", "apply", "--whitespace=nowarn", patchFile.absolutePath
+            }
+        }
         if (!vulkanBackendFile.exists()) {
             throw new GradleException("The Vulkan backend is missing from libultraship. " +
                     "Check that the libultraship submodule points at the android-vulkan fork.")
