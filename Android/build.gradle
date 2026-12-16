@@ -2,6 +2,11 @@
 
 buildscript {
     repositories {
+        // Google-hosted mirror of Maven Central first: repo.maven.apache.org
+        // rate-limits CI runners (HTTP 429), which failed builds before any
+        // compilation. The mirror serves the same artifacts; mavenCentral()
+        // stays as the fallback.
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
         mavenCentral()
         google()
     }
@@ -15,6 +20,7 @@ buildscript {
 
 allprojects {
     repositories {
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
         mavenCentral()
         google()
     }
