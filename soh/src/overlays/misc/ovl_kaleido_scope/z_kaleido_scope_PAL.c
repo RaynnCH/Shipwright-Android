@@ -7060,6 +7060,15 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         case TOUCH_HIT_TAB_PREV:
         case TOUCH_HIT_TAB_NEXT: {
             // Empat tab Bluetufie; L/R siklus halaman biasa.
+            s32 stop = 0;
+            s32 target;
+
+            while (stop < TAB_BAR_COUNT && sTabBarLabels[stop].page != pauseCtx->pageIndex) {
+                stop++;
+            }
+            if (stop >= TAB_BAR_COUNT) {
+                stop = 0;
+            }
             target = (stop + ((hit == TOUCH_HIT_TAB_NEXT) ? 1 : TAB_BAR_COUNT - 1)) % TAB_BAR_COUNT;
             if (sTabBarLabels[target].page == pauseCtx->pageIndex) {
                 sTouchPendingPage = -1;
