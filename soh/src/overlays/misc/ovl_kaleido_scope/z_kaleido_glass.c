@@ -104,7 +104,8 @@ bool KaleidoScope_GlassMapInputActive(void) {
 }
 
 static bool GlassIndonesian(void) {
-    return gSaveContext.language == LANGUAGE_INDONESIAN_SETTING;
+    // Languages setting (4 = Indonesian); gSaveContext.language never holds it.
+    return CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG) == LANGUAGE_INDONESIAN_SETTING;
 }
 
 static const char* GlassText(const char* en, const char* id) {
@@ -645,7 +646,7 @@ static void GlassDrawHearts(PlayState* play, u8 alpha) {
 // Settings tab: list left (reference), detail panel right, all tappable.
 static void GlassDrawSettings(PlayState* play, u8 alpha) {
     static const char* en[GLASS_BAR_COUNT] = { "Save", "Load", "Options", "Reset View", "Exit Menu" };
-    static const char* id[GLASS_BAR_COUNT] = { "Simpan", "Load", "Opsi", "Reset Tampilan", "Exit Game" };
+    static const char* id[GLASS_BAR_COUNT] = { "Simpan", "Muat", "Opsi", "Reset Tampilan", "Keluar" };
     static const char* enDesc[GLASS_BAR_COUNT] = { "Save your journey progress.", "Load a saved file.",
                                                    "Open the full options menu.", "Reset this menu view.",
                                                    "Close the pause menu." };

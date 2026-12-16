@@ -9,7 +9,6 @@
 #include "global.h"
 #include "soh/Enhancements/ManualJump/ManualJump.h"
 #include "soh/Enhancements/Sprint/Sprint.h"
-#include "soh/Enhancements/Ragdoll/Ragdoll.h"
 #include "soh/Enhancements/controls/TouchHud.h"
 
 #include "overlays/actors/ovl_Bg_Heavy_Block/z_bg_heavy_block.h"
@@ -9973,10 +9972,6 @@ s32 func_80843E64(PlayState* play, Player* this) {
 
         impactInfo = &D_80854600[impactIndex];
 
-        // Procedural ragdoll: explicit hard-landing trigger (the draw-side
-        // velocity heuristic is only a fallback below this tier).
-        Ragdoll_TriggerImpact(this, impactIndex == 0 ? 0.75f : 1.15f, this->actor.shape.rot.y);
-
         if (Player_InflictDamageModified(
                 play, impactInfo->damage * (1 << CVarGetInteger(CVAR_ENHANCEMENT("FallDamageMult"), 0)), false)) {
             return -1;
@@ -10212,12 +10207,6 @@ void Player_Action_Roll(Player* this, PlayState* play) {
                     Player_PlaySfx(this, NA_SE_PL_BODY_HIT);
                     Player_PlayVoiceSfx(this, NA_SE_VO_LI_CLIMB_END);
                     this->av2.bonked = 1;
-
-                    // Procedural ragdoll: a bonk sets neither DAMAGED nor
-                    // knockbackSpeed, so Ragdoll_Update polling can never
-                    // see it; trigger explicitly. linearVelocity was
-                    // already reversed above, hence the negation.
-                    Ragdoll_TriggerBonk(this, -this->linearVelocity);
 
                     gSaveContext.ship.stats.count[COUNT_BONKS]++;
                     GameInteractor_ExecuteOnPlayerBonk();

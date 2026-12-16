@@ -55,6 +55,9 @@ struct Layout {
         const bool modern=style==3; // style 4 is built on the GameCube (2) basis
         if(style<1||style>4||w<=0||h<=0) return;
         unit=std::clamp(scale,.75f,1.5f)*std::clamp(h/390.f,.82f,1.35f);
+        // GameCube/ReDemake edge-anchored geometry: cap effective scale
+        // (~1.15), in sync with IntegratedTouchView mode 2/4.
+        if(style==2||style==4) unit=std::min(unit,1.15f);
         left=safe[0]+(modern?16:12)*unit; top=safe[1]+(modern?16:12)*unit;
         right=safe[2]+(modern?16:12)*unit; bottom=safe[3]+(modern?16:12)*unit;
         constexpr uint32_t gray=0x626b78,yellow=0xdfb52b;
@@ -92,9 +95,10 @@ struct Layout {
                 dock("a","A",62,64,74,0x22707b);dock("b","B",158,48,58,0xa13d42);
                 dock("cl","Y",124,138,58,0x715b96);dock("cr","X",28,144,58,0x537397);
                 float rx=(w-safe[2]-63*unit)/w;
-                add("cd","Z",rx,95*unit/h,78,46,0x764f9e);face("cu","C↑",.69,.47,28,yellow);
+                add("cd","Z",rx,95*unit/h,78,46,0x764f9e);
+                face("cu","C↑",(w-safe[2]-176*unit)/w,(h-safe[3]-210*unit)/h,28,yellow);
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
-                add("l","Extra",.10,.25,52,27);
+                add("l","Extra",(safe[0]+63*unit)/w,95*unit/h,52,27);
             } else if(style==4) {
                 // ReDemake = the GameCube (style 2) layout itself: same slots,
                 // offsets, sizes and colours as the style 2 block above. Only
@@ -110,9 +114,10 @@ struct Layout {
                 dock("a","A",62,64,74,0x22707b);dock("b","X",158,48,58,0x537397);
                 dock("cd","Y",124,138,58,0x715b96);dock("l","B",28,144,58,0xa13d42);
                 float rx=(w-safe[2]-63*unit)/w;
-                add("fairy","Z",rx,95*unit/h,78,46,0x764f9e);face("cr","\u25b6",.69,.47,28,yellow);
+                add("fairy","Z",rx,95*unit/h,78,46,0x764f9e);
+                face("cr","\u25b6",(w-safe[2]-176*unit)/w,(h-safe[3]-210*unit)/h,28,yellow);
                 add("z","L",(safe[0]+63*unit)/w,41*unit/h,78,46);add("r","R",rx,41*unit/h,78,46);
-                add("cl","LB",.10,.25,52,27);
+                add("cl","LB",(safe[0]+63*unit)/w,95*unit/h,52,27);
             } else {
                 float fx=w-right-93*unit,fy=h-bottom-93*unit;
                 face("a","A",(fx+44*unit)/w,fy/h,44,0x426e54);face("b","B",fx/w,(fy+44*unit)/h,44,0x85535b);
@@ -128,7 +133,7 @@ struct Layout {
                 face("du","▲",b.cx()/w,(b.y+arm/2)/h,arm/unit,gray);face("dd","▼",b.cx()/w,(b.y+b.h-arm/2)/h,arm/unit,gray);
                 face("dl","◀",(b.x+arm/2)/w,b.cy()/h,arm/unit,gray);face("dr","▶",(b.x+b.w-arm/2)/w,b.cy()/h,arm/unit,gray);
             } else {
-                float dcx=left+46*unit,dcy=.51f*h,step=32*unit;
+                float dcx=left+46*unit,dcy=.48f*h,step=32*unit;
                 face("du","▲",dcx/w,(dcy-step)/h,28,gray);
                 face("dd","▼",dcx/w,(dcy+step)/h,28,gray);
                 face("dl","◀",(dcx-step)/w,dcy/h,28,gray);
@@ -144,8 +149,13 @@ struct Layout {
                 const char* barLabels[6]={"Pause","Aim","Map","Journal","Navi","Settings"};
                 const uint32_t barMasks[6]={0,TOUCH_MASK_FIRST_PERSON,TOUCH_MASK_OPEN_MAP,
                                             TOUCH_MASK_OPEN_JOURNAL,TOUCH_MASK_NAVI,0};
+                // Segment clamps 40..52 to the gap between move stick and
+                // the X button, centred in that gap (IntegratedTouchView).
+                float gapLeft=.15f*w+66*unit+8*unit,gapRight=w-safe[2]-216*unit-8*unit;
+                float segment=std::clamp((gapRight-gapLeft)/6/unit,40.f,52.f);
+                float barCx=(gapLeft+gapRight)/2;
                 for(int i=0;i<6;i++) {
-                    add(barKeys[i],barLabels[i],(w/2+(i-2.5f)*52*unit)/w,(h-bottom-20*unit)/h,52,36,0x141a24);
+                    add(barKeys[i],barLabels[i],(barCx+(i-2.5f)*segment*unit)/w,(h-bottom-20*unit)/h,segment,36,0x141a24);
                     if(barMasks[i]&&find(barKeys[i])) find(barKeys[i])->mask=barMasks[i];
                 }
             } else {
@@ -162,7 +172,8 @@ struct Layout {
             add("move","Move",modern?(left+75*unit)/w:.15f,modern?(h-bottom-75*unit)/h:.80f,modern?150:132,modern?150:132,gray,0);
             if(style!=1||editing||(state&16)) add("look","Look",style==3?.62f:.59f,style==3?.62f:.69f,modern?150:120,modern?150:120,gray,1);
         }
-        face("eye","◉",modern?(w-right-15*unit)/w:.95f,modern?(h-bottom-15*unit)/h:.92f,modern?30:28,gray);
+        float eyeSize=modern?30:28;
+        face("eye","◉",(w-right-eyeSize/2*unit)/w,(h-bottom-eyeSize/2*unit)/h,eyeSize,gray);
     }
 };
 }

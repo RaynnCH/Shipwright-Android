@@ -1058,7 +1058,8 @@ static void MapViewGsCounts(s32 gsArea, s32* collected, s32* total) {
 }
 
 static const char* MapViewText(const char* en, const char* id) {
-    return (gSaveContext.language == LANGUAGE_INDONESIAN_SETTING) ? id : en;
+    // Languages setting (4 = Indonesian); gSaveContext.language never holds it.
+    return (CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG) == LANGUAGE_INDONESIAN_SETTING) ? id : en;
 }
 
 static void MapViewSfx(u16 sfxId) {

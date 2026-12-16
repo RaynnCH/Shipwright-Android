@@ -60,9 +60,8 @@ void ClearMenuQueues() {
     std::lock_guard lock(menuMutex);
     pointerHead = pointerCount = actionHead = actionCount = 0;
 }
-// Gameplay input only. The menu pointer/action queues must survive this: while the Back/OK chrome is
-// up the Java layout reports invisible, so `active` is false and TouchHud_Buttons() resets every
-// retrace -- clearing the queues there deleted every tap before kaleido/Journal could drain them.
+// Gameplay input only. The menu pointer/action queues must survive this: clearing them on a
+// layout/scene transition deleted every tap before kaleido/Journal could drain them.
 // The Navi/Map latches also survive: they expire on their own (Navi by frame
 // count) and clearing them here ate presses whenever the layout flickered.
 void ResetGameplay() { held = pending = 0; stickX = stickY = rightX = rightY = 0; }
@@ -456,9 +455,12 @@ extern "C" int TouchHud_ItemRect(int slot, int16_t* x, int16_t* y, int16_t* size
     return true;
 }
 extern "C" uint32_t TouchHud_Buttons() {
-    // ResetGameplay, not Reset: the native-touch menu queues must survive
-    // frames where the gameplay layout is hidden (pause chrome / regular HUD).
-    if (!TouchHud_IsActive()) { ResetGameplay(); return 0; }
+    // Gate only, never reset here: an inactive frame (pause chrome, regular
+    // HUD, layout republish) must not eat a held/pending press. Clearing is
+    // explicit: TouchHud_Reset (suspend/cancel), the SoH menu, and the
+    // regular-HUD visibility flip. The menu queues survive for the same
+    // reason (see ResetGameplay).
+    if (!TouchHud_IsActive()) return 0;
     // Latch, never assign: PadMgr may poll more than once before z_player /
     // z_map_exp consume the press, and assigning the exchanged value wiped
     // the latch on the second poll.
@@ -472,6 +474,8 @@ extern "C" uint32_t TouchHud_Buttons() {
 extern "C" int TouchHud_MapPressed() { return TouchHud_IsActive() && mapPressed.exchange(false); }
 extern "C" int TouchHud_NaviPressed() { return TouchHud_IsActive() && naviPressed.exchange(false); }
 extern "C" void TouchHud_Stick(int8_t* x, int8_t* y) {
+    // Same gate-only rule as TouchHud_Buttons: keep the last stick value
+    // while inactive instead of zeroing it; explicit resets clear it.
     if (!TouchHud_IsActive()) return;
     if (stickX != 0 || stickY != 0) { *x = stickX; *y = stickY; }
 }

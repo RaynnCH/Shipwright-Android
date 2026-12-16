@@ -14,7 +14,6 @@
 #include <stdlib.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/Sprint/Sprint.h"
-#include "soh/Enhancements/Ragdoll/Ragdoll.h"
 
 typedef struct {
     /* 0x00 */ u8 flag;
@@ -1256,20 +1255,6 @@ void func_8008F87C(PlayState* play, Player* this, SkelAnime* skelAnime, Vec3f* p
 s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
                                           void* thisx) {
     Player* this = (Player*)thisx;
-
-    // Full-body procedural ragdoll: simulate once per draw (root limb),
-    // collapse the root (pitch/roll/drop - pos is jointTable[0], rot is
-    // jointTable[1], both rewritten before SkelAnime_DrawFlexLod applies
-    // Matrix_TranslateRotateZYX), then layer the loose-joint offsets
-    // over the animation rotation of every other limb. Root collapse is
-    // the part the old limb-only flail lacked, which is why it read as
-    // the vanilla bonk animation.
-    if (limbIndex == PLAYER_LIMB_ROOT) {
-        Ragdoll_Update(this);
-        Ragdoll_ApplyRoot(this, pos, rot);
-    } else {
-        Ragdoll_ApplyLimb(this, limbIndex, rot);
-    }
 
     if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentAlwaysVisible"), 0) &&
         CVarGetInteger(CVAR_ENHANCEMENT("ScaleAdultEquipmentAsChild"), 0) && LINK_IS_CHILD) {

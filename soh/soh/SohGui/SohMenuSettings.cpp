@@ -104,6 +104,7 @@ static const std::map<int32_t, const char*> touchActionMap = {
     {TouchHud::DpadUp, "Extra Item 1 / D-pad Up"}, {TouchHud::DpadDown, "Extra Item 2 / D-pad Down"},
     {TouchHud::DpadLeft, "Extra Item 3 / D-pad Left"}, {TouchHud::DpadRight, "Extra Item 4 / D-pad Right"},
     {TouchHud::ToggleMap, "Toggle minimap"},
+    {TouchHud::ManualJump, "Manual Jump"}, {TouchHud::Sprint, "Sprint"},
     {TouchHud::Modifier1, "Modifier 1 / M1"},
     {TouchHud::Modifier2, "Modifier 2 / M2 (reset by default)"},
 };

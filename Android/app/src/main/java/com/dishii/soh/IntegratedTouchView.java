@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.util.Log;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
@@ -52,6 +53,7 @@ final class IntegratedTouchView extends View {
     private final float[] anchors = new float[30]; // B, three C items, four D-pad items, Navi/C-up, A action
     private TouchLayout placement = new TouchLayout(), saved;
     private int mode, dragPointer = -1, state;
+    private int lastPublishedVisible = -1; // diagnostic transition log
     // Native-touch menu chrome state bits: pause touch, journal, save prompt.
     private static final int MENU_CHROME_MASK = (1 << 19) | (1 << 20) | (1 << 21);
     // Glass pause draws its own Back/OK bar, so the touch chrome pills stay off.
@@ -127,11 +129,12 @@ final class IntegratedTouchView extends View {
     }
 
     // Mode 4 moved onto the exact GameCube (mode 2) geometry in fix4, then
-    // B/X swapped sides: saved positions from either older dress would
-    // override the slots and hide the swap, so mode 4 placements live under
-    // a versioned key (preset4 -> preset4gc -> preset4gc2). The editor still
-    // works the same; Reset returns to the default basis.
-    private String placementKey() { return mode == 4 ? "preset4gc2" : "preset" + mode; }
+    // B/X swapped sides, and fix15 re-anchored triggers/LB/D-pad/bar/eye:
+    // saved positions from any older dress would override the slots and
+    // hide the new anchors, so mode 4 placements live under a versioned
+    // key (preset4 -> preset4gc -> preset4gc2 -> preset4gc3). The editor
+    // still works the same; Reset returns to the default basis.
+    private String placementKey() { return mode == 4 ? "preset4gc3" : "preset" + mode; }
 
     void resume() { suspended = false; invalidate(); }
     void suspend() { suspended = true; if (editing) finishEditing(false); cancelInputs(); host.integratedTouchReset(); }
@@ -305,8 +308,10 @@ final class IntegratedTouchView extends View {
     }
     private boolean ringOpen() { return mode == 4 && (state & (1<<18)) != 0 && (state & 1) == 0; }
 
-    // A native-touch menu owns the screen: gameplay controls hide, the layout
-    // reports invisible, and touches forward to native as menu pointers. This
+    // A native-touch menu owns the screen: gameplay controls hide and
+    // touches forward to native as menu pointers. The layout itself stays
+    // published visible (publishLayout) so native `active` does not flap
+    // and eat held/pending input at every menu transition. This
     // must NOT exclude Glass: Glass draws its own Back/OK bar, but it still
     // needs the gameplay controls gone and its taps forwarded.
     private boolean menuTouchActive() {
@@ -436,7 +441,12 @@ final class IntegratedTouchView extends View {
         controls.clear();
         if (getWidth() <= 0 || getHeight() <= 0 || !enabled) return;
         float density = getResources().getDisplayMetrics().density;
-        unit = scale * density * Math.max(.82f, Math.min(1.35f, getHeight()/(390*density)));
+        float effectiveScale = scale * Math.max(.82f, Math.min(1.35f, getHeight()/(390*density)));
+        // GameCube/ReDemake geometry is edge-anchored in units: cap the
+        // effective scale (~1.15) so large scale + tall screen cannot push
+        // the cluster/bar into each other. Other modes keep the old range.
+        if (mode == 2 || mode == 4) effectiveScale = Math.min(1.15f, effectiveScale);
+        unit = density * effectiveScale;
         left = right = bottom = top = (modern() ? 16 : 12) * unit;
         WindowInsets insets = getRootWindowInsets();
         if (insets != null && android.os.Build.VERSION.SDK_INT >= 30) {
@@ -461,12 +471,16 @@ final class IntegratedTouchView extends View {
                 dockedFace("b", "B",0x4000,0,0xffa13d42,158,48,58);
                 dockedFace("cl", "Y",2,1,0xff715b96,124,138,58);
                 dockedFace("cr", "X",1,3,0xff537397,28,144,58);
-                float triggerX=(getWidth()-63*unit)/getWidth();
-                add("cd", "Z",4,2,0xff764f9e,triggerX,.40f,78,46,-1);
-                face("cu", "C↑", 8,8,yellow,.69f,.47f,28);
-                add("z", "L",0x2000,-1,gray,63*unit/getWidth(),.30f,78,46,-1);
-                add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
-                add("l", "Extra",0x20,-1,gray,.055f,.40f,52,27,-1);
+                // Top-anchored triggers (centres 41/95 units from the top,
+                // 63 from the safe edge); Extra/LB aligned under L at 95.
+                // Keep in sync with TouchHudLayout.h style 2.
+                float triggerLX=(left+51*unit)/getWidth(), triggerRX=(getWidth()-right-51*unit)/getWidth();
+                add("cd", "Z",4,2,0xff764f9e,triggerRX,95*unit/getHeight(),78,46,-1);
+                face("cu", "C↑", 8,8,yellow,(getWidth()-right-164*unit)/getWidth(),
+                        (getHeight()-bottom-198*unit)/getHeight(),28);
+                add("z", "L",0x2000,-1,gray,triggerLX,41*unit/getHeight(),78,46,-1);
+                add("r", "R",0x10,-1,gray,triggerRX,41*unit/getHeight(),78,46,-1);
+                add("l", "Extra",0x20,-1,gray,triggerLX,95*unit/getHeight(),52,27,-1);
             } else if (mode == 4) {
                 // ReDemake = the GameCube (mode 2) layout itself: same slots,
                 // offsets, sizes and colours as the mode 2 block above. Only
@@ -485,12 +499,14 @@ final class IntegratedTouchView extends View {
                 dockedFace("b", "X",0x4000,0,0xff537397,158,48,58);
                 dockedFace("cd", "Y",4,2,0xff715b96,124,138,58);
                 dockedFace("l", "B",0x20,-1,0xffa13d42,28,144,58);
-                float triggerX=(getWidth()-63*unit)/getWidth();
-                add("fairy", "Z",8,8,0xff764f9e,triggerX,.40f,78,46,-1);
-                face("cr", "\u25b6", 1,3,yellow,.69f,.47f,28);
-                add("z", "L",0x2000,-1,gray,63*unit/getWidth(),.30f,78,46,-1);
-                add("r", "R",0x10,-1,gray,triggerX,.30f,78,46,-1);
-                add("cl", "LB",2,1,gray,.055f,.40f,52,27,-1);
+                float triggerLX=(left+51*unit)/getWidth(), triggerRX=(getWidth()-right-51*unit)/getWidth();
+                add("fairy", "Z",8,8,0xff764f9e,triggerRX,95*unit/getHeight(),78,46,-1);
+                // Next-item anchored to the face cluster, not screen fractions.
+                face("cr", "\u25b6", 1,3,yellow,(getWidth()-right-164*unit)/getWidth(),
+                        (getHeight()-bottom-198*unit)/getHeight(),28);
+                add("z", "L",0x2000,-1,gray,triggerLX,41*unit/getHeight(),78,46,-1);
+                add("r", "R",0x10,-1,gray,triggerRX,41*unit/getHeight(),78,46,-1);
+                add("cl", "LB",2,1,gray,triggerLX,95*unit/getHeight(),52,27,-1);
             } else {
                 // Match ReTuned's Nintendo/Modern preset in density-independent,
                 // edge-anchored coordinates rather than stretching a diamond.
@@ -516,10 +532,12 @@ final class IntegratedTouchView extends View {
                 face("dl","◀",0x200,6,gray,(modernDpad.left+arm/2)/getWidth(),modernDpad.centerY()/getHeight(),armUnits);
                 face("dr","▶",0x100,7,gray,(modernDpad.right-arm/2)/getWidth(),modernDpad.centerY()/getHeight(),armUnits);
             } else {
-                face("du","▲",0x800,4,gray,.12f,.43f,28);
-                face("dd","▼",0x400,5,gray,.12f,.59f,28);
-                face("dl","◀",0x200,6,gray,.075f,.51f,28);
-                face("dr","▶",0x100,7,gray,.165f,.51f,28);
+                // Left-anchored D-pad: centre left+46 units, step 32, y=.48H.
+                float dpadX=(left+46*unit)/getWidth(), dpadY=.48f;
+                face("du","▲",0x800,4,gray,dpadX,dpadY-32*unit/getHeight(),28);
+                face("dd","▼",0x400,5,gray,dpadX,dpadY+32*unit/getHeight(),28);
+                face("dl","◀",0x200,6,gray,dpadX-32*unit/getWidth(),dpadY,28);
+                face("dr","▶",0x100,7,gray,dpadX+32*unit/getWidth(),dpadY,28);
             }
             if (mode == 4) {
                 // Bottom utility bar, the one addition to the GameCube basis:
@@ -532,9 +550,16 @@ final class IntegratedTouchView extends View {
                 String[] barKeys={"start","aim","openmap","journal","navi","settings"};
                 String[] barLabels={"Pause","Aim","Map","Journal","Navi","Settings"};
                 int[] barMasks={0x1000,0x40000,0x100000,0x80000,0x20000,0};
+                // Segment width clamps to the free row between the move
+                // stick (.15W + 66 units) and the X button (216 units from
+                // the right edge), 40..52 units, centred in that gap.
+                float gapLeft=.15f*getWidth()+66*unit+8*unit;
+                float gapRight=getWidth()-216*unit-8*unit;
+                float segment=Math.max(40f,Math.min(52f,(gapRight-gapLeft)/6/unit));
+                float barCx=(gapLeft+gapRight)/2;
                 for (int i=0;i<barKeys.length;i++)
                     add(barKeys[i],barLabels[i],barMasks[i],-1,0xff141a24,
-                            (getWidth()/2f+(i-2.5f)*52*unit)/getWidth(),barY,52,36,-1);
+                            (barCx+(i-2.5f)*segment*unit)/getWidth(),barY,segment,36,-1);
             } else {
                 add("start","Start",0x1000,-1,gray,.54f,.925f,54,22,-1);
                 add("settings","Settings",0,-1,gray,.43f,.925f,58,22,-1);
@@ -557,8 +582,9 @@ final class IntegratedTouchView extends View {
             if (mode != 1 || editing || (state & 16) != 0)
                 add("look","Look",0,-1,gray,mode==3?.62f:.59f,mode==3?.62f:.69f,modern()?150:120,modern()?150:120,1);
         }
-        face("eye","◉",0,-1,gray,modern()?(getWidth()-right-15*unit)/getWidth():.95f,
-                modern()?(getHeight()-bottom-15*unit)/getHeight():.92f,modern()?30:28);
+        float eyeSize=modern()?30:28;
+        face("eye","◉",0,-1,gray,(getWidth()-right-eyeSize/2*unit)/getWidth(),
+                (getHeight()-bottom-eyeSize/2*unit)/getHeight(),eyeSize);
         publishLayout();
     }
 
@@ -573,7 +599,18 @@ final class IntegratedTouchView extends View {
             if (c.slot == 8) naviUtilityIcon = true; // icon anchors to the button bound to Navi, wherever it is
         }
         host.setRegularHudVisible(enabled && !shown && !editing);
-        host.integratedTouchLayout(anchors, enabled && shown && !editing && !suspended && (state & 1) == 0 && !menuTouchActive(), naviUtilityIcon);
+        // Not menuTouchActive(): hiding the layout for pause/journal made
+        // native `active` flap and ate held/pending input at transitions.
+        // Gameplay input is gated natively (menu bit / explicit resets);
+        // the anchors stay published so item icons keep their places.
+        boolean visible = enabled && shown && !editing && !suspended && (state & 1) == 0;
+        if (lastPublishedVisible != (visible ? 1 : 0)) {
+            lastPublishedVisible = visible ? 1 : 0;
+            Log.i("SoH", "touch publish visible=" + visible + " mode=" + mode + " state=" + state
+                    + " menuTouch=" + menuTouchActive() + " shown=" + shown + " editing=" + editing
+                    + " suspended=" + suspended);
+        }
+        host.integratedTouchLayout(anchors, visible, naviUtilityIcon);
     }
 
     private void release(Control c) {
@@ -728,19 +765,31 @@ final class IntegratedTouchView extends View {
         if (!editing) for(Control c:controls) if(isDpadDirection(c.key)&&!placement.isVisible(c.key)) canvas.clipOutRect(c.bounds);
         cross.draw(canvas);canvas.restoreToCount(save);
     }
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        Log.i("SoH", "touch onAttachedToWindow mode=" + mode + " state=" + state);
+        layoutControls(); invalidate();
+    }
     @Override protected void onSizeChanged(int w,int h,int ow,int oh) { cancelInputs(); layoutControls(); }
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (!enabled || suspended) return;
         int next = host.integratedTouchState();
         if (next != state) {
-            // Icon/action changes affect lettering, not pointer ownership or held input.
-            // Menu chrome transitions (bits 19-22) are scene changes too: they cancel
-            // held gameplay input and any forwarded chrome pointer.
-            boolean sceneChanged = ((next ^ state) & (1 | 2 | 64 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0;
-            if (((next ^ state) & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
+            int diff = next ^ state;
+            // Only real ownership changes cancel input: SoH menu (bit 1) and
+            // menu chrome (bits 19-22). Play-state (bit 2) and pause-open
+            // (bit 64) alone must not cancel: they flip during pause
+            // opening/closing and ate the Start/held press that caused it.
+            // Those (plus jump/ocarina binding bits) only relayout.
+            boolean sceneChanged = (diff & (1 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0;
+            if ((diff & (1 | 2 | 64 | 128 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0)
+                Log.i("SoH", "touch state " + state + " -> " + next + " sceneChanged=" + sceneChanged
+                        + " menuTouch=" + ((next & MENU_CHROME_MASK) != 0));
+            if ((diff & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);
             state=next;
             if (sceneChanged) { cancelInputs(); layoutControls(); }
+            else if ((diff & (2|8|64|128)) != 0) layoutControls();
         }
         if (menuTouchActive()) {
             if (chromePillsActive()) drawChrome(canvas);

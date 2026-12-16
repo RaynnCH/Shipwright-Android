@@ -2844,27 +2844,6 @@ void SohMenu::AddMenuReDemake() {
             "the Sprint button."));
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
-
-    path.sidebarName = "Ragdoll";
-    AddSidebarEntry("ReDemake", path.sidebarName, 2);
-    path.column = SECTION_COLUMN_1;
-    AddWidget(path, "General", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Enable Ragdoll", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("RagdollFull"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Full-body ragdoll (on by default): when Link bonks a wall while rolling, is knocked back, or "
-            "falls hard, his whole body collapses - root pitches/rolls toward the throw and drops, limbs go "
-            "loose on spring-damper joints for about a second, then he settles back into the animation. "
-            "This is an approximation - the original model has no physics skeleton, so there is no per-limb "
-            "collision (limbs can clip the ground) and gameplay, actor position and hitboxes are unchanged."));
-    AddWidget(path, "Ragdoll Strength", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("RagdollStrength"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RagdollFull"), 1); })
-        .Options(IntSliderOptions().Min(10).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How hard roll bonks, knockbacks and hard landings throw Link's whole body. 100% is the tuned default."));
-
 }
 
 } // namespace SohGui

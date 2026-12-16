@@ -1009,6 +1009,15 @@ public class MainActivity extends SDLActivity{
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && integratedTouchView != null) {
+            Log.i("SoH", "onWindowFocusChanged(true): invalidate touch view");
+            integratedTouchView.invalidate();
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         if (integratedTouchView != null && integratedTouchView.cancelEditing()) return;
         // A menu context (pause/journal/save prompt) consumes Back; otherwise the
