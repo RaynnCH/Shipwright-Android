@@ -22,14 +22,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Apply Android engine support
-        run: |
-          git -C libultraship apply --check ../CMake/patches/libultraship-android.patch
-          git -C libultraship apply ../CMake/patches/libultraship-android.patch
-          git -C libultraship apply --ignore-space-change --check ../CMake/patches/libultraship-powervr.patch
-          git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-powervr.patch
-          git -C libultraship apply --check ../CMake/patches/libultraship-android-fullscreen.patch
-          git -C libultraship apply ../CMake/patches/libultraship-android-fullscreen.patch
+      # No build-time libultraship patches: the Android support and the
+      # Vulkan backend are committed in the libultraship fork submodule
+      # (branch android-vulkan). See .gitmodules.
       - name: Install host dependencies
         run: |
           sudo apt-get update

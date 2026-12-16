@@ -1,7 +1,11 @@
 [submodule "libultraship"]
 	path = libultraship
-	url = https://github.com/kenix3/libultraship.git
-	branch = port-maintenance
+	# Fork of kenix3/libultraship carrying the Android patches and the
+	# Vulkan backend on branch android-vulkan (based on pin
+	# da6daf1a50a5e46d6641408d52227e31e85e46df). Update the libultraship
+	# gitlink to the pushed fork commit before pushing this repo.
+	url = https://github.com/RaynnCH/libultraship-fork.git
+	branch = android-vulkan
 [submodule "torch"]
 	path = torch
 	url = https://github.com/HarbourMasters/Torch.git

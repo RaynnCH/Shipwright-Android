@@ -521,9 +521,21 @@ public class MainActivity extends SDLActivity{
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Android 11+ → MANAGE_EXTERNAL_STORAGE
             if (!Environment.isExternalStorageManager()) {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, STORAGE_PERMISSION_REQUEST_CODE);
+                try {
+                    Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivityForResult(intent, STORAGE_PERMISSION_REQUEST_CODE);
+                } catch (RuntimeException e) {
+                    // Some OEM builds lack the per-app all-files screen.
+                    Log.w("SoH", "Per-app all-files settings unavailable, trying list screen", e);
+                    try {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                                STORAGE_PERMISSION_REQUEST_CODE);
+                    } catch (RuntimeException e2) {
+                        Log.e("SoH", "All-files settings unavailable", e2);
+                        showStorageAccessFailure();
+                    }
+                }
             } else {
                 beginSetupOrChooseDataRoot();
             }
