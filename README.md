@@ -110,6 +110,8 @@ Changes the button pictures shown in game (**Settings > Controls**): **Original 
 1. Download the APK from the latest successful run of the **Android Build** workflow (GitHub **Actions** tab, artifact `soh-android-armv64-apk`) and install it. You may need to allow installing apps from your browser/file manager.
 2. You must provide your own legally obtained copy of *Ocarina of Time*. This project does not include any copyrighted game assets, and it will not work without your own copy.
 3. On first launch, follow the setup prompts and select your game copy. Game data is kept in `/storage/emulated/0/SOHR`; grant the storage permission the app asks for so it can read and write there.
+
+   That permission is Android's **All files access** (`MANAGE_EXTERNAL_STORAGE`). It is needed because the data folder lives in shared storage, outside the app's private sandbox: that is what lets your saves, settings, mods (`.o2r` packs), texture packs and logs survive uninstalling/reinstalling the APK, and lets you copy files in and out with a file manager or USB. Android's scoped-storage rules do not give an app direct path access to a shared folder like `/storage/emulated/0/SOHR` without it. If you deny it, setup cannot extract the game data and saves/settings cannot be written. The app only uses it for its own data folder; see also the comment next to the permission in `Android/app/src/main/AndroidManifest.xml`.
 4. Start the game once so the assets are extracted, then open the menu:
    * Gamepad players: **ReDemake > Controls > Gamepad Layout Preset**.
    * Touch players: **Settings > Touch Controls > Modern-Xbox Preset**, then adjust the layout to your hands.
@@ -170,7 +172,7 @@ This project is made of three parts:
 * [BluetufieBugado](https://github.com/BluetufieBugado/Shipwright-ReDemake) for ReDemake, the idea and design of the remake-style features
 * Full list: [docs/CREDITS.md](docs/CREDITS.md)
 
-Licensing follows the upstream projects; see the license files in this repository and in the upstream repositories. This project is not affiliated with Nintendo. Please do not use it for piracy — bring your own legally obtained copy of the game.
+There is no `LICENSE` file at the root of this repository, and none is added here: the upstream projects do not ship one either, so labelling this repository with a license of its own (for example MIT) would misrepresent code that is mostly theirs. Each part remains under the terms of its original authors — see [NOTICE.md](NOTICE.md) for where every part came from, and the upstream repositories for their terms. This project is not affiliated with Nintendo. Please do not use it for piracy — bring your own legally obtained copy of the game.
 
 <a href="https://github.com/Kenix3/libultraship/">
   <picture>

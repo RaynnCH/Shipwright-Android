@@ -110,6 +110,8 @@ Mengubah gambar tombol yang tampil di game (**Settings > Controls**): **Original
 1. Unduh APK dari run **Android Build** terbaru yang sukses (tab **Actions** di GitHub, artifact `soh-android-armv64-apk`) lalu pasang. Kamu mungkin perlu mengizinkan pemasangan aplikasi dari browser/file manager.
 2. Kamu harus menyediakan salinan *Ocarina of Time* milik sendiri yang diperoleh secara legal. Proyek ini tidak menyertakan aset game berhak cipta, dan tidak akan berjalan tanpa salinan milikmu.
 3. Saat pertama dibuka, ikuti petunjuk setup dan pilih salinan game kamu. Data game disimpan di `/storage/emulated/0/SOHR`; berikan izin penyimpanan yang diminta aplikasi agar bisa membaca dan menulis di sana.
+
+   Izin itu adalah **Akses semua file** Android (`MANAGE_EXTERNAL_STORAGE`). Izin ini dibutuhkan karena folder data berada di penyimpanan bersama, di luar sandbox privat aplikasi: berkat itu save, settings, mod (paket `.o2r`), texture pack, dan log tetap ada setelah APK di-uninstall/dipasang ulang, dan kamu bisa menyalin file masuk/keluar lewat file manager atau USB. Aturan scoped storage Android tidak memberi aplikasi akses path langsung ke folder bersama seperti `/storage/emulated/0/SOHR` tanpa izin ini. Kalau ditolak, setup tidak bisa mengekstrak data game dan save/settings tidak bisa ditulis. Aplikasi hanya memakainya untuk folder datanya sendiri; lihat juga komentar di samping izinnya di `Android/app/src/main/AndroidManifest.xml`.
 4. Jalankan game sekali sampai aset selesai diekstrak, lalu buka menu:
    * Pemain gamepad: **ReDemake > Controls > Gamepad Layout Preset**.
    * Pemain layar sentuh: **Settings > Touch Controls > Modern-Xbox Preset**, lalu sesuaikan layout dengan tanganmu.
@@ -170,7 +172,7 @@ Proyek ini terdiri dari tiga bagian:
 * [BluetufieBugado](https://github.com/BluetufieBugado/Shipwright-ReDemake) untuk ReDemake, ide dan desain fitur ala remake
 * Daftar lengkap: [docs/CREDITS.md](docs/CREDITS.md)
 
-Lisensi mengikuti proyek upstream; lihat file lisensi di repositori ini dan di repositori upstream. Proyek ini tidak berafiliasi dengan Nintendo. Mohon jangan dipakai untuk pembajakan — bawa salinan game milikmu yang diperoleh secara legal.
+Tidak ada file `LICENSE` di root repositori ini, dan tidak ditambahkan di sini: proyek upstream juga tidak menyediakannya, jadi memberi label lisensi sendiri (misalnya MIT) pada repositori ini akan menyesatkan untuk kode yang sebagian besar milik mereka. Setiap bagian tetap tunduk pada ketentuan penulis aslinya — lihat [NOTICE.md](NOTICE.md) untuk asal setiap bagian, dan repositori upstream untuk ketentuannya. Proyek ini tidak berafiliasi dengan Nintendo. Mohon jangan dipakai untuk pembajakan — bawa salinan game milikmu yang diperoleh secara legal.
 
 <a href="https://github.com/Kenix3/libultraship/">
   <picture>

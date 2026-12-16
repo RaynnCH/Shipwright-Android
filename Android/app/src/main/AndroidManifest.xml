@@ -2,9 +2,11 @@
 <!-- Replace com.test.game with the identifier of your game below, e.g.
      com.gamemaker.game
 -->
+<!-- versionCode/versionName are set in Android/app/build.gradle
+     (versionCode 21, versionName 9.3.2-android.1); the stale copies that
+     used to live here (14 / 9.2.3-android.12) were removed so there is a
+     single source of truth. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    android:versionCode="14"
-    android:versionName="9.2.3-android.12"
     android:installLocation="auto">
 
     <!-- OpenGL ES 3.0 -->
@@ -56,6 +58,12 @@
     <!-- Required for Anchor network features -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- All-files access: the game data folder is /storage/emulated/0/SOHR
+         in shared storage (outside the app sandbox), so saves, settings,
+         mods, texture packs and logs survive reinstalls and stay reachable
+         from a file manager/USB. Scoped storage gives no direct path access
+         to a shared folder like that without this permission. The legacy
+         READ/WRITE permissions below cover Android 12 and older. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
