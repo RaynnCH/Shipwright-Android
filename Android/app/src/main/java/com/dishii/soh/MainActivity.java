@@ -85,6 +85,7 @@ public class MainActivity extends SDLActivity{
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        recordPreviousExit();
 
         Log.i("SoH", "onCreate start");
 
@@ -221,6 +222,76 @@ public class MainActivity extends SDLActivity{
         }
 
         return new File(configuredPath);
+    }
+
+    /**
+     * Records why the previous process ended (Android 11+) into last-exit.txt in the data folder, or in the app's own
+     * external files folder when the data folder is not writable yet. A native crash trace is added as readable text
+     * (frames, signal) and, raw, as last-exit-trace.bin. It only reads system history, installs no crash handler and
+     * runs on a background thread so it cannot delay or affect start-up.
+     */
+    private void recordPreviousExit() {
+        if (Build.VERSION.SDK_INT < 30) {
+            return;
+        }
+        final File primary = getDefaultDataRootFolder();
+        final File fallback = getExternalFilesDir(null);
+        new Thread(() -> {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                java.util.List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(null, 0, 5);
+                if (exits == null || exits.isEmpty()) {
+                    return;
+                }
+                File dir = (primary.isDirectory() && primary.canWrite()) ? primary : fallback;
+                if (dir == null) {
+                    return;
+                }
+                StringBuilder report = new StringBuilder();
+                boolean savedRaw = false;
+                for (android.app.ApplicationExitInfo info : exits) {
+                    report.append(new java.util.Date(info.getTimestamp())).append(" reason=").append(info.getReason())
+                            .append(" status=").append(info.getStatus()).append(" importance=")
+                            .append(info.getImportance()).append(" desc=").append(info.getDescription()).append("\n");
+                    int reason = info.getReason();
+                    if (reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                        reason == android.app.ApplicationExitInfo.REASON_ANR) {
+                        try (InputStream trace = info.getTraceInputStream()) {
+                            if (trace != null) {
+                                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                                byte[] buffer = new byte[8192];
+                                int length;
+                                while ((length = trace.read(buffer)) > 0 && bytes.size() < 1048576) {
+                                    bytes.write(buffer, 0, length);
+                                }
+                                byte[] data = bytes.toByteArray();
+                                if (!savedRaw && reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                                    try (FileOutputStream raw = new FileOutputStream(new File(dir, "last-exit-trace.bin"))) {
+                                        raw.write(data);
+                                    }
+                                    savedRaw = true;
+                                }
+                                if (reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                                    // Signal, fault address and the stack of the thread that crashed.
+                                    report.append(NativeCrashReport.decode(data));
+                                } else {
+                                    // ANR traces are plain text thread dumps: keep the first part as is.
+                                    String[] lines = new String(data, java.nio.charset.StandardCharsets.UTF_8)
+                                            .split("\n");
+                                    for (int i = 0; i < lines.length && i < 150; i++) {
+                                        report.append("  ").append(lines[i]).append("\n");
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) { }
+                    }
+                    report.append("\n");
+                }
+                try (FileOutputStream out = new FileOutputStream(new File(dir, "last-exit.txt"))) {
+                    out.write(report.toString().getBytes("UTF-8"));
+                }
+            } catch (Throwable ignored) { }
+        }, "SoH-last-exit").start();
     }
 
     private File getDefaultDataRootFolder() {
