@@ -1,6 +1,400 @@
+diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
+index af24c70..3925729 100644
+--- a/include/fast/backends/gfx_opengl.h
++++ b/include/fast/backends/gfx_opengl.h
+@@ -51,9 +51,10 @@ struct FramebufferOGL {
+ };
+ 
+ struct TextureInfo {
+-    uint16_t width;
+-    uint16_t height;
+-    uint16_t filtering;
++    uint16_t width = 0;
++    uint16_t height = 0;
++    uint16_t filtering = 0;
++    bool has_mipmaps = false;
+ };
+ 
+ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+@@ -71,6 +72,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     uint32_t NewTexture() override;
+     void SelectTexture(int tile, uint32_t textureId) override;
+     void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
++    uint32_t GetLastUploadSizeBytes() override {
++        return mLastUploadSizeBytes;
++    }
+     void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) override;
+     void SetDepthTestAndMask(bool depth_test, bool z_upd) override;
+     void SetCurrentPrimDepth(float depth) override;
+@@ -133,6 +137,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
+     size_t mCurrentFrameBuffer = 0;
+     float mCurrentNoiseScale = 0.0f;
+     FilteringMode mCurrentFilterMode = FILTER_THREE_POINT;
++    uint32_t mLastUploadSizeBytes = 0;
+ 
+     GLint mMaxMsaaLevel = 1;
+     GLuint mPixelDepthRb = 0;
+diff --git a/include/fast/backends/gfx_rendering_api.h b/include/fast/backends/gfx_rendering_api.h
+index 3eb0996..30d800e 100644
+--- a/include/fast/backends/gfx_rendering_api.h
++++ b/include/fast/backends/gfx_rendering_api.h
+@@ -42,6 +42,11 @@ class GfxRenderingAPI {
+     virtual uint32_t NewTexture() = 0;
+     virtual void SelectTexture(int tile, uint32_t textureId) = 0;
+     virtual void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) = 0;
++    // GPU bytes used by the most recent UploadTexture, for cache budgeting.
++    // Backends that do not report it simply opt out of byte-budget eviction.
++    virtual uint32_t GetLastUploadSizeBytes() {
++        return 0;
++    }
+     virtual void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) = 0;
+     virtual void SetDepthTestAndMask(bool depth_test, bool z_upd) = 0;
+     virtual void SetZmodeDecal(bool decal) = 0;
+diff --git a/include/fast/backends/gfx_vulkan.h b/include/fast/backends/gfx_vulkan.h
+index cdd1354..7b597eb 100644
+--- a/include/fast/backends/gfx_vulkan.h
++++ b/include/fast/backends/gfx_vulkan.h
+@@ -30,6 +30,7 @@
+ #include <vector>
+ #include <string>
+ #include <map>
++#include <cstddef>
+ 
+ struct SDL_Window;
+ struct ImDrawData;
+@@ -64,12 +65,23 @@ struct VulkanFrameUniforms {
+ // texture_filtering[2]; only .x/.y of each ivec4 are used.
+ struct VulkanDrawUniforms {
+     float primDepth;
+-    float pad[3];
++    // std140: the shader's `vec3 pad0` after prim_depth is 16-byte aligned,
++    // so texture_width starts at offset 32, not 16. Seven floats of padding
++    // reproduce that layout exactly; pad[3] shifted every ivec4 by one slot
++    // (texture_height read as filtering, filtering read out of range), which
++    // made texSize.y == 0 and smeared textured geometry into vertical stripes.
++    float pad[7];
+     int32_t textureWidth[4];
+     int32_t textureHeight[4];
+     int32_t textureFiltering[4];
+ };
+ 
++static_assert(sizeof(VulkanDrawUniforms) == 80, "DrawUniforms std140 size");
++static_assert(offsetof(VulkanDrawUniforms, textureWidth) == 32, "DrawUniforms texture_width offset");
++static_assert(offsetof(VulkanDrawUniforms, textureHeight) == 48, "DrawUniforms texture_height offset");
++static_assert(offsetof(VulkanDrawUniforms, textureFiltering) == 64, "DrawUniforms texture_filtering offset");
++static_assert(sizeof(VulkanFrameUniforms) == 16, "FrameUniforms std140 size");
++
+ struct ShaderProgramVK {
+     uint64_t shader_id0;
+     uint64_t shader_id1;
+@@ -102,6 +114,7 @@ struct TextureDataVK {
+     uint32_t filtering = 0;
+     bool linear_filtering = false;
+     bool isSwapchainAlias = false; // fb 0: view belongs to the swapchain
++    uint64_t lastBoundFrame = 0;   // frame counter when last bound in a draw
+ };
+ 
+ struct FramebufferVK {
+@@ -158,6 +171,9 @@ class GfxRenderingAPIVK final : public GfxRenderingAPI {
+     uint32_t NewTexture() override;
+     void SelectTexture(int tile, uint32_t textureId) override;
+     void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
++    uint32_t GetLastUploadSizeBytes() override {
++        return mLastUploadSizeBytes;
++    }
+     void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) override;
+     void SetDepthTestAndMask(bool depth_test, bool z_upd) override;
+     void SetCurrentPrimDepth(float depth) override;
+@@ -240,14 +256,18 @@ class GfxRenderingAPIVK final : public GfxRenderingAPI {
+         std::vector<VkImageView> garbageViews;
+         std::vector<VkBuffer> garbageBuffers;
+         std::vector<VkDeviceMemory> garbageMemory;
++        std::vector<VkFramebuffer> garbageFramebuffers;
++        std::vector<VkPipeline> garbagePipelines;
++        std::vector<VkShaderModule> garbageShaderModules;
++        std::vector<VkDescriptorSet> garbageImGuiSets;
+         // command buffers allocated from commandPool this frame; freed once its fence signals
+         std::vector<VkCommandBuffer> commandBuffers;
+     };
+ 
+     uint32_t FindMemoryType(uint32_t typeBits, VkMemoryPropertyFlags props);
+-    void CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkBuffer& buffer,
++    bool CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props, VkBuffer& buffer,
+                       VkDeviceMemory& memory, uint8_t** mapped);
+-    void CreateImage(uint32_t width, uint32_t height, uint32_t mips, VkSampleCountFlagBits samples, VkFormat format,
++    bool CreateImage(uint32_t width, uint32_t height, uint32_t mips, VkSampleCountFlagBits samples, VkFormat format,
+                      VkImageUsageFlags usage, VkImage& image, VkDeviceMemory& memory);
+     VkImageView CreateImageView(VkImage image, VkFormat format, VkImageAspectFlags aspect, uint32_t mips);
+     void TransitionToGeneral(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, uint32_t mips);
+@@ -291,11 +311,17 @@ class GfxRenderingAPIVK final : public GfxRenderingAPI {
+ 
+     VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
+     VkFormat mSwapchainFormat = VK_FORMAT_B8G8R8A8_UNORM;
++    VkFormat mDepthFormat = VK_FORMAT_D32_SFLOAT; // chosen by format-feature query at init
++    uint64_t mFrameCounter = 0;
++    uint32_t mLastUploadSizeBytes = 0;
+     VkExtent2D mSwapchainExtent = {};
++    VkExtent2D mSwapchainDrawableExtent = {}; // drawable size it was built for
++    VkSurfaceTransformFlagBitsKHR mSwapchainPreTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+     std::vector<VkImage> mSwapchainImages;
+     std::vector<VkImageView> mSwapchainViews;
+     std::vector<VkFramebuffer> mSwapchainFramebuffers;
+     std::vector<bool> mSwapchainImageUsed; // first-use layout tracking
++    std::vector<VkSemaphore> mRenderFinishedSemaphores; // per swapchain image
+     uint32_t mSwapchainImageIndex = 0;
+     bool mSwapchainNeedsRecreate = false;
+     bool mFrameActive = false;
+diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
+index 4c6a705..b6b8ebd 100644
+--- a/include/fast/interpreter.h
++++ b/include/fast/interpreter.h
+@@ -202,6 +202,7 @@ struct TextureCacheValue {
+     uint32_t texture_id;
+     uint8_t cms, cmt;
+     bool linear_filter;
++    uint32_t uploaded_bytes = 0;
+ 
+     std::list<struct TextureCacheMapIter>::iterator lru_location;
+ };
+@@ -338,6 +339,7 @@ struct GfxTextureCache {
+     TextureCacheMap map;
+     std::list<TextureCacheMapIter> lru;
+     std::vector<uint32_t> free_texture_ids;
++    uint64_t total_uploaded_bytes = 0;
+ };
+ 
+ struct ColorCombiner {
+@@ -423,6 +425,7 @@ class Interpreter {
+     std::shared_ptr<Ship::IResource> ResolveResourceCached(const char* path);
+     bool TextureCacheLookup(int i, const TextureCacheKey& key);
+     void TextureCacheDelete(const uint8_t* origAddr);
++    void TextureCacheRecordUpload(int i);
+     void ImportTextureRgba16(int tile, bool importReplacement);
+     void ImportTextureRgba32(int tile, bool importReplacement);
+     void ImportTextureIA4(int tile, bool importReplacement);
+diff --git a/include/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h b/include/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h
+index 51db5a9..390deab 100644
+--- a/include/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h
++++ b/include/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h
+@@ -27,6 +27,9 @@ class SDLAxisDirectionToButtonMapping final : public ControllerButtonMapping, pu
+      */
+     void UpdatePad(CONTROLLERBUTTONS_T& padButtons) override;
+ 
++    // Evaluate this mapping for one controller when other devices use a HUD preset.
++    void UpdatePadForDevice(CONTROLLERBUTTONS_T& padButtons, SDL_GameController* gamepad);
++
+     /** @brief Returns the mapping type identifier. */
+     int8_t GetMappingType() override;
+ 
+diff --git a/include/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h b/include/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h
+index 4d3f462..9998ac6 100644
+--- a/include/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h
++++ b/include/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h
+@@ -25,6 +25,9 @@ class SDLButtonToButtonMapping final : public SDLButtonToAnyMapping, public Cont
+      */
+     void UpdatePad(CONTROLLERBUTTONS_T& padButtons) override;
+ 
++    // Evaluate this mapping for one controller when other devices use a HUD preset.
++    void UpdatePadForDevice(CONTROLLERBUTTONS_T& padButtons, SDL_GameController* gamepad);
++
+     /** @brief Returns the mapping type identifier. */
+     int8_t GetMappingType() override;
+ 
+diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
+index 892dac9..3fe7fcc 100644
+--- a/src/fast/backends/gfx_opengl.cpp
++++ b/src/fast/backends/gfx_opengl.cpp
+@@ -588,6 +588,16 @@ GLuint GfxRenderingAPIOGL::NewTexture() {
+ 
+ void GfxRenderingAPIOGL::DeleteTexture(uint32_t texID) {
+     glDeleteTextures(1, &texID);
++    // The driver may hand this id out again; forget it was ever bound so the
++    // next SelectTexture really binds instead of trusting a stale cache.
++    for (int tile = 0; tile < SHADER_MAX_TEXTURES; tile++) {
++        if (mLastBoundTextures[tile] == texID) {
++            mLastBoundTextures[tile] = 0;
++        }
++    }
++    if (texID < textures.size()) {
++        textures[texID] = TextureInfo{};
++    }
+ }
+ 
+ void GfxRenderingAPIOGL::SelectTexture(int tile, GLuint texture_id) {
+@@ -605,11 +615,23 @@ void GfxRenderingAPIOGL::SelectTexture(int tile, GLuint texture_id) {
+ 
+ void GfxRenderingAPIOGL::UploadTexture(const uint8_t* rgba32_buf, uint32_t width, uint32_t height) {
+     if (width == 0 || height == 0) {
++        mLastUploadSizeBytes = 0;
+         return;
+     }
+     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
+-    textures[mCurrentTextureIds[mCurrentTile]].width = width;
+-    textures[mCurrentTextureIds[mCurrentTile]].height = height;
++    TextureInfo& info = textures[mCurrentTextureIds[mCurrentTile]];
++    info.width = width;
++    info.height = height;
++    mLastUploadSizeBytes = width * height * 4;
++    // HD mod textures sampled far away otherwise read the full-size image for
++    // every fragment (GPU cache thrash and shimmer). Mipmaps fix that, but
++    // only in Linear mode: Three-Point samples the base level by design, and
++    // vanilla-sized textures are left exactly as before.
++    info.has_mipmaps = mCurrentFilterMode == FILTER_LINEAR && width >= 128 && height >= 128;
++    if (info.has_mipmaps) {
++        glGenerateMipmap(GL_TEXTURE_2D);
++        mLastUploadSizeBytes += mLastUploadSizeBytes / 3;
++    }
+ }
+ 
+ #ifdef USE_OPENGLES
+@@ -636,7 +658,10 @@ void GfxRenderingAPIOGL::SetSamplerParameters(int tile, bool linear_filter, uint
+         glActiveTexture(GL_TEXTURE0 + tile);
+     }
+     const GLint filter = linear_filter && mCurrentFilterMode == FILTER_LINEAR ? GL_LINEAR : GL_NEAREST;
+-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
++    const uint32_t textureId = mCurrentTextureIds[tile];
++    const bool hasMipmaps = textureId < textures.size() && textures[textureId].has_mipmaps;
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
++                    filter == GL_LINEAR && hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : filter);
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+     textures[mCurrentTextureIds[tile]].filtering = !linear_filter ? FILTER_LINEAR : FILTER_THREE_POINT;
+     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
+diff --git a/src/fast/backends/gfx_vulkan.cpp b/src/fast/backends/gfx_vulkan.cpp
+index 4aae211..214df9d 100644
 --- a/src/fast/backends/gfx_vulkan.cpp
 +++ b/src/fast/backends/gfx_vulkan.cpp
-@@ -958,6 +958,15 @@
+@@ -144,6 +144,7 @@ PFN_vkGetDeviceQueue vkGetDeviceQueue = nullptr;
+ PFN_vkGetImageMemoryRequirements vkGetImageMemoryRequirements = nullptr;
+ PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
+ PFN_vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceFeatures = nullptr;
++PFN_vkGetPhysicalDeviceFormatProperties vkGetPhysicalDeviceFormatProperties = nullptr;
+ PFN_vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceMemoryProperties = nullptr;
+ PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties = nullptr;
+ PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties = nullptr;
+@@ -254,6 +255,7 @@ bool Vulkan_LoadLibrary() {
+     vkGetImageMemoryRequirements = reinterpret_cast<PFN_vkGetImageMemoryRequirements>(dlsym(gVulkanLib, "vkGetImageMemoryRequirements"));
+     vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(gVulkanLib, "vkGetInstanceProcAddr"));
+     vkGetPhysicalDeviceFeatures = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(dlsym(gVulkanLib, "vkGetPhysicalDeviceFeatures"));
++    vkGetPhysicalDeviceFormatProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(dlsym(gVulkanLib, "vkGetPhysicalDeviceFormatProperties"));
+     vkGetPhysicalDeviceMemoryProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(dlsym(gVulkanLib, "vkGetPhysicalDeviceMemoryProperties"));
+     vkGetPhysicalDeviceProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(dlsym(gVulkanLib, "vkGetPhysicalDeviceProperties"));
+     vkGetPhysicalDeviceQueueFamilyProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(dlsym(gVulkanLib, "vkGetPhysicalDeviceQueueFamilyProperties"));
+@@ -351,6 +353,7 @@ bool Vulkan_LoadLibrary() {
+     if (vkGetImageMemoryRequirements == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetImageMemoryRequirements"); ok = false; }
+     if (vkGetInstanceProcAddr == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetInstanceProcAddr"); ok = false; }
+     if (vkGetPhysicalDeviceFeatures == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetPhysicalDeviceFeatures"); ok = false; }
++    if (vkGetPhysicalDeviceFormatProperties == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetPhysicalDeviceFormatProperties"); ok = false; }
+     if (vkGetPhysicalDeviceMemoryProperties == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetPhysicalDeviceMemoryProperties"); ok = false; }
+     if (vkGetPhysicalDeviceProperties == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetPhysicalDeviceProperties"); ok = false; }
+     if (vkGetPhysicalDeviceQueueFamilyProperties == nullptr) { SPDLOG_WARN("Vulkan: missing symbol vkGetPhysicalDeviceQueueFamilyProperties"); ok = false; }
+@@ -698,32 +701,53 @@ uint32_t GfxRenderingAPIVK::FindMemoryType(uint32_t typeBits, VkMemoryPropertyFl
+         }
+     }
+     SPDLOG_ERROR("Vulkan: no suitable memory type (bits {:x}, props {:x})", typeBits, (uint32_t)props);
+-    return 0;
++    return UINT32_MAX;
+ }
+ 
+-void GfxRenderingAPIVK::CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props,
++bool GfxRenderingAPIVK::CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props,
+                                      VkBuffer& buffer, VkDeviceMemory& memory, uint8_t** mapped) {
++    buffer = VK_NULL_HANDLE;
++    memory = VK_NULL_HANDLE;
++    if (mapped != nullptr) {
++        *mapped = nullptr;
++    }
+     VkBufferCreateInfo bi = { VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+     bi.size = size;
+     bi.usage = usage;
+     bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+-    VK_CHECK(vkCreateBuffer(mDevice, &bi, nullptr, &buffer));
++    if (vkCreateBuffer(mDevice, &bi, nullptr, &buffer) != VK_SUCCESS) {
++        SPDLOG_ERROR("Vulkan: vkCreateBuffer failed ({} bytes)", (uint64_t)size);
++        buffer = VK_NULL_HANDLE;
++        return false;
++    }
+ 
+     VkMemoryRequirements req;
+     vkGetBufferMemoryRequirements(mDevice, buffer, &req);
+     VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+     ai.allocationSize = req.size;
+     ai.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, props);
+-    VK_CHECK(vkAllocateMemory(mDevice, &ai, nullptr, &memory));
+-    VK_CHECK(vkBindBufferMemory(mDevice, buffer, memory, 0));
+-
+-    if (mapped != nullptr) {
+-        VK_CHECK(vkMapMemory(mDevice, memory, 0, VK_WHOLE_SIZE, 0, (void**)mapped));
++    if (ai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &ai, nullptr, &memory) != VK_SUCCESS ||
++        vkBindBufferMemory(mDevice, buffer, memory, 0) != VK_SUCCESS ||
++        (mapped != nullptr && vkMapMemory(mDevice, memory, 0, VK_WHOLE_SIZE, 0, (void**)mapped) != VK_SUCCESS)) {
++        SPDLOG_ERROR("Vulkan: buffer memory allocation failed ({} bytes)", (uint64_t)req.size);
++        vkDestroyBuffer(mDevice, buffer, nullptr);
++        if (memory != VK_NULL_HANDLE) {
++            vkFreeMemory(mDevice, memory, nullptr);
++        }
++        buffer = VK_NULL_HANDLE;
++        memory = VK_NULL_HANDLE;
++        if (mapped != nullptr) {
++            *mapped = nullptr;
++        }
++        return false;
+     }
++    return true;
+ }
+ 
+-void GfxRenderingAPIVK::CreateImage(uint32_t width, uint32_t height, uint32_t mips, VkSampleCountFlagBits samples,
++bool GfxRenderingAPIVK::CreateImage(uint32_t width, uint32_t height, uint32_t mips, VkSampleCountFlagBits samples,
+                                     VkFormat format, VkImageUsageFlags usage, VkImage& image, VkDeviceMemory& memory) {
++    image = VK_NULL_HANDLE;
++    memory = VK_NULL_HANDLE;
+     VkImageCreateInfo ii = { VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
+     ii.imageType = VK_IMAGE_TYPE_2D;
+     ii.extent = { width, height, 1 };
+@@ -735,15 +759,31 @@ void GfxRenderingAPIVK::CreateImage(uint32_t width, uint32_t height, uint32_t mi
+     ii.usage = usage;
+     ii.samples = samples;
+     ii.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+-    VK_CHECK(vkCreateImage(mDevice, &ii, nullptr, &image));
++    if (vkCreateImage(mDevice, &ii, nullptr, &image) != VK_SUCCESS) {
++        SPDLOG_ERROR("Vulkan: vkCreateImage failed ({}x{}, format {})", width, height, (int)format);
++        image = VK_NULL_HANDLE;
++        return false;
++    }
+ 
+     VkMemoryRequirements req;
+     vkGetImageMemoryRequirements(mDevice, image, &req);
+     VkMemoryAllocateInfo ai = { VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+     ai.allocationSize = req.size;
+     ai.memoryTypeIndex = FindMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+-    VK_CHECK(vkAllocateMemory(mDevice, &ai, nullptr, &memory));
+-    VK_CHECK(vkBindImageMemory(mDevice, image, memory, 0));
++    if (ai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(mDevice, &ai, nullptr, &memory) != VK_SUCCESS ||
++        vkBindImageMemory(mDevice, image, memory, 0) != VK_SUCCESS) {
++        // Scene loads allocate hundreds of textures; continuing with a null
++        // image here used to segfault inside the driver with no log line.
++        SPDLOG_ERROR("Vulkan: image memory allocation failed ({}x{}, {} bytes)", width, height, (uint64_t)req.size);
++        vkDestroyImage(mDevice, image, nullptr);
++        if (memory != VK_NULL_HANDLE) {
++            vkFreeMemory(mDevice, memory, nullptr);
++        }
++        image = VK_NULL_HANDLE;
++        memory = VK_NULL_HANDLE;
++        return false;
++    }
++    return true;
+ }
+ 
+ VkImageView GfxRenderingAPIVK::CreateImageView(VkImage image, VkFormat format, VkImageAspectFlags aspect,
+@@ -842,7 +882,7 @@ VkRenderPass GfxRenderingAPIVK::GetRenderPass(uint32_t msaaLevel, bool hasDepth)
+ 
+     if (hasDepth) {
+         VkAttachmentDescription depth = {};
+-        depth.format = VK_FORMAT_D32_SFLOAT;
++        depth.format = mDepthFormat;
+         depth.samples = (VkSampleCountFlagBits)msaaLevel;
+         depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+         depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+@@ -958,6 +998,15 @@ void GfxRenderingAPIVK::DestroySwapchainViews() {
          vkDestroyImageView(mDevice, view, nullptr);
      }
      mSwapchainViews.clear();
@@ -16,7 +410,7 @@
  }
  
  bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
-@@ -969,12 +978,22 @@
+@@ -969,12 +1018,22 @@ bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
      DestroySwapchainViews();
  
      VkSurfaceCapabilitiesKHR caps;
@@ -40,7 +434,7 @@
  
      VkSurfaceFormatKHR chosen = formats[0];
      for (const auto& f : formats) {
-@@ -986,12 +1005,45 @@
+@@ -986,12 +1045,45 @@ bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
      }
      mSwapchainFormat = chosen.format;
  
@@ -88,7 +482,7 @@
  
      uint32_t imageCount = std::max(caps.minImageCount + 1, 3u);
      if (caps.maxImageCount > 0) {
-@@ -1009,7 +1061,7 @@
+@@ -1009,7 +1101,7 @@ bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT) &
                       caps.supportedUsageFlags;
      sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -97,7 +491,7 @@
      sci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
                                 ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
                                 : ((caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
-@@ -1033,6 +1085,11 @@
+@@ -1033,6 +1125,11 @@ bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
  
      uint32_t count = 0;
      vkGetSwapchainImagesKHR(mDevice, mSwapchain, &count, nullptr);
@@ -109,7 +503,7 @@
      mSwapchainImages.resize(count);
      vkGetSwapchainImagesKHR(mDevice, mSwapchain, &count, mSwapchainImages.data());
  
-@@ -1041,6 +1098,18 @@
+@@ -1041,6 +1138,18 @@ bool GfxRenderingAPIVK::CreateSwapchain(uint32_t width, uint32_t height) {
          mSwapchainViews[i] = CreateImageView(mSwapchainImages[i], mSwapchainFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
      }
      mSwapchainImageUsed.assign(count, false);
@@ -128,7 +522,20 @@
  
      mSwapchainNeedsRecreate = false;
      RebuildScreenFramebuffer();
-@@ -1092,6 +1161,10 @@
+@@ -1065,10 +1174,10 @@ void GfxRenderingAPIVK::RebuildScreenFramebuffer() {
+             vkDestroyImage(mDevice, fb.mDepthImage, nullptr);
+             vkFreeMemory(mDevice, fb.mDepthMemory, nullptr);
+         }
+-        CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_FORMAT_D32_SFLOAT,
++        CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, mDepthFormat,
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, fb.mDepthImage,
+                     fb.mDepthMemory);
+-        fb.mDepthView = CreateImageView(fb.mDepthImage, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
++        fb.mDepthView = CreateImageView(fb.mDepthImage, mDepthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+ 
+         VkCommandBuffer cmd = BeginOneShot();
+         TransitionToGeneral(cmd, fb.mDepthImage, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+@@ -1092,6 +1201,10 @@ void GfxRenderingAPIVK::RebuildScreenFramebuffer() {
      for (VkFramebuffer f : mSwapchainFramebuffers) {
          vkDestroyFramebuffer(mDevice, f, nullptr);
      }
@@ -139,7 +546,64 @@
      mSwapchainFramebuffers.resize(mSwapchainViews.size());
      for (size_t i = 0; i < mSwapchainViews.size(); i++) {
          VkImageView attachments[2] = { mSwapchainViews[i], fb.mDepthView };
-@@ -1604,12 +1677,19 @@
+@@ -1198,6 +1311,25 @@ bool GfxRenderingAPIVK::VulkanInit(SDL_Window* window) {
+         SPDLOG_ERROR("Vulkan: device API version below 1.1; backend unavailable");
+         return false;
+     }
++    // D32_SFLOAT depth attachment support is not mandatory; pick the first
++    // format the GPU actually supports for depth-stencil attachment use.
++    {
++        const VkFormat candidates[3] = { VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM };
++        mDepthFormat = VK_FORMAT_UNDEFINED;
++        for (VkFormat candidate : candidates) {
++            VkFormatProperties props = {};
++            vkGetPhysicalDeviceFormatProperties(mPhysicalDevice, candidate, &props);
++            if (props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) {
++                mDepthFormat = candidate;
++                break;
++            }
++        }
++        if (mDepthFormat == VK_FORMAT_UNDEFINED) {
++            SPDLOG_ERROR("Vulkan: no supported depth attachment format; backend unavailable");
++            return false;
++        }
++        SPDLOG_INFO("Vulkan: depth format {}", (int)mDepthFormat);
++    }
+ 
+     // Device
+     uint32_t devExtCount = 0;
+@@ -1439,6 +1571,22 @@ void GfxRenderingAPIVK::CollectGarbage(FrameSlot& slot) {
+         vkFreeMemory(mDevice, mem, nullptr);
+     }
+     slot.garbageMemory.clear();
++    for (VkFramebuffer fb : slot.garbageFramebuffers) {
++        vkDestroyFramebuffer(mDevice, fb, nullptr);
++    }
++    slot.garbageFramebuffers.clear();
++    for (VkPipeline pipeline : slot.garbagePipelines) {
++        vkDestroyPipeline(mDevice, pipeline, nullptr);
++    }
++    slot.garbagePipelines.clear();
++    for (VkShaderModule module : slot.garbageShaderModules) {
++        vkDestroyShaderModule(mDevice, module, nullptr);
++    }
++    slot.garbageShaderModules.clear();
++    for (VkDescriptorSet set : slot.garbageImGuiSets) {
++        ImGui_ImplVulkan_RemoveTexture(set);
++    }
++    slot.garbageImGuiSets.clear();
+ }
+ 
+ void GfxRenderingAPIVK::WriteSet0(FrameSlot& slot) {
+@@ -1571,6 +1719,7 @@ void GfxRenderingAPIVK::NewFrame() {
+     if (!mDeviceReady) {
+         return;
+     }
++    mFrameCounter++;
+     FrameSlot& slot = mFrames[mFrameSlot];
+ 
+     if (slot.fenceInFlight) {
+@@ -1604,12 +1753,19 @@ void GfxRenderingAPIVK::NewFrame() {
      mImageAcquired = false;
  
      if (!mSurfaceValid || mSurface == VK_NULL_HANDLE) {
@@ -165,7 +629,7 @@
      }
  
      // Swapchain housekeeping
-@@ -1620,8 +1700,12 @@
+@@ -1620,8 +1776,12 @@ void GfxRenderingAPIVK::NewFrame() {
          ImGui_ImplVulkan_NewFrame();
          return;
      }
@@ -180,7 +644,7 @@
          if (!CreateSwapchain((uint32_t)dw, (uint32_t)dh)) {
              mFrameActive = false;
              ImGui_ImplVulkan_NewFrame();
-@@ -1629,22 +1713,43 @@
+@@ -1629,22 +1789,43 @@ void GfxRenderingAPIVK::NewFrame() {
          }
      }
  
@@ -231,7 +695,7 @@
          mSwapchainNeedsRecreate = true;
          mFrameActive = false;
          ImGui_ImplVulkan_NewFrame();
-@@ -1672,6 +1777,9 @@
+@@ -1672,6 +1853,9 @@ void GfxRenderingAPIVK::RenderDrawData(ImDrawData* drawData) {
      }
      EnsurePassActive(0);
      FramebufferVK& fb = mFramebuffers[0];
@@ -241,7 +705,118 @@
      ImGui_ImplVulkan_RenderDrawData(drawData, fb.mCommandBuffer);
      // ImGui leaves arbitrary pipeline/descriptor/viewport state behind
      fb.mLastPipeline = VK_NULL_HANDLE;
-@@ -2181,8 +2289,14 @@
+@@ -1808,12 +1992,22 @@ ShaderProgram* GfxRenderingAPIVK::LookupShader(uint64_t shaderId0, uint64_t shad
+         return nullptr;
+     }
+     if (it->second.markedForDeletion) {
+-        vkDeviceWaitIdle(mDevice);
++        // Pipelines/modules may already be recorded into this frame's (or an
++        // in-flight frame's) command buffers; vkDeviceWaitIdle only covers
++        // submitted work. Defer destruction to the current slot's garbage,
++        // freed after that slot's fence signals.
++        FrameSlot& slot = mFrames[mFrameSlot];
+         for (auto& [key, pipeline] : it->second.pipelines) {
+-            vkDestroyPipeline(mDevice, pipeline, nullptr);
++            if (pipeline != VK_NULL_HANDLE) {
++                slot.garbagePipelines.push_back(pipeline);
++            }
++        }
++        if (it->second.vs != VK_NULL_HANDLE) {
++            slot.garbageShaderModules.push_back(it->second.vs);
++        }
++        if (it->second.fs != VK_NULL_HANDLE) {
++            slot.garbageShaderModules.push_back(it->second.fs);
+         }
+-        vkDestroyShaderModule(mDevice, it->second.vs, nullptr);
+-        vkDestroyShaderModule(mDevice, it->second.fs, nullptr);
+         mShaderProgramPool.erase(it);
+         return nullptr;
+     }
+@@ -1837,7 +2031,13 @@ void GfxRenderingAPIVK::DestroyTextureData(TextureDataVK& tex, bool deferred) {
+         return;
+     }
+     if (tex.imguiSet != VK_NULL_HANDLE) {
+-        ImGui_ImplVulkan_RemoveTexture(tex.imguiSet);
++        // RemoveTexture frees the descriptor set immediately; defer it with
++        // the image so in-flight ImGui draws never reference a freed set.
++        if (deferred) {
++            mFrames[mFrameSlot].garbageImGuiSets.push_back(tex.imguiSet);
++        } else {
++            ImGui_ImplVulkan_RemoveTexture(tex.imguiSet);
++        }
+         tex.imguiSet = VK_NULL_HANDLE;
+     }
+     if (tex.view != VK_NULL_HANDLE) {
+@@ -1863,11 +2063,15 @@ void GfxRenderingAPIVK::DeleteTexture(uint32_t texId) {
+ }
+ 
+ void GfxRenderingAPIVK::SelectTexture(int tile, uint32_t textureId) {
++    if (tile < 0 || tile >= SHADER_MAX_TEXTURES) {
++        return;
++    }
+     mCurrentTile = tile;
+     mCurrentTextureIds[tile] = textureId;
+ }
+ 
+ void GfxRenderingAPIVK::UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) {
++    mLastUploadSizeBytes = 0;
+     if (width == 0 || height == 0 || !mDeviceReady) {
+         return;
+     }
+@@ -1884,16 +2088,33 @@ void GfxRenderingAPIVK::UploadTexture(const uint8_t* rgba32Buf, uint32_t width,
+     bool oneShot = !mFrameActive;
+     VkCommandBuffer cmd;
+     if (oneShot) {
++        // The slot's staging buffer/pool may still be read by an in-flight
++        // frame; wait its fence before overwriting staging memory.
++        FrameSlot& waitSlot = mFrames[mFrameSlot];
++        if (waitSlot.fenceInFlight) {
++            vkWaitForFences(mDevice, 1, &waitSlot.fence, VK_TRUE, UINT64_MAX);
++        }
+         cmd = BeginOneShot();
+     } else {
+         EnsureUploadCmd();
+         cmd = mUploadCmd;
+     }
+ 
+-    if (tex.image == VK_NULL_HANDLE || tex.width != width || tex.height != height) {
++    // Version the texture when it was bound recently: overwriting the same
++    // image races sampling in frames still in flight (no cross-submit
++    // dependency covers it), which corrupts textures on tile-based GPUs.
++    bool recentlyBound = tex.image != VK_NULL_HANDLE && mFrameCounter <= tex.lastBoundFrame + VK_FRAMES_IN_FLIGHT;
++    if (tex.image == VK_NULL_HANDLE || tex.width != width || tex.height != height || recentlyBound) {
+         DestroyTextureData(tex, true);
+-        CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_FORMAT_R8G8B8A8_UNORM,
+-                    VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, tex.image, tex.memory);
++        if (!CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_FORMAT_R8G8B8A8_UNORM,
++                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, tex.image, tex.memory)) {
++            tex.width = 0;
++            tex.height = 0;
++            if (oneShot) {
++                EndOneShot(cmd);
++            }
++            return;
++        }
+         tex.view = CreateImageView(tex.image, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+         tex.width = width;
+         tex.height = height;
+@@ -1934,6 +2155,7 @@ void GfxRenderingAPIVK::UploadTexture(const uint8_t* rgba32Buf, uint32_t width,
+     } else {
+         mStagingOffset += (dataSize + 255) & ~255ull;
+     }
++    mLastUploadSizeBytes = (uint32_t)dataSize;
+ }
+ 
+ void GfxRenderingAPIVK::SetSamplerParameters(int tile, bool linear_filter, uint32_t cms, uint32_t cmt) {
+@@ -2113,6 +2335,7 @@ VkPipeline GfxRenderingAPIVK::GetPipelineForState(ShaderProgramVK* prg, Framebuf
+     if (res != VK_SUCCESS) {
+         SPDLOG_ERROR("Vulkan: pipeline creation failed ({}) for shader {:x}/{:x}", (int)res, prg->shader_id0,
+                      prg->shader_id1);
++        return VK_NULL_HANDLE; // do not cache the failure forever
+     }
+     prg->pipelines[key] = pipeline;
+     return pipeline;
+@@ -2181,8 +2404,14 @@ void GfxRenderingAPIVK::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_
      if (mShaderProgram == nullptr || !mFrameActive) {
          return;
      }
@@ -256,7 +831,32 @@
      FrameSlot& slot = mFrames[mFrameSlot];
      VkCommandBuffer cmd = fb.mCommandBuffer;
  
-@@ -2299,6 +2413,13 @@
+@@ -2236,6 +2465,9 @@ void GfxRenderingAPIVK::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_
+         bool used = mShaderProgram->usedTextures[i];
+         views[i] = used && tex.view != VK_NULL_HANDLE ? tex.view : mDummyTexture.view;
+         samplers[i] = used && tex.sampler != VK_NULL_HANDLE ? tex.sampler : mDummyTexture.sampler;
++        if (used && mCurrentTextureIds[i] < mTextures.size()) {
++            mTextures[mCurrentTextureIds[i]].lastBoundFrame = mFrameCounter;
++        }
+         if (views[i] != fb.mLastBoundViews[i] || samplers[i] != fb.mLastBoundSamplers[i]) {
+             texChanged = true;
+         }
+@@ -2246,7 +2478,13 @@ void GfxRenderingAPIVK::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_
+         dsa.descriptorSetCount = 1;
+         dsa.pSetLayouts = &mSet1Layout;
+         VkDescriptorSet set1 = VK_NULL_HANDLE;
+-        if (vkAllocateDescriptorSets(mDevice, &dsa, &set1) == VK_SUCCESS) {
++        if (vkAllocateDescriptorSets(mDevice, &dsa, &set1) != VK_SUCCESS) {
++            static uint64_t sLastLog = 0;
++            if (SDL_GetTicks64() - sLastLog > 1000) {
++                sLastLog = SDL_GetTicks64();
++                SPDLOG_ERROR("Vulkan: descriptor set allocation failed (pool exhausted?)");
++            }
++        } else {
+             VkDescriptorImageInfo imageInfos[SHADER_MAX_TEXTURES];
+             VkWriteDescriptorSet writes[SHADER_MAX_TEXTURES] = {};
+             for (uint32_t i = 0; i < SHADER_MAX_TEXTURES; i++) {
+@@ -2299,6 +2537,13 @@ void GfxRenderingAPIVK::StartFrame() {
  }
  
  void GfxRenderingAPIVK::EnsurePassActive(int fbId) {
@@ -270,7 +870,153 @@
      FramebufferVK& fb = mFramebuffers[fbId];
      if (fb.mPassActive) {
          return;
-@@ -2905,22 +3026,44 @@
+@@ -2383,7 +2628,7 @@ void GfxRenderingAPIVK::RestartPass(FramebufferVK& fb) {
+ }
+ 
+ void GfxRenderingAPIVK::StartDrawToFramebuffer(int fbId, float noiseScale) {
+-    if (fbId >= (int)mFramebuffers.size()) {
++    if (fbId < 0 || fbId >= (int)mFramebuffers.size()) {
+         return;
+     }
+     FramebufferVK& fb = mFramebuffers[fbId];
+@@ -2480,7 +2725,7 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+         // The swapchain tracks the drawable size in NewFrame
+         return;
+     }
+-    if (fbId >= (int)mFramebuffers.size() || !mDeviceReady) {
++    if (fbId < 0 || fbId >= (int)mFramebuffers.size() || !mDeviceReady) {
+         return;
+     }
+ 
+@@ -2490,7 +2735,11 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+     width = std::max(width, 1u);
+     height = std::max(height, 1u);
+     msaaLevel = std::max(msaaLevel, 1u);
+-    while (msaaLevel > 1 && (mDeviceProps.limits.framebufferColorSampleCounts & msaaLevel) == 0) {
++    // Sample counts must be a power of two supported for both color and depth.
++    while (msaaLevel > 1 &&
++           ((msaaLevel & (msaaLevel - 1)) != 0 ||
++            (mDeviceProps.limits.framebufferColorSampleCounts & msaaLevel) == 0 ||
++            (has_depth_buffer && (mDeviceProps.limits.framebufferDepthSampleCounts & msaaLevel) == 0))) {
+         msaaLevel--;
+     }
+ 
+@@ -2500,10 +2749,27 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+         return;
+     }
+ 
+-    vkDeviceWaitIdle(mDevice);
++    // Recorded-but-unsubmitted command buffers may still reference the old
++    // attachments/views; vkDeviceWaitIdle only covers submitted work. Defer
++    // every destroy to the current slot's garbage (freed after its fence)
++    // and reset this framebuffer's recording state.
++    if (fb.mPassActive) {
++        EndPass(fb);
++    }
++    fb.mPassActive = false;
++    fb.mHasEnded = false;
++    fb.mLastPipeline = VK_NULL_HANDLE;
++    fb.mLastShaderProgram = nullptr;
++    for (uint32_t i = 0; i < 2; i++) {
++        fb.mLastSet0Offsets[i] = UINT32_MAX;
++    }
++    for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
++        fb.mLastBoundViews[i] = nullptr;
++        fb.mLastBoundSamplers[i] = nullptr;
++    }
+ 
+     // Color texture (sampled + render target + blit source/destination)
+-    DestroyTextureData(tex, false);
++    DestroyTextureData(tex, true);
+     CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, mSwapchainFormat,
+                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                     VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+@@ -2517,9 +2783,9 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+ 
+     auto destroyTarget = [&](VkImage& img, VkDeviceMemory& mem, VkImageView& view) {
+         if (view != VK_NULL_HANDLE) {
+-            vkDestroyImageView(mDevice, view, nullptr);
+-            vkDestroyImage(mDevice, img, nullptr);
+-            vkFreeMemory(mDevice, mem, nullptr);
++            FrameSlot& slot = mFrames[mFrameSlot];
++            slot.garbageViews.push_back(view);
++            slot.garbageImages.push_back({ img, mem });
+             view = VK_NULL_HANDLE;
+             img = VK_NULL_HANDLE;
+             mem = VK_NULL_HANDLE;
+@@ -2530,10 +2796,10 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+     destroyTarget(fb.mMsaaDepthImage, fb.mMsaaDepthMemory, fb.mMsaaDepthView);
+ 
+     if (has_depth_buffer) {
+-        CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, VK_FORMAT_D32_SFLOAT,
++        CreateImage(width, height, 1, VK_SAMPLE_COUNT_1_BIT, mDepthFormat,
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, fb.mDepthImage,
+                     fb.mDepthMemory);
+-        fb.mDepthView = CreateImageView(fb.mDepthImage, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
++        fb.mDepthView = CreateImageView(fb.mDepthImage, mDepthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+         TransitionToGeneral(cmd, fb.mDepthImage, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+     }
+ 
+@@ -2544,9 +2810,9 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+         fb.mMsaaView = CreateImageView(fb.mMsaaImage, mSwapchainFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+         TransitionToGeneral(cmd, fb.mMsaaImage, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+         if (has_depth_buffer) {
+-            CreateImage(width, height, 1, (VkSampleCountFlagBits)msaaLevel, VK_FORMAT_D32_SFLOAT,
++            CreateImage(width, height, 1, (VkSampleCountFlagBits)msaaLevel, mDepthFormat,
+                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, fb.mMsaaDepthImage, fb.mMsaaDepthMemory);
+-            fb.mMsaaDepthView = CreateImageView(fb.mMsaaDepthImage, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
++            fb.mMsaaDepthView = CreateImageView(fb.mMsaaDepthImage, mDepthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+             TransitionToGeneral(cmd, fb.mMsaaDepthImage, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
+         }
+     }
+@@ -2559,7 +2825,7 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+     fb.mRenderTarget = render_target;
+ 
+     if (fb.mFramebuffer != VK_NULL_HANDLE) {
+-        vkDestroyFramebuffer(mDevice, fb.mFramebuffer, nullptr);
++        mFrames[mFrameSlot].garbageFramebuffers.push_back(fb.mFramebuffer);
+         fb.mFramebuffer = VK_NULL_HANDLE;
+     }
+ 
+@@ -2593,7 +2859,7 @@ void GfxRenderingAPIVK::UpdateFramebufferParameters(int fbId, uint32_t width, ui
+ 
+ void GfxRenderingAPIVK::CopyFramebuffer(int fbDstId, int fbSrcId, int srcX0, int srcY0, int srcX1, int srcY1,
+                                         int dstX0, int dstY0, int dstX1, int dstY1) {
+-    if (fbSrcId >= (int)mFramebuffers.size() || fbDstId >= (int)mFramebuffers.size() || !mFrameActive) {
++    if (fbSrcId < 0 || fbDstId < 0 || fbSrcId >= (int)mFramebuffers.size() || fbDstId >= (int)mFramebuffers.size() || !mFrameActive) {
+         return;
+     }
+     FramebufferVK& src = mFramebuffers[fbSrcId];
+@@ -2624,7 +2890,7 @@ void GfxRenderingAPIVK::CopyFramebuffer(int fbDstId, int fbSrcId, int srcX0, int
+ }
+ 
+ void GfxRenderingAPIVK::ResolveMSAAColorBuffer(int fbIdTarget, int fbIdSrc) {
+-    if (fbIdSrc >= (int)mFramebuffers.size() || fbIdTarget >= (int)mFramebuffers.size() || !mFrameActive) {
++    if (fbIdSrc < 0 || fbIdTarget < 0 || fbIdSrc >= (int)mFramebuffers.size() || fbIdTarget >= (int)mFramebuffers.size() || !mFrameActive) {
+         return;
+     }
+     FramebufferVK& src = mFramebuffers[fbIdSrc];
+@@ -2699,7 +2965,7 @@ void GfxRenderingAPIVK::SubmitFramebufferAndWait(int fbId) {
+ }
+ 
+ void GfxRenderingAPIVK::ReadFramebufferToCPU(int fbId, uint32_t width, uint32_t height, uint16_t* rgba16Buf) {
+-    if (fbId >= (int)mFramebuffers.size() || !mFrameActive) {
++    if (fbId < 0 || fbId >= (int)mFramebuffers.size() || !mFrameActive) {
+         return;
+     }
+     FramebufferVK& fb = mFramebuffers[fbId];
+@@ -2768,7 +3034,9 @@ GfxRenderingAPIVK::GetPixelDepth(int fbId, const std::set<std::pair<float, float
+     // Callers (Interpreter::GetPixelDepth) look up every requested coordinate in the
+     // result, so never return a partial map: answer 0 (nearest) when no depth
+     // readback is possible, e.g. outside a frame (game logic runs before StartFrame).
+-    if (fbId < 0 || fbId >= (int)mFramebuffers.size() || !mFrameActive ||
++    // fb 0 must never be early-submitted: its command buffer waits on the
++    // acquire semaphore, which only EndFrame's submit consumes.
++    if (fbId <= 0 || fbId >= (int)mFramebuffers.size() || !mFrameActive ||
+         mFramebuffers[fbId].mDepthImage == VK_NULL_HANDLE || mFramebuffers[fbId].mCommandBuffer == VK_NULL_HANDLE) {
+         for (const auto& coord : coordinates) {
+             res.emplace(coord, 0);
+@@ -2905,22 +3173,49 @@ void GfxRenderingAPIVK::EndFrame() {
      si.pWaitDstStageMask = &waitStage;
      si.commandBufferCount = (uint32_t)cmds.size();
      si.pCommandBuffers = cmds.data();
@@ -288,6 +1034,11 @@
 +        SPDLOG_ERROR("Vulkan: vkQueueSubmit failed ({}); skipping present", (int)submit);
 +        mImageAcquired = false;
 +        mSwapchainNeedsRecreate = true;
++        // The acquire semaphore's state is now undefined; recreate it so the
++        // next acquire does not reuse a possibly-signaled semaphore.
++        vkDestroySemaphore(mDevice, slot.imageAvailable, nullptr);
++        VkSemaphoreCreateInfo sci = { VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
++        VK_CHECK(vkCreateSemaphore(mDevice, &sci, nullptr, &slot.imageAvailable));
 +        for (auto& fb : mFramebuffers) {
 +            fb.mCommandBuffer = VK_NULL_HANDLE;
 +            fb.mPassActive = false;
@@ -320,7 +1071,7 @@
          SPDLOG_ERROR("Vulkan: vkQueuePresentKHR failed ({})", (int)present);
          mSwapchainNeedsRecreate = true;
      }
-@@ -3057,16 +3200,23 @@
+@@ -3057,16 +3352,23 @@ void GfxRenderingAPIVK::OnSurfaceLost() {
      mSwapchainNeedsRecreate = true;
      mImageAcquired = false;
      mFrameActive = false;
@@ -345,19 +1096,199 @@
          return;
      }
      SPDLOG_INFO("Vulkan: surface restored (foreground); recreating surface and swapchain");
---- a/include/fast/backends/gfx_vulkan.h
-+++ b/include/fast/backends/gfx_vulkan.h
-@@ -292,10 +292,13 @@
-     VkSwapchainKHR mSwapchain = VK_NULL_HANDLE;
-     VkFormat mSwapchainFormat = VK_FORMAT_B8G8R8A8_UNORM;
-     VkExtent2D mSwapchainExtent = {};
-+    VkExtent2D mSwapchainDrawableExtent = {}; // drawable size it was built for
-+    VkSurfaceTransformFlagBitsKHR mSwapchainPreTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-     std::vector<VkImage> mSwapchainImages;
-     std::vector<VkImageView> mSwapchainViews;
-     std::vector<VkFramebuffer> mSwapchainFramebuffers;
-     std::vector<bool> mSwapchainImageUsed; // first-use layout tracking
-+    std::vector<VkSemaphore> mRenderFinishedSemaphores; // per swapchain image
-     uint32_t mSwapchainImageIndex = 0;
-     bool mSwapchainNeedsRecreate = false;
-     bool mFrameActive = false;
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 14f4588..bb25222 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -498,6 +498,7 @@ void Interpreter::TextureCacheClear() {
+     }
+     mTextureCache.map.clear();
+     mTextureCache.lru.clear();
++    mTextureCache.total_uploaded_bytes = 0;
+     mResolvedResourceCache.clear();
+     // Pre-allocate buckets so the map never rehashes during normal operation.
+     // Rehashing invalidates all iterators, including those stored in LRU entries.
+@@ -525,6 +526,7 @@ bool Interpreter::TextureCacheLookup(int i, const TextureCacheKey& key) {
+     if (mTextureCache.map.size() >= TEXTURE_CACHE_MAX_SIZE) {
+         // Remove the texture that was least recently used
+         it = mTextureCache.lru.front().it;
++        mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
+         mTextureCache.free_texture_ids.push_back(it->second.texture_id);
+         for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
+             if (mRenderingState.mTextures[j] == &*it)
+@@ -573,6 +575,7 @@ void Interpreter::TextureCacheDelete(const uint8_t* origAddr) {
+                         mRenderingState.mTextures[j] = nullptr;
+                 }
+                 mTextureCache.lru.erase(it->second.lru_location);
++                mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
+                 mTextureCache.free_texture_ids.push_back(it->second.texture_id);
+                 mTextureCache.map.erase(it->first);
+                 again = true;
+@@ -585,6 +588,59 @@ void Interpreter::TextureCacheDelete(const uint8_t* origAddr) {
+     }
+ }
+ 
++// The count cap above bounds vanilla textures well, but says nothing about
++// bytes: 1024 HD mod textures can mean gigabytes of GPU memory and the memory
++// pressure stalls that come with it. Track uploaded bytes and, over the
++// configured budget, release least-recently-used textures for real (DeleteTexture,
++// not the free-id list, whose storage stays allocated). Textures bound to a
++// shader slot right now are never evicted. Budget 0 disables the byte cap.
++// Keep the CVar name in sync with SohMenuSettings (CVAR_SETTING).
++void Interpreter::TextureCacheRecordUpload(int i) {
++    TextureCacheNode* node = mRenderingState.mTextures[i];
++    if (node == nullptr) {
++        return;
++    }
++    const uint32_t uploadedBytes = mRapi->GetLastUploadSizeBytes();
++    if (uploadedBytes == 0) {
++        return;
++    }
++    mTextureCache.total_uploaded_bytes -= node->second.uploaded_bytes;
++    node->second.uploaded_bytes = uploadedBytes;
++    mTextureCache.total_uploaded_bytes += uploadedBytes;
++
++    const int32_t budgetMb =
++        Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger("gSettings.TextureCacheBudgetMB", 192);
++    if (budgetMb <= 0) {
++        return;
++    }
++    const uint64_t budgetBytes = static_cast<uint64_t>(budgetMb) * 1024 * 1024;
++
++    while (mTextureCache.total_uploaded_bytes > budgetBytes) {
++        auto victim = mTextureCache.lru.end();
++        for (auto it = mTextureCache.lru.begin(); it != mTextureCache.lru.end(); ++it) {
++            bool bound = false;
++            for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
++                if (mRenderingState.mTextures[j] == &*it->it) {
++                    bound = true;
++                    break;
++                }
++            }
++            if (!bound) {
++                victim = it;
++                break;
++            }
++        }
++        if (victim == mTextureCache.lru.end()) {
++            break;
++        }
++        TextureCacheMap::iterator entry = victim->it;
++        mTextureCache.total_uploaded_bytes -= entry->second.uploaded_bytes;
++        mRapi->DeleteTexture(entry->second.texture_id);
++        mTextureCache.map.erase(entry);
++        mTextureCache.lru.erase(victim);
++    }
++}
++
+ // Pick the per-line byte width for texture decode. Prefer the DRAM stride from
+ // loaded_texture when it looks like real per-line info (differs from total size).
+ // Fall back to the TMEM tile stride when loaded sizes match total (LoadBlock with
+@@ -1342,12 +1398,14 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+ 
+     if ((texFlags & TEX_FLAG_LOAD_AS_IMG) != 0) {
+         ImportTextureImg(tile, importReplacement);
++        TextureCacheRecordUpload(i);
+         return;
+     }
+ 
+     // if load as raw is set then we load_raw();
+     if ((texFlags & TEX_FLAG_LOAD_AS_RAW) != 0) {
+         ImportTextureRaw(tile, importReplacement);
++        TextureCacheRecordUpload(i);
+         return;
+     }
+ 
+@@ -1406,6 +1464,8 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+             SPDLOG_ERROR("Invalid texture format. Fmt = {}", fmt);
+             break;
+     }
++
++    TextureCacheRecordUpload(i);
+ }
+ 
+ void Interpreter::ImportTextureMask(int i, int tile) {
+@@ -1467,6 +1527,7 @@ void Interpreter::ImportTextureMask(int i, int tile) {
+     }
+ 
+     mRapi->UploadTexture(mTexUploadBuffer, width, height);
++    TextureCacheRecordUpload(i);
+ }
+ 
+ void Interpreter::NormalizeVector(float v[3]) {
+diff --git a/src/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp b/src/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
+index 9671d3b..5c6f602 100644
+--- a/src/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.cpp
+@@ -15,6 +15,14 @@ SDLAxisDirectionToButtonMapping::SDLAxisDirectionToButtonMapping(uint8_t portInd
+ }
+ 
+ void SDLAxisDirectionToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons) {
++    if (Context::GetRawInstance()->GetControlDeck()->GamepadGameInputBlocked()) return;
++    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()->GetControlDeck()
++             ->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
++        UpdatePadForDevice(padButtons, gamepad);
++    }
++}
++
++void SDLAxisDirectionToButtonMapping::UpdatePadForDevice(CONTROLLERBUTTONS_T& padButtons, SDL_GameController* gamepad) {
+     if (Context::GetRawInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
+         return;
+     }
+@@ -32,17 +40,12 @@ void SDLAxisDirectionToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons)
+                                       ->GetTriggerAxisThresholdPercentage();
+     }
+ 
+-    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
+-                                                 ->GetControlDeck()
+-                                                 ->GetConnectedPhysicalDeviceManager()
+-                                                 ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+-        const auto axisValue = SDL_GameControllerGetAxis(gamepad, mControllerAxis);
++    const auto axisValue = SDL_GameControllerGetAxis(gamepad, mControllerAxis);
+ 
+-        auto axisMinValue = SDL_JOYSTICK_AXIS_MAX * (axisThresholdPercentage / 100.0f);
+-        if ((mAxisDirection == POSITIVE && axisValue > axisMinValue) ||
+-            (mAxisDirection == NEGATIVE && axisValue < -axisMinValue)) {
+-            padButtons |= mBitmask;
+-        }
++    auto axisMinValue = SDL_JOYSTICK_AXIS_MAX * (axisThresholdPercentage / 100.0f);
++    if ((mAxisDirection == POSITIVE && axisValue > axisMinValue) ||
++        (mAxisDirection == NEGATIVE && axisValue < -axisMinValue)) {
++        padButtons |= mBitmask;
+     }
+ }
+ 
+diff --git a/src/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp b/src/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
+index 4f669a7..9495836 100644
+--- a/src/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.cpp
+@@ -14,18 +14,21 @@ SDLButtonToButtonMapping::SDLButtonToButtonMapping(uint8_t portIndex, CONTROLLER
+ }
+ 
+ void SDLButtonToButtonMapping::UpdatePad(CONTROLLERBUTTONS_T& padButtons) {
++    if (Context::GetRawInstance()->GetControlDeck()->GamepadGameInputBlocked()) return;
++    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()->GetControlDeck()
++             ->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
++        UpdatePadForDevice(padButtons, gamepad);
++    }
++}
++
++void SDLButtonToButtonMapping::UpdatePadForDevice(CONTROLLERBUTTONS_T& padButtons, SDL_GameController* gamepad) {
+     if (Context::GetRawInstance()->GetControlDeck()->GamepadGameInputBlocked()) {
+         return;
+     }
+ 
+-    for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
+-                                                 ->GetControlDeck()
+-                                                 ->GetConnectedPhysicalDeviceManager()
+-                                                 ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+-        if (SDL_GameControllerGetButton(gamepad, mControllerButton)) {
+-            padButtons |= mBitmask;
+-            return;
+-        }
++    if (SDL_GameControllerGetButton(gamepad, mControllerButton)) {
++        padButtons |= mBitmask;
++        return;
+     }
+ }
+ 
