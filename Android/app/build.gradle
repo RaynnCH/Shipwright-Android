@@ -134,9 +134,10 @@ tasks.register("verifyLibultrashipAndroidSupport") {
         }
         def vulkanBackendFile = file("${libultrashipDir}/src/fast/backends/gfx_vulkan.cpp")
         // Bridge until the libultraship gitlink is bumped to fork commit
-        // 8fa29f4 (orientation, DrawUniforms std140 layout, texture
+        // c38068b (orientation, DrawUniforms std140 layout, texture
         // versioning, deferred destroys, texture cache budget, strided-texture
-        // texture decode bound to source allocation): the connector cannot update a gitlink, so
+        // decode bounds, IA8 HD stride/cache-geometry/placeholder fixes):
+        // the connector cannot update a gitlink, so
         // apply the same change from CMake/patches at build time. It is a
         // no-op once the submodule already contains the fix; delete the
         // patch and this block after the gitlink bump.
