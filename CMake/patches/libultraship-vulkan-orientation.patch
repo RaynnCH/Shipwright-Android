@@ -1135,7 +1135,7 @@ index 4aae211..214df9d 100644
      }
      SPDLOG_INFO("Vulkan: surface restored (foreground); recreating surface and swapchain");
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 14f4588..aa1742a 100644
+index 14f4588..79a6e9b 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
 @@ -28,6 +28,11 @@ static_assert(gfx_address_for_range_check(UINT64_C(0xB400000000000000)) < 0x1000
@@ -1278,7 +1278,7 @@ index 14f4588..aa1742a 100644
  // Pick the per-line byte width for texture decode. Prefer the DRAM stride from
  // loaded_texture when it looks like real per-line info (differs from total size).
  // Fall back to the TMEM tile stride when loaded sizes match total (LoadBlock with
-@@ -597,6 +673,113 @@ static uint32_t GetEffectiveLineSize(uint32_t lineSizeBytes, uint32_t fullImageL
+@@ -597,6 +673,112 @@ static uint32_t GetEffectiveLineSize(uint32_t lineSizeBytes, uint32_t fullImageL
      return tileLineSizeBytes;
  }
  
@@ -1354,7 +1354,7 @@ index 14f4588..aa1742a 100644
 +    if (height == 0 || widthBytes == 0) {
 +        return 0;
 +    }
-+    if (fullBytes < widthBytes) {
++    if (fullBytes == 0) {
 +        fullBytes = widthBytes;
 +    }
 +    uint64_t span = (uint64_t)(height - 1) * fullBytes + widthBytes;
@@ -1373,18 +1373,17 @@ index 14f4588..aa1742a 100644
 +            height = clamped;
 +        }
 +    } else if (span > sizeBytes) {
-+        // Raw DRAM / replacement textures have no known allocation bound, and
-+        // size_bytes is only the bytes loaded into TMEM. A strided span past
-+        // it cannot be proven in-bounds (stale TMEM slot, ImageRectangle
-+        // leaving a stale addr, or inconsistent tile geometry), and reading
-+        // it is the title-screen IA16 SIGSEGV. Clamp to the loaded bytes so
-+        // the decode stays inside what was actually loaded; the log line
-+        // identifies the offending tile geometry on device.
-+        uint32_t clamped = sizeBytes >= widthBytes ? (uint32_t)(1 + (sizeBytes - widthBytes) / fullBytes) : 0;
-+        SPDLOG_ERROR("{}: tile {} unbounded stride span {} exceeds loaded bytes {} "
-+                     "(widthBytes={} fullBytes={} replacement={}), clamping height {} -> {}",
-+                     fmt, tile, span, sizeBytes, widthBytes, fullBytes, importReplacement, height, clamped);
-+        height = clamped;
++        // Raw DRAM / replacement textures have no known allocation bound, and size_bytes is only what was loaded
++        // into TMEM: a LoadTile of a sub-rectangle legitimately strides over more bytes than it loads, so cutting
++        // the height to size_bytes squeezes valid textures (stretched, striped text in the file-select Copy and
++        // Erase menus). Only shrink the decode when the span is really unreadable (dangling pointer).
++        if (!IsTextureRangeReadable(addr, span)) {
++            uint32_t clamped = sizeBytes >= widthBytes ? (uint32_t)(1 + (sizeBytes - widthBytes) / fullBytes) : 0;
++            SPDLOG_ERROR("{}: tile {} stride span {} is not readable (loaded bytes {}, widthBytes={} fullBytes={} "
++                         "replacement={}), clamping height {} -> {}",
++                         fmt, tile, span, sizeBytes, widthBytes, fullBytes, importReplacement, height, clamped);
++            height = clamped;
++        }
 +    }
 +    return height;
 +}
@@ -1392,7 +1391,7 @@ index 14f4588..aa1742a 100644
  static uint32_t GetTileSizeFromCoordinates(float low, float high) {
      // An unset tile (high <= low) defines no region; return 0 so callers skip the tile-region clamp
      // instead of collapsing the texture to the phantom 1-texel size the +4 formula would yield.
-@@ -616,6 +799,26 @@ static bool IsPyramidLike(uint32_t width, uint32_t height, uint32_t tileW, uint3
+@@ -616,6 +798,26 @@ static bool IsPyramidLike(uint32_t width, uint32_t height, uint32_t tileW, uint3
      return renderedPixels > 0 && loadedPixels > renderedPixels && loadedPixels * 8 < renderedPixels * 13; // < 1.625x
  }
  
@@ -1419,7 +1418,7 @@ index 14f4588..aa1742a 100644
  void Interpreter::ImportTextureRgba16(int tile, bool importReplacement) {
      const RawTexMetadata* metadata = &mRdp->loaded_texture[mRdp->texture_tile[tile].tmem_index].raw_tex_metadata;
      const uint8_t* addr =
-@@ -668,6 +871,11 @@ void Interpreter::ImportTextureRgba16(int tile, bool importReplacement) {
+@@ -668,6 +870,11 @@ void Interpreter::ImportTextureRgba16(int tile, bool importReplacement) {
          fullImageLineSizeBytes = width * 2;
      }
  
@@ -1431,7 +1430,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
  
      for (uint32_t y = 0; y < height; y++) {
-@@ -742,6 +950,11 @@ void Interpreter::ImportTextureRgba32(int tile, bool importReplacement) {
+@@ -742,6 +949,11 @@ void Interpreter::ImportTextureRgba32(int tile, bool importReplacement) {
          full_image_line_size_bytes = width * 4;
      }
  
@@ -1443,7 +1442,7 @@ index 14f4588..aa1742a 100644
      // Copy pixel by pixel, respecting full image stride (handles sub-tile loads)
      uint32_t fullImageStridePixels = full_image_line_size_bytes / 4;
      uint32_t i = 0;
-@@ -784,6 +997,11 @@ void Interpreter::ImportTextureIA4(int tile, bool importReplacement) {
+@@ -784,6 +996,11 @@ void Interpreter::ImportTextureIA4(int tile, bool importReplacement) {
          fullImageLineSizeBytes = widthBytes;
      }
  
@@ -1455,7 +1454,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
      for (uint32_t y = 0; y < height; y++) {
          for (uint32_t x = 0; x < width; x++) {
-@@ -828,6 +1046,25 @@ void Interpreter::ImportTextureIA8(int tile, bool importReplacement) {
+@@ -828,6 +1045,25 @@ void Interpreter::ImportTextureIA8(int tile, bool importReplacement) {
          fullImageLineSizeBytes = width;
      }
  
@@ -1481,7 +1480,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
      for (uint32_t y = 0; y < height; y++) {
          for (uint32_t x = 0; x < width; x++) {
-@@ -872,6 +1109,24 @@ void Interpreter::ImportTextureIA16(int tile, bool importReplacement) {
+@@ -872,6 +1108,24 @@ void Interpreter::ImportTextureIA16(int tile, bool importReplacement) {
          full_image_line_size_bytes = width * 2;
      }
  
@@ -1506,7 +1505,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
  
      for (uint32_t y = 0; y < height; y++) {
-@@ -922,6 +1177,11 @@ void Interpreter::ImportTextureI4(int tile, bool importReplacement) {
+@@ -922,6 +1176,11 @@ void Interpreter::ImportTextureI4(int tile, bool importReplacement) {
          fullImageLineSizeBytes = width / 2;
      }
  
@@ -1518,7 +1517,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
  
      for (uint32_t y = 0; y < height; y++) {
-@@ -972,6 +1232,11 @@ void Interpreter::ImportTextureI8(int tile, bool importReplacement) {
+@@ -972,6 +1231,11 @@ void Interpreter::ImportTextureI8(int tile, bool importReplacement) {
          fullImageLineSizeBytes = width;
      }
  
@@ -1530,7 +1529,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
      for (uint32_t y = 0; y < height; y++) {
          for (uint32_t x = 0; x < width; x++) {
-@@ -1054,6 +1319,12 @@ void Interpreter::ImportTextureCi4(int tile, bool importReplacement) {
+@@ -1054,6 +1318,12 @@ void Interpreter::ImportTextureCi4(int tile, bool importReplacement) {
          fullImageLineSizeBytes = resultLineSizeBytes;
      }
  
@@ -1543,7 +1542,7 @@ index 14f4588..aa1742a 100644
      uint32_t i = 0;
      for (uint32_t y = 0; y < height; y++) {
          for (uint32_t x = 0; x < width; x++) {
-@@ -1099,6 +1370,22 @@ void Interpreter::ImportTextureCi8(int tile, bool importReplacement) {
+@@ -1099,6 +1369,22 @@ void Interpreter::ImportTextureCi8(int tile, bool importReplacement) {
          return;
      }
  
@@ -1566,7 +1565,7 @@ index 14f4588..aa1742a 100644
      for (uint32_t i = 0, j = 0; i < sizeBytes; j += fullImageLineSizeBytes - lineSizeBytes) {
          for (uint32_t k = 0; k < lineSizeBytes; i++, k++, j++) {
              uint8_t idx = addr[j];
-@@ -1304,6 +1591,11 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+@@ -1304,6 +1590,11 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
          tmemIdex = otherTmem;
          origSizeBytes = mRdp->loaded_texture[otherTmem].orig_size_bytes;
          texFlags = mRdp->loaded_texture[otherTmem].tex_flags;
@@ -1578,7 +1577,7 @@ index 14f4588..aa1742a 100644
      }
  
      // Use palette_dram_addr (the original DRAM source) instead of palettes[]
-@@ -1328,6 +1620,17 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+@@ -1328,6 +1619,17 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
      } else {
          key = { origAddr, {}, fmt, siz, paletteIndex, origSizeBytes };
      }
@@ -1596,7 +1595,7 @@ index 14f4588..aa1742a 100644
  
      if (TextureCacheLookup(i, key)) {
          return;
-@@ -1335,19 +1638,63 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+@@ -1335,19 +1637,63 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
  
      // Guard against zero-sized textures that would cause divide-by-zero
      // or GPU API errors in UploadTexture.
@@ -1625,9 +1624,9 @@ index 14f4588..aa1742a 100644
      if (mRdp->texture_tile[tile].line_size_bytes == 0 || mRdp->loaded_texture[tmemIdex].size_bytes == 0 ||
          origAddr == nullptr) {
 +        uploadPlaceholder();
-         return;
-     }
- 
++        return;
++    }
++
 +    // A dangling texture pointer would fault on the first read and take the whole process down. Skip the
 +    // texture instead and say which one it was, so the owner of the stale pointer can be found.
 +    if (!importReplacement && !IsTextureRangeReadable(origAddr, mRdp->loaded_texture[tmemIdex].size_bytes)) {
@@ -1642,9 +1641,9 @@ index 14f4588..aa1742a 100644
 +                         sUnreadableLogs);
 +        }
 +        uploadPlaceholder();
-+        return;
-+    }
-+
+         return;
+     }
+ 
 +    mRapi->ResetLastUploadSize();
 +
      if ((texFlags & TEX_FLAG_LOAD_AS_IMG) != 0) {
@@ -1660,7 +1659,7 @@ index 14f4588..aa1742a 100644
          return;
      }
  
-@@ -1406,6 +1753,8 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
+@@ -1406,6 +1752,8 @@ void Interpreter::ImportTexture(int i, int tile, bool importReplacement) {
              SPDLOG_ERROR("Invalid texture format. Fmt = {}", fmt);
              break;
      }
@@ -1669,7 +1668,7 @@ index 14f4588..aa1742a 100644
  }
  
  void Interpreter::ImportTextureMask(int i, int tile) {
-@@ -1467,6 +1816,10 @@ void Interpreter::ImportTextureMask(int i, int tile) {
+@@ -1467,6 +1815,10 @@ void Interpreter::ImportTextureMask(int i, int tile) {
      }
  
      mRapi->UploadTexture(mTexUploadBuffer, width, height);
@@ -1680,7 +1679,7 @@ index 14f4588..aa1742a 100644
  }
  
  void Interpreter::NormalizeVector(float v[3]) {
-@@ -2612,9 +2965,14 @@ void Interpreter::GfxDpLoadBlock(uint8_t tile, uint32_t uls, uint32_t ult, uint3
+@@ -2612,9 +2964,14 @@ void Interpreter::GfxDpLoadBlock(uint8_t tile, uint32_t uls, uint32_t ult, uint3
      uint32_t actual_line_bytes = size_bytes;
      const RawTexMetadata& blkMeta = mRdp->texture_to_load.raw_tex_metadata;
      bool blkHd = blkMeta.h_byte_scale != 1 || blkMeta.v_pixel_scale != 1;
@@ -1698,7 +1697,7 @@ index 14f4588..aa1742a 100644
          actual_line_bytes = size_bytes / blkMeta.height;
      } else if (mRdp->texture_to_load.width > 1) {
          uint32_t candidate;
-@@ -2685,6 +3043,11 @@ void Interpreter::GfxDpLoadTile(uint8_t tile, uint32_t uls, uint32_t ult, uint32
+@@ -2685,6 +3042,11 @@ void Interpreter::GfxDpLoadTile(uint8_t tile, uint32_t uls, uint32_t ult, uint32
              break;
      }
  
@@ -1710,7 +1709,7 @@ index 14f4588..aa1742a 100644
      uint32_t offset_x = uls >> G_TEXTURE_IMAGE_FRAC;
      uint32_t offset_y = ult >> G_TEXTURE_IMAGE_FRAC;
      uint32_t tile_width = ((lrs - uls) >> G_TEXTURE_IMAGE_FRAC) + 1;
-@@ -3012,8 +3375,12 @@ void Interpreter::GfxDpImageRectangle(int32_t tile, int32_t w, int32_t h, int32_
+@@ -3012,8 +3374,12 @@ void Interpreter::GfxDpImageRectangle(int32_t tile, int32_t w, int32_t h, int32_
  
      auto& loadtex = mRdp->loaded_texture[mRdp->texture_tile[tile].tmem_index];
      loadtex.raw_tex_metadata = {};
