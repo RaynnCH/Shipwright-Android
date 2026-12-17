@@ -21,6 +21,8 @@ import java.util.List;
 final class NativeCrashReport {
     private static final int MAX_FRAMES = 40;
     private static final int MAX_THREADS_LISTED = 40;
+    private static final int MAX_STALL_THREADS = 14;
+    private static final int STALL_FRAMES = 18;
 
     private NativeCrashReport() {}
 
@@ -128,6 +130,50 @@ final class NativeCrashReport {
         return slash >= 0 ? path.substring(slash + 1) : path;
     }
 
+
+    private static boolean isSystemHelperThread(String name) {
+        return name.startsWith("binder:") || name.startsWith("hwui") || name.startsWith("Finalizer")
+                || name.startsWith("Reference") || name.startsWith("HeapTask") || name.startsWith("Jit thread")
+                || name.startsWith("Profile Saver") || name.startsWith("Signal Catcher")
+                || name.startsWith("perfetto") || name.startsWith("Tracing") || name.startsWith("queued-work")
+                || name.startsWith("Interaction") || name.startsWith("SurfaceSync") || name.startsWith("Insets")
+                || name.startsWith("AudioPort") || name.startsWith("Metrics") || name.startsWith("RenderThread")
+                || name.startsWith("AudioTrack");
+    }
+
+    private static void appendFrames(StringBuilder out, byte[] d, List<Field> frames, int max) {
+        int shown = 0;
+        for (Field fr : frames) {
+            if (shown++ >= max) {
+                out.append("    ...\n");
+                break;
+            }
+            long relPc = 0;
+            String fn = "", file = "";
+            long fnOff = 0;
+            Reader fr2 = new Reader(d, fr.start, fr.start + fr.length);
+            Field x;
+            while ((x = next(fr2)) != null) {
+                if (x.number == 1 && x.wire == 0) {
+                    relPc = x.value;
+                } else if (x.number == 4 && x.wire == 2) {
+                    fn = text(d, x);
+                } else if (x.number == 5 && x.wire == 0) {
+                    fnOff = x.value;
+                } else if (x.number == 6 && x.wire == 2) {
+                    file = text(d, x);
+                }
+            }
+            out.append("    #").append(shown - 1).append(" ").append(shortFile(file))
+                    .append(" +0x").append(Long.toHexString(relPc)).append(" ")
+                    .append(fn.isEmpty() ? "(no symbol)" : fn);
+            if (!fn.isEmpty() && fnOff != 0) {
+                out.append("+").append(fnOff);
+            }
+            out.append("\n");
+        }
+    }
+
     /** Readable report for one native crash trace. Never throws. */
     static String decode(byte[] d) {
         StringBuilder out = new StringBuilder();
@@ -182,6 +228,8 @@ final class NativeCrashReport {
                 out.append("  abort message: ").append(abortMessage).append("\n");
             }
 
+            final boolean stall = abortMessage.contains("stall watchdog");
+            int stallThreadsShown = 0;
             boolean crashThreadFound = false;
             StringBuilder others = new StringBuilder();
             int othersListed = 0;
@@ -217,39 +265,18 @@ final class NativeCrashReport {
                 if (tid == crashTid) {
                     crashThreadFound = true;
                     out.append("  CRASHED THREAD ").append(tid).append(" \"").append(threadName).append("\":\n");
-                    int shown = 0;
-                    for (Field fr : frames) {
-                        if (shown++ >= MAX_FRAMES) {
-                            out.append("    ...\n");
-                            break;
-                        }
-                        long relPc = 0;
-                        String fn = "", file = "";
-                        long fnOff = 0;
-                        Reader fr2 = new Reader(d, fr.start, fr.start + fr.length);
-                        Field x;
-                        while ((x = next(fr2)) != null) {
-                            if (x.number == 1 && x.wire == 0) {
-                                relPc = x.value;
-                            } else if (x.number == 4 && x.wire == 2) {
-                                fn = text(d, x);
-                            } else if (x.number == 5 && x.wire == 0) {
-                                fnOff = x.value;
-                            } else if (x.number == 6 && x.wire == 2) {
-                                file = text(d, x);
-                            }
-                        }
-                        out.append("    #").append(shown - 1).append(" ").append(shortFile(file))
-                                .append(" +0x").append(Long.toHexString(relPc)).append(" ")
-                                .append(fn.isEmpty() ? "(no symbol)" : fn);
-                        if (!fn.isEmpty() && fnOff != 0) {
-                            out.append("+").append(fnOff);
-                        }
-                        out.append("\n");
+                    appendFrames(out, d, frames, MAX_FRAMES);
+                } else {
+                    if (othersListed < MAX_THREADS_LISTED) {
+                        others.append(others.length() == 0 ? "" : ", ").append(threadName);
+                        othersListed++;
                     }
-                } else if (othersListed < MAX_THREADS_LISTED) {
-                    others.append(others.length() == 0 ? "" : ", ").append(threadName);
-                    othersListed++;
+                    if (stall && !frames.isEmpty() && !isSystemHelperThread(threadName)
+                            && stallThreadsShown < MAX_STALL_THREADS) {
+                        stallThreadsShown++;
+                        out.append("  THREAD ").append(tid).append(" \"").append(threadName).append("\":\n");
+                        appendFrames(out, d, frames, STALL_FRAMES);
+                    }
                 }
             }
             if (!crashThreadFound) {

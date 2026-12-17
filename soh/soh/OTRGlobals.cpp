@@ -1968,6 +1968,10 @@ void UpdateAndroidAdaptiveResolution() {
 } // namespace
 #endif
 
+#ifdef __ANDROID__
+extern "C" void Android_FrameTick(void);
+#endif
+
 // Interpolated frames of a tick are evenly spaced numerators time+step, time+2*step, ... over denom.
 void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(OTRGlobals::Instance->context->GetWindow());
@@ -1992,6 +1996,7 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         intp->mInterpolationT = (float)time / denom;
         const bool rendered = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
 #ifdef __ANDROID__
+        Android_FrameTick();
         if (rendered) {
             UpdateAndroidAdaptiveResolution();
         }
