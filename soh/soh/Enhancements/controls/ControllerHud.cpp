@@ -397,6 +397,7 @@ extern "C" int ControllerHud_IsActive() {
 }
 
 extern "C" int RemakeControls_DpadEquipsActive(void);
+extern "C" int HudRemake_HideAB(void);
 
 extern "C" int ControllerHud_DpadEquipsEnabled() {
     const int style = CVarGetInteger(kStyle, ControllerHud::Original);
@@ -499,8 +500,10 @@ extern "C" void ControllerHud_DrawButtons(PlayState* play) {
         return;
     const auto& interface = play->interfaceCtx;
     const int alpha[] = { interface.bAlpha, interface.cLeftAlpha, interface.cDownAlpha, interface.cRightAlpha };
-    for (int slot = 0; slot < 4; ++slot)
+    for (int slot = 0; slot < 4; ++slot) {
+        if (slot == 0 && HudRemake_HideAB()) continue;
         DrawPlate(play, style, slot, alpha[slot]);
+    }
 }
 
 static void DrawActionLabel(PlayState* play, void* texture, int slot, int alpha) {

@@ -211,6 +211,7 @@ int ButtonFamily() {
 // quantity at the bottom right, a small shoulder button label above and the use-button label below.
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 bool sMenuOpen = false;
+const char* BindingLabel(int mask, int family, const char* fallback);
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height)
     const float kSize = 0.112f;        // side of the frame
@@ -240,6 +241,7 @@ void DrawCornerItem() {
     static const char* kShoulder[3] = { "RB", "R1", "R" };
     static const char* kTrigger[3] = { "RT", "R2", "ZR" };
     const int family = ButtonFamily();
+    const char* shoulderLabel = BindingLabel(BTN_CLEFT, family, kShoulder[family]);
 
     ImGuiViewport* vp = ImGui::GetMainViewport();
     // Foreground layer: the background list is covered by the game image (drawn on it); hidden while the menu is open
@@ -289,7 +291,7 @@ void DrawCornerItem() {
 
     // Small shoulder button label ABOVE the frame (does not touch the border)
     {
-        const bool wide = strlen(kShoulder[family]) > 1;
+        const bool wide = strlen(shoulderLabel) > 1;
         const float bh = size * 0.18f;
         const float bw = size * (wide ? 0.30f : 0.24f);
         const float cy = mn.y - size * 0.08f - bh * 0.5f;
@@ -297,13 +299,13 @@ void DrawCornerItem() {
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
         dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), bh * 0.5f);
         dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.07f));
-        DrawTextCentered(dl, kShoulder[family], ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f),
+        DrawTextCentered(dl, shoulderLabel, ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f),
                          IM_COL32(255, 244, 214, a255));
     }
 
     // Use-button label in a small dark box with a border, BELOW the frame
     {
-        const char* triggerLabel = HudRemake_ZrTag() ? "ZR" : kTrigger[family];
+        const char* triggerLabel = HudRemake_ZrTag() ? "ZR" : BindingLabel(BTN_CUP, family, kTrigger[family]);
         const bool wide = strlen(triggerLabel) > 2;
         const float bw = size * (wide ? 0.34f : 0.28f);
         const float bh = size * 0.24f;
@@ -447,6 +449,120 @@ bool RemakeControlsOverlay_IsMenuOpen() {
     return sMenuOpen;
 }
 
+
+// HUD Remake: context prompt pill bottom-centre only. D-pad keeps its original
+// gameplay-overhaul position and drawing; no hexagon cluster, no D-pad move.
+const char* DoActionName(int a) {
+    switch (a) {
+        case DO_ACTION_CHECK: return "Check";
+        case DO_ACTION_ENTER: return "Enter";
+        case DO_ACTION_RETURN: return "Return";
+        case DO_ACTION_OPEN: return "Open";
+        case DO_ACTION_JUMP: return "Jump";
+        case DO_ACTION_DECIDE: return "Decide";
+        case DO_ACTION_DIVE: return "Dive";
+        case DO_ACTION_THROW: return "Throw";
+        case DO_ACTION_CLIMB: return "Climb";
+        case DO_ACTION_DROP: return "Drop";
+        case DO_ACTION_DOWN: return "Down";
+        case DO_ACTION_SPEAK: return "Speak";
+        case DO_ACTION_GRAB: return "Grab";
+        case DO_ACTION_STOP: return "Stop";
+        case DO_ACTION_PUTAWAY: return "Put Away";
+        default: return nullptr;
+    }
+}
+void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label, float H, float alpha) {
+    float fs = H * 0.034f;
+    float w = H * 0.075f + TextWidth(label, fs);
+    float h = H * 0.058f;
+    ImVec2 mn(c.x - w * 0.5f, c.y - h * 0.5f), mx(c.x + w * 0.5f, c.y + h * 0.5f);
+    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(205.0f * alpha)), h * 0.5f);
+    ImVec2 bc(mn.x + h * 0.62f, c.y);
+    dl->AddCircleFilled(bc, h * 0.38f, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
+    DrawTextCentered(dl, btn, bc, fs, IM_COL32(20, 20, 20, (int)(255.0f * alpha)));
+    DrawTextCentered(dl, label, ImVec2(bc.x + h * 0.55f + TextWidth(label, fs) * 0.5f, c.y), fs,
+                     IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+}
+// Ocarina prompt, bottom-right like the reference: D-pad notes hint plus B Back.
+// Only while ocarina input is actually active; the D-pad itself is not moved.
+bool OcarinaPromptActive() {
+    switch (gPlayState->msgCtx.msgMode) {
+        case MSGMODE_OCARINA_STARTING:
+        case MSGMODE_OCARINA_PLAYING:
+        case MSGMODE_OCARINA_FAIL:
+        case MSGMODE_OCARINA_NOTES_DROP:
+        case MSGMODE_OCARINA_AWAIT_INPUT:
+            return true;
+        default:
+            return false;
+    }
+}
+void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
+    const char* notes = "Notes: D-pad / Right stick";
+    const char* back = "Back";
+    const char* btnB = BindingLabel(BTN_B, ButtonFamily(), "B");
+    const float fs = H * 0.032f;
+    const float h = H * 0.058f;
+    const float r = h * 0.38f;
+    const float pad = H * 0.022f;
+    const float gap = H * 0.018f;
+    const float w = pad * 2.0f + r * 2.0f + gap + TextWidth(notes, fs) + gap * 2.0f + r * 2.0f + gap +
+                    TextWidth(back, fs);
+    const float cy = vp->Pos.y + H * 0.93f;
+    const ImVec2 mx(vp->Pos.x + W - H * 0.035f, cy + h * 0.5f);
+    const ImVec2 mn(mx.x - w, cy - h * 0.5f);
+    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(205.0f * alpha)), h * 0.5f);
+    float x = mn.x + pad + r;
+    // D-pad plus in a white circle (hint only; the real D-pad stays where it was).
+    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
+    const float k = r * 0.58f;
+    const float t = r * 0.20f;
+    const ImU32 ink = IM_COL32(20, 20, 20, (int)(255.0f * alpha));
+    dl->AddRectFilled(ImVec2(x - t, cy - k), ImVec2(x + t, cy + k), ink);
+    dl->AddRectFilled(ImVec2(x - k, cy - t), ImVec2(x + k, cy + t), ink);
+    x += r + gap + TextWidth(notes, fs) * 0.5f;
+    DrawTextCentered(dl, notes, ImVec2(x, cy), fs, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+    x += TextWidth(notes, fs) * 0.5f + gap * 2.0f + r;
+    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
+    float fsBtn = fs;
+    if (TextWidth(btnB, fsBtn) > r * 1.7f) {
+        fsBtn *= (r * 1.7f) / TextWidth(btnB, fsBtn);
+    }
+    DrawTextCentered(dl, btnB, ImVec2(x, cy), fsBtn, ink);
+    x += r + gap + TextWidth(back, fs) * 0.5f;
+    DrawTextCentered(dl, back, ImVec2(x, cy), fs, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+}
+void DrawHudRemakeLayout() {
+    if (!HudRemake_IsEnabled() || gPlayState == nullptr || sMenuOpen) return;
+    if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) return;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    float W = vp->Size.x, H = vp->Size.y;
+    float alpha = (float)gPlayState->interfaceCtx.healthAlpha / 255.0f;
+    if (alpha <= 0.01f) alpha = 1.0f;
+    if (OcarinaPromptActive()) {
+        DrawOcarinaPrompt(dl, vp, W, H, alpha);
+        return; // no A/B context pills on top of the ocarina prompt
+    }
+    // Context prompt pill bottom-centre.
+    int actionA = gPlayState->interfaceCtx.unk_1F0;
+    int actionB = gPlayState->interfaceCtx.unk_1FC;
+    const char* nameA = HudRemake_ShowContextPrompt(actionA) ? DoActionName(actionA) : nullptr;
+    // B prompt only for a real Return/Back context (aiming, climbing). Put Away is
+    // not an interaction, so it never raises a permanent prompt while walking.
+    const char* nameB = (actionB == DO_ACTION_RETURN) ? DoActionName(actionB) : nullptr;
+    float cy = vp->Pos.y + H * 0.90f;
+    if (nameA && nameB) {
+        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f - H * 0.11f, cy), "A", nameA, H, alpha);
+        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f + H * 0.11f, cy), "B", nameB, H, alpha);
+    } else if (nameA) {
+        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f, cy), "A", nameA, H, alpha);
+    } else if (nameB) {
+        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f, cy), "B", nameB, H, alpha);
+    }
+}
+
 // Wind Waker HD layout concept, remade for OoT: parchment tint + gold frame
 // behind the native minimap (bottom-right), hearts/magic stay native top-left,
 // D-pad item cluster left, focused item with trigger label top-right.
@@ -564,6 +680,7 @@ void DrawQuickSizeSlider(ImDrawList* dl, ImVec2 vpPos, float W, float H, float s
 } // namespace
 
 void RemakeControlsOverlay_Draw() {
+    DrawHudRemakeLayout();
     DrawParchmentMinimap();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
@@ -961,15 +1078,11 @@ struct HudSlot {
 HudSlot sHudB;
 HudSlot sHudA;
 HudSlot sHudStart;
+HudSlot sHudC[3];
 int sHudFrame = 0;
 
-// Face index of the symbol: 0 = A (bottom), 1 = B (right), 2 = X (left), 3 = Y (top). SDL X/Y are swapped on this port (see below).
-// The ReDemake button layout (X attacks, Y jumps: the left and top face symbols swapped relative to the SDL
-// numbers) is used by the ReDemake style always, and by the Xbox / PlayStation / Switch styles unless turned off.
-bool ReDemakeSwap() {
-    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
-    return style == 4 || (style >= 1 && style <= 3 && CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayoutAll"), 1) != 0);
-}
+// Face index: 0 bottom, 1 right, 2 left, 3 top. Glyph always follows the physical binding;
+// the preset only chooses the symbol family (Xbox / PlayStation / Switch / light keys).
 
 int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
     auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
@@ -987,17 +1100,7 @@ int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
         int sdlButton = 0;
         if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
             sdlButton <= 3) {
-            // The ReDemake layout: X attacks and Y jumps, the other way round from the SDL numbers, so the
-            // symbols swap the left and top buttons.
-            if (ReDemakeSwap()) {
-                if (sdlButton == 2) {
-                    return 3;
-                }
-                if (sdlButton == 3) {
-                    return 2;
-                }
-            }
-            return sdlButton;
+            return sdlButton; // glyph = physical button actually bound; preset only picks the symbol family
         }
     }
     return fallback;
@@ -1027,6 +1130,159 @@ int LiveSdlButton(CONTROLLERBUTTONS_T bitmask) {
     return -1;
 }
 
+
+struct Glyph {
+    int face = -1;
+    int dpad = -1;
+    const char* text[3] = { nullptr, nullptr, nullptr }; // Xbox / PlayStation / Switch
+};
+
+Glyph TextGlyph(const char* xbox, const char* play, const char* nintendo) {
+    Glyph g;
+    g.text[0] = xbox;
+    g.text[1] = play;
+    g.text[2] = nintendo;
+    return g;
+}
+
+// Physical identity of a touch slot (key index in TouchHud::Keys) per touch style:
+// the slot is the physical button, its bound action decides which HUD slot shows this glyph.
+Glyph TouchSlotGlyph(int touchStyle, int index) {
+    Glyph g;
+    auto face = [&](int f) { g.face = f; return g; };
+    auto dpad = [&](int d) { g.dpad = d; return g; };
+    if (touchStyle == 4) { // ReDemake: a=A, b=X, cd=Y, l=B, cl=LB, z=L, r=R, fairy=RT, cr=right
+        switch (index) {
+            case 0: return face(0);
+            case 1: return face(2);
+            case 2: return TextGlyph("LB", "L1", "L");
+            case 3: return face(3);
+            case 4: return dpad(3);
+            case 6: return TextGlyph("LB", "L1", "L");
+            case 7: return face(1);
+            case 8: return TextGlyph("RB", "R1", "R");
+            case 14: return TextGlyph("RT", "R2", "ZR");
+        }
+    } else if (touchStyle == 2) { // GameCube: a=A, b=B, cl=Y, cr=X, cd=Z, z=L, r=R
+        switch (index) {
+            case 0: return face(0);
+            case 1: return face(1);
+            case 2: return face(3);
+            case 3: return TextGlyph("RT", "R2", "ZR");
+            case 4: return face(2);
+            case 6: return TextGlyph("LB", "L1", "L");
+            case 8: return TextGlyph("RB", "R1", "R");
+        }
+    } else if (touchStyle == 1) { // N64: C arrows are the physical buttons
+        switch (index) {
+            case 0: return face(0);
+            case 1: return face(1);
+            case 2: return dpad(2);
+            case 3: return dpad(1);
+            case 4: return dpad(3);
+            case 5: return dpad(0);
+            case 6: return TextGlyph("LT", "L2", "ZL");
+            case 7: return TextGlyph("LB", "L1", "L");
+            case 8: return TextGlyph("RB", "R1", "R");
+        }
+    } else { // Modern / default: a=A, b=B, cl=X, cd=Y, cr=ZR, z=ZL, l=L, r=R
+        switch (index) {
+            case 0: return face(0);
+            case 1: return face(1);
+            case 2: return face(2);
+            case 3: return face(3);
+            case 4: return TextGlyph("RT", "R2", "ZR");
+            case 6: return TextGlyph("LT", "L2", "ZL");
+            case 7: return TextGlyph("LB", "L1", "L");
+            case 8: return TextGlyph("RB", "R1", "R");
+        }
+    }
+    if (index >= 9 && index <= 12) {
+        return dpad(index - 9);
+    }
+    if (index == 13) {
+        return TextGlyph("Menu", "Opts", "+");
+    }
+    return g;
+}
+
+// Glyph for an N64 button from the binding that is really used: gamepad first
+// (SDL button or trigger/stick axis), then the touch slot bound to that action.
+Glyph ResolveGlyph(CONTROLLERBUTTONS_T mask) {
+    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
+    auto button = controller ? controller->GetButton(mask) : nullptr;
+    if (button) {
+        for (const auto& entry : button->GetAllButtonMappings()) {
+            if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) {
+                continue;
+            }
+            int port = 0, bit = 0, sdl = 0;
+            Glyph g;
+            if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3 && sdl >= 0) {
+                if (sdl <= 3) { g.face = sdl; return g; }
+                if (sdl >= 11 && sdl <= 14) { g.dpad = sdl - 11; return g; }
+                switch (sdl) {
+                    case 4: return TextGlyph("View", "Share", "-");
+                    case 5: return TextGlyph("Guide", "PS", "Home");
+                    case 6: return TextGlyph("Menu", "Opts", "+");
+                    case 7: return TextGlyph("L3", "L3", "LS");
+                    case 8: return TextGlyph("R3", "R3", "RS");
+                    case 9: return TextGlyph("LB", "L1", "L");
+                    case 10: return TextGlyph("RB", "R1", "R");
+                    default: break;
+                }
+            }
+            if (sscanf(entry.first.c_str(), "P%d-B%d-SDLA%d", &port, &bit, &sdl) == 3 && sdl >= 0) {
+                switch (sdl) {
+                    case 0: case 1: return TextGlyph("LS", "LS", "LS");
+                    case 2: case 3: return TextGlyph("RS", "RS", "RS");
+                    case 4: return TextGlyph("LT", "L2", "ZL");
+                    case 5: return TextGlyph("RT", "R2", "ZR");
+                    default: break;
+                }
+            }
+        }
+    }
+    if (TouchHud_IsActive()) {
+        const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+        for (int i = 0; i < TouchHud::BindingCount; i++) {
+            const int action = CVarGetInteger(TouchHud::BindingCvar(touchStyle, i),
+                                              TouchHud::DefaultAction(touchStyle, i));
+            const uint32_t actionMask = TouchHud::ActionMask(action);
+            const bool navi = mask == BTN_CUP && action == TouchHud::Navi;
+            if (actionMask == (uint32_t)mask || navi) {
+                Glyph g = TouchSlotGlyph(touchStyle, i);
+                if (g.face >= 0 || g.dpad >= 0 || g.text[0] != nullptr) {
+                    return g;
+                }
+            }
+        }
+    }
+    return Glyph();
+}
+
+
+const char* BindingLabel(int mask, int family, const char* fallback) {
+    static char buf[16];
+    const Glyph g = ResolveGlyph((CONTROLLERBUTTONS_T)mask);
+    if (g.face >= 0) {
+        if (family == 1) {
+            return g.face == 0 ? "Cross" : (g.face == 1 ? "Circle" : (g.face == 2 ? "Square" : "Triangle"));
+        }
+        if (family == 2) {
+            return g.face == 0 ? "B" : (g.face == 1 ? "A" : (g.face == 2 ? "Y" : "X"));
+        }
+        return g.face == 0 ? "A" : (g.face == 1 ? "B" : (g.face == 2 ? "X" : "Y"));
+    }
+    if (g.dpad >= 0) {
+        snprintf(buf, sizeof(buf), "D-%s", g.dpad == 0 ? "Up" : (g.dpad == 1 ? "Down" : (g.dpad == 2 ? "Left" : "Right")));
+        return buf;
+    }
+    const char* text = g.text[family < 0 ? 0 : (family > 2 ? 2 : family)];
+    return text != nullptr ? text : fallback;
+}
+
 // Resolves the chosen style into the look to draw: which controller (1 Xbox, 2 PlayStation, 3 Switch) and whether
 // the ReDemake light keys are used. ReDemake has its own layout option: Default (light keys), Xbox, Switch.
 void ResolveLook(int style, int& look, bool& lightKeys) {
@@ -1040,8 +1296,7 @@ void ResolveLook(int style, int& look, bool& lightKeys) {
 }
 
 int HudFace(int which) {
-    // Fallback = the ReDemake layout on this port: X attacks (N64 B), A acts (N64 A).
-    return which == 0 ? LiveFace(BTN_B, ReDemakeSwap() ? 2 : 3) : LiveFace(BTN_A, 0);
+    return which == 0 ? LiveFace(BTN_B, 1) : LiveFace(BTN_A, 0);
 }
 
 struct FaceLook {
@@ -1118,25 +1373,15 @@ void DrawHudSlotImpl(const HudSlot& slot, int which, int style, bool pauseMode) 
     if (slot.x < -1000 || slot.alpha <= 2 || sHudFrame - slot.stamp > 3) {
         return;
     }
-    ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const HudMap map = GetHudMap();
-    const float unit = map.unit; // 1 HUD unit
     const ImVec2 c = map.At((float)slot.x, (float)slot.y);
-    const float r = (float)slot.radius * unit;
-    const float br = r * 0.52f;
-    if (pauseMode) {
-        // Pause screen prompts (Return / Save / Decide): menu buttons, drawn as the key for that N64 button
-        DrawKeyIcon(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, style, which == 0 ? 1 : (which == 1 ? 0 : 10),
-                    (float)slot.alpha / 255.0f);
-        return;
-    }
-    // Badge on the upper left rim of the circle
-    int look;
-    bool lightKeys;
-    ResolveLook(style, look, lightKeys);
-    DrawFaceSymbol(dl, ImVec2(c.x - r * 0.78f, c.y - r * 0.78f), br, GetFaceLook(look, HudFace(which)),
-                   (float)slot.alpha / 255.0f, lightKeys);
+    const float r = (float)slot.radius * map.unit;
+    // The glyph replaces the vanilla circle at the same centre and size;
+    // it is never an extra badge beside the button.
+    const int kind = which == 0 ? 1 : (which == 1 ? 0 : 10);
+    DrawKeyIcon(dl, c, r * 0.92f, style, kind, (float)slot.alpha / 255.0f);
+    (void)pauseMode;
 }
 
 // Icon kinds, in the order of the message font glyphs 0x9F.. ([A] [B] [C] [L] [R] [Z] [C-Up] [C-Down] [C-Left] [C-Right])
@@ -1173,50 +1418,31 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     bool redemake;
     ResolveLook(style, look, redemake);
     const int family = look - 1; // 0 Xbox, 1 PlayStation, 2 Switch
-    // C buttons: show what is really used. Ocarina notes follow the "D-Pad" ocarina option; otherwise the live
-    // gamepad binding decides (D-pad direction, or LB / RB), and the layout names below are only the fallback.
-    if (kind == IK_CUP || kind == IK_CDOWN || kind == IK_CLEFT || kind == IK_CRIGHT) {
-        int dir = -1; // 0 up, 1 down, 2 left, 3 right
-        if (ocarina && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
-            dir = kind == IK_CUP ? 0 : (kind == IK_CDOWN ? 1 : (kind == IK_CLEFT ? 2 : 3));
-        } else {
-            const int sb = LiveSdlButton(kMask[kind]);
-            if (sb >= 11 && sb <= 14) {
-                dir = sb - 11;
-            } else if (sb == 9) {
-                kind = IK_CLEFT; // text "LB" / "L1" / "L"
-            } else if (sb == 10) {
-                kind = IK_CRIGHT; // text "RB" / "R1" / "R"
-            }
-        }
-        if (dir >= 0) {
-            DrawDpadSymbol(dl, c, r, dir, alpha, redemake);
-            return true;
-        }
+    Glyph glyph;
+    if (ocarina && (kind == IK_CUP || kind == IK_CDOWN || kind == IK_CLEFT || kind == IK_CRIGHT) &&
+        CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
+        glyph.dpad = kind == IK_CUP ? 0 : (kind == IK_CDOWN ? 1 : (kind == IK_CLEFT ? 2 : 3));
+    } else if (kMask[kind] != 0) {
+        glyph = ResolveGlyph(kMask[kind]);
     }
-    // Face button bound to this N64 button (-1 = none)
-    const bool swap = ReDemakeSwap();
-    const int kFaceFallback[IK_COUNT] = { 0, swap ? 2 : 3, -1, -1, -1, -1, -1, swap ? 3 : 2, -1, -1, -1 };
-    int face = -1;
-    if (kMask[kind] != 0) {
-        face = LiveFace(kMask[kind], kFaceFallback[kind]);
-    }
-    // Xbox / PlayStation / Switch: the A and B pictures in dialogs and menus are the usual confirm / back buttons
-    // (bottom and right face button: Xbox A B, PlayStation cross circle, Switch B A), not the live bindings.
-    // ReDemake keeps the live binding (with its X attack / Y jump swap).
-    if (style != 4 && (kind == IK_A || kind == IK_B)) {
-        face = kind == IK_A ? 0 : 1;
-    }
-    if (face >= 0) {
-        DrawFaceSymbol(dl, c, r, GetFaceLook(look, face), alpha, redemake);
+    if (glyph.face >= 0) {
+        DrawFaceSymbol(dl, c, r, GetFaceLook(look, glyph.face), alpha, redemake);
         return true;
     }
-    static const char* kNames[IK_COUNT][3] = {
-        { "A", "A", "A" },       { "B", "B", "B" },       { "", "", "" },      { "LB", "L1", "L" },
-        { "RT", "R2", "ZR" },     { "LT", "L2", "ZL" },   { "RT", "R2", "ZR" }, { "", "", "" },
-        { "LB", "L1", "L" },     { "RB", "R1", "R" },     { "Menu", "Opts", "+" },
-    };
-    const char* text = kNames[kind][family < 0 ? 0 : (family > 2 ? 2 : family)];
+    if (glyph.dpad >= 0) {
+        DrawDpadSymbol(dl, c, r, glyph.dpad, alpha, redemake);
+        return true;
+    }
+    const char* text = glyph.text[family < 0 ? 0 : (family > 2 ? 2 : family)];
+    if (text == nullptr) {
+        // No live binding found: neutral default for this N64 button.
+        static const char* kNames[IK_COUNT][3] = {
+            { "A", "A", "A" },       { "B", "B", "B" },       { "", "", "" },      { "LB", "L1", "L" },
+            { "RB", "R1", "R" },     { "LT", "L2", "ZL" },    { "RT", "R2", "ZR" }, { "Y", "Y", "Y" },
+            { "X", "X", "X" },       { "RB", "R1", "R" },     { "Menu", "Opts", "+" },
+        };
+        text = kNames[kind][family < 0 ? 0 : (family > 2 ? 2 : family)];
+    }
     if (text[0] == 0) {
         return false;
     }
@@ -1248,7 +1474,7 @@ void DrawHudButtons() {
     if (TouchMenu_PauseActive()) {
         return; // native touch pause: Back/OK chrome replaces the pause HUD badges
     }
-    if (style <= 0 || sMenuOpen || !RemakeControls_IsEnabled() || gPlayState == nullptr) {
+    if (style <= 0 || sMenuOpen || gPlayState == nullptr) {
         return;
     }
     const bool paused = gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0;
@@ -1260,6 +1486,23 @@ void DrawHudButtons() {
     }
     DrawHudSlot(sHudB, 0, style, paused);
     DrawHudSlot(sHudA, 1, style, paused);
+    if (!paused) {
+        // C item slots keep their item icon; the bound glyph sits inside the
+        // same slot (top centre), never as a separate button outside it.
+        const int cKind[3] = { IK_CLEFT, IK_CDOWN, IK_CRIGHT };
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        const HudMap map = GetHudMap();
+        for (int i = 0; i < 3; i++) {
+            const HudSlot& slot = sHudC[i];
+            if (slot.x < -1000 || slot.alpha <= 2 || sHudFrame - slot.stamp > 3) {
+                continue;
+            }
+            const ImVec2 c = map.At((float)slot.x, (float)slot.y);
+            const float r = (float)slot.radius * map.unit;
+            DrawKeyIcon(dl, ImVec2(c.x, c.y - r * 0.58f), r * 0.36f, style, cKind[i],
+                        (float)slot.alpha / 255.0f);
+        }
+    }
     if (paused) {
         DrawHudSlot(sHudStart, 2, style, true);
     }
@@ -1297,6 +1540,12 @@ extern "C" void RemakeHud_SetA(int cx, int cy, int radius, int alpha) {
 
 extern "C" void RemakeHud_SetStart(int cx, int cy, int radius, int alpha) {
     sHudStart = { cx, cy, radius, alpha, sHudFrame };
+}
+
+extern "C" void RemakeHud_SetC(int slot, int cx, int cy, int radius, int alpha) {
+    if (slot >= 0 && slot < 3) {
+        sHudC[slot] = { cx, cy, radius, alpha, sHudFrame };
+    }
 }
 
 // Icons asked for by the game code (dialog text, ocarina notes). The game code must NOT touch ImGui, so it only queues

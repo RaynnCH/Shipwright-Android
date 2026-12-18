@@ -22,7 +22,8 @@ void RemakeControls_SetCornerHidden(int hidden);
 // calling (interfaceCtx->naviCalling). The Navi icon is drawn in RemakeControlsOverlay.cpp.
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 
-// HUD button style (gEnhancements.RemakeHudStyle): 0 = original (N64), 1 = Xbox, 2 = PlayStation, 3 = Switch.
+// HUD button style: 0 = original (N64), 1 = Xbox, 2 = PlayStation, 3 = Switch, 4 = ReDemake light keys.
+// The preset only picks the glyph family; the glyph itself follows the physical binding.
 int RemakeHud_Style(void);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 void RemakeHud_BeginFrame(void);
@@ -35,6 +36,7 @@ int RemakeHud_ButtonColor(int which, unsigned char* rgb);
 void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetStart(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetC(int slot, int cx, int cy, int radius, int alpha);
 }
 bool RemakeControls_IsCornerHidden();
 

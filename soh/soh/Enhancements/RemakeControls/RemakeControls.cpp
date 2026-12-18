@@ -68,7 +68,8 @@ extern "C" int HudRemake_ShowContextPrompt(int action) {
     }
     // Interaction actions only: Check/Enter/Open/Climb/Speak/Grab and friends.
     // Attack and None never raise the prompt, so walking stays clean.
-    return action != DO_ACTION_NONE && action != DO_ACTION_ATTACK && action < DO_ACTION_MAX;
+    return action != DO_ACTION_NONE && action != DO_ACTION_ATTACK && action != DO_ACTION_PUTAWAY &&
+           action < DO_ACTION_MAX;
 }
 
 extern "C" int RemakeControls_DpadEquipsActive(void) {

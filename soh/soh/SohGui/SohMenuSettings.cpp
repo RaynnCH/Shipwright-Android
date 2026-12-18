@@ -818,26 +818,19 @@ void SohMenu::AddMenuSettings() {
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
             "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
             "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
-            "controller's symbols and colours on dark glass gold-ring chips. ReDemake uses light keys with dark letters. Face buttons always "
-            "match the gamepad button that is really bound; Original keeps the N64 look."));
+            "controller's symbols and colours. ReDemake uses light keys. The preset only chooses the glyph "
+            "family: every HUD icon follows the physical button really bound to that action (bind C-Left to "
+            "Square or Triangle and its icon becomes Square or Triangle), drawn in the same HUD slot, never "
+            "as an extra button. Original keeps the N64 look."));
     static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Default" }, { 1, "Xbox" }, { 2, "PlayStation" }, { 3, "Switch" } };
     AddWidget(path, "ReDemake Icon Layout", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeHudLayout"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4; })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(redemakeIconLayouts).Tooltip(
-            "Only for the ReDemake icon style. Default uses ReDemake's light keys with Xbox letters. Xbox uses the "
-            "Xbox colours and letters, PlayStation uses cross / circle / square / triangle, Switch uses the Switch "
-            "letters. In all of them X (Square) attacks and Y (Triangle) jumps."));
-    AddWidget(path, "ReDemake Button Layout", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("RemakeHudLayoutAll"))
-        .PreFunc([](WidgetInfo& info) {
-            const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
-            info.isHidden = style < 1 || style > 3;
-        })
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Uses the ReDemake button layout (X attacks, Y jumps) for the Xbox, PlayStation and Switch icon styles "
-            "too, as the ReDemake style does. Turn it off to show the symbol at each physical button position."));
+            "Only for the ReDemake icon style: which glyph family the light keys use. Default and Xbox use Xbox "
+            "letters, PlayStation uses cross / circle / square / triangle, Switch uses Switch letters. The glyph "
+            "itself always follows your real binding."));
     AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
         .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "

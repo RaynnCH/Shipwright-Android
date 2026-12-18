@@ -100,6 +100,7 @@ int RemakeHud_Style(void);
 int RemakeHud_ButtonColor(int which, unsigned char* rgb);
 void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
+void RemakeHud_SetC(int slot, int cx, int cy, int radius, int alpha);
 void RemakeHud_SetStart(int cx, int cy, int radius, int alpha);
 extern u8 BombArrows_IsButtonBombArrow(s16 button);
 extern s16 BombArrows_GetEffectiveAmmo(void);
@@ -4257,7 +4258,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, bButtonColor.r, bButtonColor.g, bButtonColor.b,
                     (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ||
-                            (HudRemake_HideAB() && !TouchHud_IsActive())
+                            HudRemake_HideAB() || RemakeHud_Style() != 0
                         ? 0
                         : interfaceCtx->bAlpha);
     gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 255);
@@ -4296,6 +4297,15 @@ void Interface_DrawItemButtons(PlayState* play) {
                                 (C_Right_BTN_Pos[0] + R_ITEM_BTN_WIDTH(3)) << 2,
                                 (C_Right_BTN_Pos[1] + R_ITEM_BTN_WIDTH(3)) << 2, G_TX_RENDERTILE, 0, 0,
                                 R_ITEM_BTN_DD(3) << 1, R_ITEM_BTN_DD(3) << 1);
+    }
+
+    if (RemakeHud_Style() != 0 && !hideCButtons && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
+        RemakeHud_SetC(0, C_Left_BTN_Pos[0] + CLeftScaled / 2, C_Left_BTN_Pos[1] + CLeftScaled / 2, CLeftScaled / 2,
+                       interfaceCtx->cLeftAlpha);
+        RemakeHud_SetC(1, C_Down_BTN_Pos[0] + CDownScaled / 2, C_Down_BTN_Pos[1] + CDownScaled / 2, CDownScaled / 2,
+                       interfaceCtx->cDownAlpha);
+        RemakeHud_SetC(2, C_Right_BTN_Pos[0] + CRightScaled / 2, C_Right_BTN_Pos[1] + CRightScaled / 2,
+                       CRightScaled / 2, interfaceCtx->cRightAlpha);
     }
 
     if ((pauseCtx->state < 8) || (pauseCtx->state >= 18)) {
@@ -5701,7 +5711,7 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
 
-        if (!(interfaceCtx->unk_1FA) && !(HudRemake_HideAB() && !TouchHud_IsActive() && !ControllerHud_IsActive())) {
+        if (!(interfaceCtx->unk_1FA) && !HudRemake_HideAB()) {
             // B Button Icon & Ammo Count
             if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
                 if (fullUi) {
@@ -5721,7 +5731,7 @@ void Interface_Draw(PlayState* play) {
                     Interface_DrawAmmoCount(play, 0, interfaceCtx->bAlpha);
                 }
             }
-        } else if (!hideHudForMapTab) {
+        } else if (!hideHudForMapTab && !HudRemake_HideAB()) {
             // B Button Do Action Label
             s16 PosX_adjust;
             s16 PosY_adjust;
@@ -6001,8 +6011,8 @@ void Interface_Draw(PlayState* play) {
         bool hudRemakePrompt = HudRemake_ShowContextPrompt(hudRemakeAction) && play->pauseCtx.state == 0;
         bool hudRemakeHideA = HudRemake_HideAB() && !hudRemakePrompt;
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
-                        hudRemakeHideA ? 0 : interfaceCtx->aAlpha);
-        if (fullUi && !TouchHud_IsActive() && !ControllerHud_IsActive() && !hudRemakeHideA) {
+                        hudRemakeHideA || RemakeHud_Style() != 0 ? 0 : interfaceCtx->aAlpha);
+        if (fullUi && !hudRemakeHideA && (hudRemakePrompt || (!TouchHud_IsActive() && !ControllerHud_IsActive()))) {
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
             // HUD button style: the circle is centred at (x + 23, y + 23) in HUD units, radius about 15
             if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {
@@ -6024,7 +6034,7 @@ void Interface_Draw(PlayState* play) {
         gSPVertex(OVERLAY_DISP++, &interfaceCtx->actionVtx[4], 4, 0);
 
         if (!hideHudForMapTab) {
-            if (TouchHud_IsActive()) {
+            if (TouchHud_IsActive() && !HudRemake_HideAB()) {
                 // Keep the game's localized, mod-resolved action texture, but replace
                 // the original HUD A button with its editable touch-control anchor.
                 s16 actionX, actionY, actionSize;
@@ -6049,7 +6059,7 @@ void Interface_Draw(PlayState* play) {
                                             G_TX_RENDERTILE, 0, 0, (DO_ACTION_TEX_WIDTH() << 10) / actionSize,
                                             (DO_ACTION_TEX_HEIGHT() << 10) / actionHeight);
                 }
-            } else if (ControllerHud_IsActive()) {
+            } else if (ControllerHud_IsActive() && !HudRemake_HideAB()) {
                 if (fullUi) {
                     void* actionTexture = ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3))
                                               ? interfaceCtx->doActionSegment[0] : interfaceCtx->doActionSegment[1];

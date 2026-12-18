@@ -803,6 +803,11 @@ final class IntegratedTouchView extends View {
             if (modern() && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
             if (!editing && !visible) continue;
+            // HUD Remake: native bits 23/24 hide touch A (until an
+            // interaction prompt) and B visuals. Input areas stay in the
+            // layout; only drawing is suppressed.
+            if (!editing && ((state & (1 << 23)) != 0 && c.key.equals("a"))) continue;
+            if (!editing && ((state & (1 << 24)) != 0 && (c.key.equals("b") || (mode == 4 && c.key.equals("l"))))) continue;
             // The N64 layout keeps its original C-buttons; free camera is a
             // touch-only right-side region with no circle or knob drawn in play.
             if (!editing && mode == 1 && c.stick == 1) continue;
@@ -865,7 +870,7 @@ final class IntegratedTouchView extends View {
             } else if (!(hasContent && c.key.equals("fairy"))) {
                 float y=hasContent?c.bounds.bottom-6*unit*buttonScale-paint.descent():c.bounds.centerY()-(paint.ascent()+paint.descent())/2;
                 float x=hasContent?c.bounds.right-6*unit*buttonScale:c.bounds.centerX();
-                canvas.drawText(c.label + (editing&&!visible?" (off)":""),x,y,paint);
+                canvas.drawText(glyphLabel(c) + (editing&&!visible?" (off)":""),x,y,paint);
             }
         }
         if(editing) {
@@ -968,6 +973,82 @@ final class IntegratedTouchView extends View {
             dragged=null;dragPointer=-1;resizeCorner=-1;gestureStart=null;
         }
         invalidate();return true;
+    }
+
+    // HUD glyph family from native bits 25-27: 0 original, 1 Xbox,
+    // 2 PlayStation, 3 Switch, 4 ReDemake light keys (Xbox letters).
+    // The preset only changes the glyph drawn on the same touch button;
+    // the button's physical identity (its slot) never moves.
+    private String glyphLabel(Control c) {
+        int family = (state >> 25) & 7;
+        if (family == 0 || editing) return c.label;
+        int face = -1; // 0 bottom, 1 right, 2 left, 3 top
+        String shoulder = null;
+        if (mode == 4) {
+            switch (c.key) {
+                case "a": face = 0; break;
+                case "b": face = 2; break;
+                case "cd": face = 3; break;
+                case "l": face = 1; break;
+                case "cl": case "z": shoulder = "LB"; break;
+                case "r": shoulder = "RB"; break;
+                case "fairy": shoulder = "RT"; break;
+            }
+        } else if (mode == 2) {
+            switch (c.key) {
+                case "a": face = 0; break;
+                case "b": face = 1; break;
+                case "cl": face = 3; break;
+                case "cr": face = 2; break;
+                case "cd": shoulder = "RT"; break;
+                case "z": shoulder = "LB"; break;
+                case "r": shoulder = "RB"; break;
+            }
+        } else if (mode == 1) {
+            switch (c.key) {
+                case "a": face = 0; break;
+                case "b": face = 1; break;
+                case "z": shoulder = "LT"; break;
+                case "l": shoulder = "LB"; break;
+                case "r": shoulder = "RB"; break;
+            }
+        } else {
+            switch (c.key) {
+                case "a": face = 0; break;
+                case "b": face = 1; break;
+                case "cl": face = 2; break;
+                case "cd": face = 3; break;
+                case "cr": shoulder = "RT"; break;
+                case "z": shoulder = "LT"; break;
+                case "l": shoulder = "LB"; break;
+                case "r": shoulder = "RB"; break;
+            }
+        }
+        if (face >= 0) {
+            if (family == 2) return new String[]{"\u2715", "\u25cb", "\u25a1", "\u25b3"}[face];
+            if (family == 3) return new String[]{"B", "A", "Y", "X"}[face];
+            return new String[]{"A", "B", "X", "Y"}[face];
+        }
+        if (shoulder != null) {
+            if (family == 2) {
+                switch (shoulder) {
+                    case "LB": return "L1";
+                    case "RB": return "R1";
+                    case "LT": return "L2";
+                    case "RT": return "R2";
+                }
+            }
+            if (family == 3) {
+                switch (shoulder) {
+                    case "LB": return "L";
+                    case "RB": return "R";
+                    case "LT": return "ZL";
+                    case "RT": return "ZR";
+                }
+            }
+            return shoulder;
+        }
+        return c.label;
     }
     private String controlName(Control c) {
         if (mode >= 2) return c.label;

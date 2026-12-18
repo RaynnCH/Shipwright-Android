@@ -114,6 +114,8 @@ bool OcarinaPlaying() {
            (GET_PLAYER(gPlayState)->stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING);
 }
 extern "C" int RemakeControls_IsEnabled(void);
+extern "C" int HudRemake_HideAB(void);
+extern "C" int HudRemake_ShowContextPrompt(int action);
 void Init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>([] {
         const auto context = Ship::Context::GetRawInstance();
@@ -162,6 +164,25 @@ void Init() {
         // prev / jump / next and the touch overlay draws those glyphs.
         if (RemakeControls_IsEnabled()) {
             next |= 1 << 17;
+        }
+        // Bits 23/24: HUD Remake hides the touch A/B visuals; A returns
+        // only while an interaction prompt is available.
+        if (HudRemake_HideAB() && gPlayState != nullptr && gPlayState->pauseCtx.state == 0) {
+            const auto& interface = gPlayState->interfaceCtx;
+            const int action = ((interface.unk_1EC < 2) || (interface.unk_1EC == 3)) ? interface.unk_1EE : interface.unk_1F0;
+            next |= 1 << 24;
+            if (!HudRemake_ShowContextPrompt(action)) next |= 1 << 23;
+        }
+        // Bits 25-27: HUD glyph family for touch labels (0 original,
+        // 1 Xbox, 2 PlayStation, 3 Switch, 4 ReDemake light keys).
+        {
+            const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+            int family = hudStyle;
+            if (hudStyle == 4) {
+                const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
+                family = layout == 0 ? 4 : layout;
+            }
+            next |= (family & 7) << 25;
         }
         // A tap must not leak into the next context (pause -> journal -> save prompt -> game).
         const int touchCtxNow = journal ? 2 : (savePrompt ? 3 : (pauseTouch ? 1 : 0));
