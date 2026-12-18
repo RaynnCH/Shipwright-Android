@@ -75,6 +75,21 @@ std::set<SkyboxId> skyboxIdControlList = {
     SKYBOX_HOUSE_ALLEY,
 };
 
+static const std::set<SceneID> interiorSkyboxScenes = {
+    SCENE_KNOW_IT_ALL_BROS_HOUSE, SCENE_TWINS_HOUSE,       SCENE_MIDOS_HOUSE,
+    SCENE_SARIAS_HOUSE,           SCENE_BACK_ALLEY_HOUSE,  SCENE_POTION_SHOP_GRANNY,
+    SCENE_SHOOTING_GALLERY,       SCENE_LINKS_HOUSE,       SCENE_DOG_LADY_HOUSE,
+    SCENE_STABLE,                 SCENE_IMPAS_HOUSE,       SCENE_KAKARIKO_CENTER_GUEST_HOUSE,
+    SCENE_CARPENTERS_TENT,        SCENE_GRAVEKEEPERS_HUT,  SCENE_KOKIRI_SHOP,
+    SCENE_GORON_SHOP,             SCENE_ZORA_SHOP,         SCENE_POTION_SHOP_KAKARIKO,
+    SCENE_POTION_SHOP_MARKET,     SCENE_BOMBCHU_SHOP,      SCENE_HAPPY_MASK_SHOP,
+    SCENE_BAZAAR,
+};
+static const std::set<SceneID> shopScenes = {
+    SCENE_KOKIRI_SHOP, SCENE_GORON_SHOP,         SCENE_ZORA_SHOP,   SCENE_POTION_SHOP_KAKARIKO,
+    SCENE_POTION_SHOP_MARKET, SCENE_BOMBCHU_SHOP, SCENE_HAPPY_MASK_SHOP, SCENE_BAZAAR,
+};
+
 static void SyncSkyboxTimeToCurrentTime() {
     // Synthetic scene commands still need metadata for IResource's unload trace.
     SOH::SetTimeSettings cmd(std::make_shared<Ship::ResourceInitData>());
@@ -121,6 +136,38 @@ void Register3DPreRenderedScenes() {
         const auto sceneNum = static_cast<SceneID>(gPlayState->sceneNum);
         if (NoJPEG_SceneExcluded(gPlayState->sceneNum)) {
             return;
+        }
+        // Interior scenes whose pre-rendered skybox was replaced with the
+        // normal sky keep their indoor fog settings: fogNear far below 980
+        // makes Environment_DrawSkyboxFilters fill the screen with the
+        // (black) indoor fog color over the sky, so door/window openings
+        // stay black at noon. Upstream only applies fog control to the
+        // Market exteriors; extend the same control to every interior with
+        // a replaced skybox so openings follow the time of day.
+        if (interiorSkyboxScenes.contains(sceneNum) && gPlayState->skyboxId == SKYBOX_NORMAL_SKY &&
+            !gPlayState->envCtx.skyboxDisabled) {
+            gPlayState->envCtx.sunMoonDisabled = false;
+            gSaveContext.skyboxTime = gSaveContext.dayTime;
+            gPlayState->view.zFar = 12800;
+            gPlayState->lightCtx.fogNear = 1000;
+            gPlayState->lightCtx.fogFar = 12800;
+            // Shop geometry from background mods is one-directional: the
+            // wall behind the original fixed camera was never modelled, so
+            // free camera sees raw blue sky through the missing wall. A
+            // warm translucent skybox filter mutes that hole toward the
+            // room's wood tones without any guessed panel geometry; door
+            // openings stay readable but dimmer, like a shaded interior.
+            if (shopScenes.contains(sceneNum)) {
+                gPlayState->envCtx.customSkyboxFilter = true;
+                gPlayState->envCtx.skyboxFilterColor[0] = 62;
+                gPlayState->envCtx.skyboxFilterColor[1] = 46;
+                gPlayState->envCtx.skyboxFilterColor[2] = 30;
+                gPlayState->envCtx.skyboxFilterColor[3] = 165;
+            } else if (gPlayState->envCtx.customSkyboxFilter &&
+                       gPlayState->envCtx.skyboxFilterColor[0] == 62 &&
+                       gPlayState->envCtx.skyboxFilterColor[3] == 165) {
+                gPlayState->envCtx.customSkyboxFilter = false;
+            }
         }
         if (InRuinedMarketScenes(sceneNum)) {
             // Only activate fog control if the scene is flagged as indoors (market scenes are in vanilla)
