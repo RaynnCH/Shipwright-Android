@@ -83,6 +83,7 @@ static void SyncSkyboxTimeToCurrentTime() {
 }
 
 void Register3DPreRenderedScenes() {
+    NoJPEG_MigrateExampleExclusion();
     // Runs after the scene commands have set play->skyboxId, but before Play_InitEnvironment builds the
     // skybox. Overriding the id here means Skybox_Setup loads a real sky; overriding it any later would
     // leave the display lists pointing at the pre-rendered skybox's texture slots.

@@ -106,6 +106,7 @@ static bool IsFixedCameraType(s16 type) {
 }
 
 static void RegisterDisableFixedCamera() {
+    NoJPEG_MigrateExampleExclusion();
     const bool disableFixedCamEnabled = CVAR_DISABLE_FIXED_CAMERA_VALUE != 0;
 
     COND_HOOK(OnCameraState, disableFixedCamEnabled,

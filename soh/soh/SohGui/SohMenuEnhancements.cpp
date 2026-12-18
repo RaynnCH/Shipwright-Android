@@ -19,6 +19,7 @@
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/controls/SohInputEditorWindow.h"
 #include "soh/Enhancements/MicOcarina/MicOcarina.h"
+#include "soh/Enhancements/Graphics/NoJPEG.h"
 
 extern "C" {
 #include "functions.h"
@@ -60,6 +61,7 @@ static const std::map<int32_t, const char*> nojpegPresetMap = {
     { 0, "Mati (Off)" },
     { 1, "Aman (Safe)" },
     { 2, "Penuh (Full)" },
+    { 3, "Kustom (Custom)" },
 };
 
 static const std::map<int32_t, const char*> nojpegCameraBoundsMap = {
@@ -793,24 +795,41 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "NoJPEG Preset", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEGPreset"))
         .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            const bool migrated = NoJPEG_MigrateExampleExclusion();
+            if (migrated) {
+                ShipInit::Init(CVAR_NOJPEG_EXCLUDED_NAME);
+            }
+            if (migrated || NoJPEG_SyncPreset()) {
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        })
         .Callback([](WidgetInfo& info) {
             const int32_t preset = CVarGetInteger(CVAR_ENHANCEMENT("NoJPEGPreset"), 0);
             if (preset == 0) { // Mati
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEG"), 0);
-            } else { // Aman / Penuh
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("3DSceneRender"), 0);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 0);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 0);
+            } else if (preset == 1 || preset == 2) { // Aman / Penuh
+                CVarSetString(CVAR_NOJPEG_EXCLUDED_NAME, "");
+                CVarSetInteger(CVAR_NOJPEG_EXCLUDED_EXAMPLE_MIGRATED_NAME, 1);
+                ShipInit::Init(CVAR_NOJPEG_EXCLUDED_NAME);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEG"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("3DSceneRender"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), preset == 2 ? 0 : 1);
             }
+            // Kustom is display-only: it is derived from the toggles below.
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         })
         .Options(ComboboxOptions()
                      .ComboMap(nojpegPresetMap)
                      .DefaultIndex(0)
-                     .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on, Normal camera bounds. "
-                              "Penuh: NoJPEG on, Lembut (looser) camera bounds.\n"
+                     .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on, Normal camera bounds, no excluded scenes. "
+                              "Penuh: NoJPEG on, Lembut (looser) camera bounds, no excluded scenes. "
+                              "Kustom: shown automatically when the toggles below differ from a preset.\n"
                               "Only NoJPEG settings are changed; other Graphics settings are untouched."));
     AddWidget(path, "NoJPEG Mode (3D Interiors)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEG"))
@@ -861,11 +880,18 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "NoJPEG Excluded Scenes", WIDGET_CUSTOM)
         .RaceDisable(false)
         .CustomFunction([](WidgetInfo& info) {
-            ImGui::TextWrapped("Excluded Scenes (comma-separated, e.g. LINKS_HOUSE,BAZAAR):");
+            if (NoJPEG_MigrateExampleExclusion()) {
+                ShipInit::Init(CVAR_NOJPEG_EXCLUDED_NAME);
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+            ImGui::TextWrapped("Excluded Scenes (leave empty for all scenes; comma-separated, e.g. BAZAAR):");
             CVarInputString("##NoJPEGExcludedScenes", CVAR_ENHANCEMENT("NoJPEGExcludedScenes"),
                             InputOptions()
                                 .Color(THEME_COLOR)
-                                .PlaceholderText("LINKS_HOUSE,BAZAAR")
+                                .DefaultValue("")
+                                .PlaceholderText("Empty = all scenes")
+                                .Tooltip("Scenes listed here keep the vanilla 2D background, fixed camera and "
+                                         "pre-rendered skybox. Leave empty unless a scene is broken.")
                                 .Size(ImVec2(ImGui::GetFontSize() * 15, 0))
                                 .LabelPosition(LabelPositions::None));
         });
@@ -905,7 +931,9 @@ void SohMenu::AddMenuEnhancements() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), 1);
-            CVarSetString(CVAR_ENHANCEMENT("NoJPEGExcludedScenes"), "");
+            CVarSetString(CVAR_NOJPEG_EXCLUDED_NAME, "");
+            CVarSetInteger(CVAR_NOJPEG_EXCLUDED_EXAMPLE_MIGRATED_NAME, 1);
+            ShipInit::Init(CVAR_NOJPEG_EXCLUDED_NAME);
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         });
     AddWidget(path, "Ingame Text Spacing: %d", WIDGET_CVAR_SLIDER_INT)

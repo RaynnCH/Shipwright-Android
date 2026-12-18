@@ -1,7 +1,7 @@
 # NoJPEG Mode
 
 All NoJPEG settings live in one submenu: **Enhancements > Graphics > NoJPEG**.
-It contains a preset (Mati/Aman/Penuh), the master toggle, the legacy
+It contains a preset (Mati/Aman/Penuh, plus Kustom shown automatically when the toggles differ from a preset), the master toggle, the legacy
 toggles, Market Minimap, camera bounds strength (Lembut/Normal/Ketat),
 the excluded-scenes list, a 3D background mod status line, and a reset
 button that only resets NoJPEG settings. The master toggle
@@ -19,10 +19,13 @@ will look empty. No game assets are bundled with this repository.
 ## Per-scene fallback
 
 Exclude individual scenes in the NoJPEG submenu, or via the
-`Enhancements.NoJPEGExcludedScenes` CVar (in `shipofharkinian.json`): a comma-separated list of scene names or
-numeric scene ids, case-insensitive, e.g. `"LINKS_HOUSE,BAZAAR"`. Excluded
-scenes keep their vanilla 2D background and fixed camera. Applies on scene
-change.
+`Enhancements.NoJPEGExcludedScenes` CVar (in `shipofharkinian.json`): a
+comma-separated list of scene names or numeric scene ids, case-insensitive,
+e.g. `"BAZAAR"`. The default is empty, meaning no scene is excluded; the
+example text in the menu is only a placeholder, never a value. Choosing the
+Aman or Penuh preset also clears the list. Excluded scenes keep their vanilla
+2D background, fixed camera and pre-rendered skybox, so only list a scene
+whose 3D backdrop is broken. Applies on scene change.
 
 ## Market minimap
 

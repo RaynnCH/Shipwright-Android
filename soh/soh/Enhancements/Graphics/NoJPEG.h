@@ -5,9 +5,10 @@
 // fixed camera without turning the whole mode off.
 //
 // Exclusions live in the "Enhancements.NoJPEGExcludedScenes" CVar as a
-// comma-separated list of scene names (see table below, e.g.
-// "LINKS_HOUSE,BAZAAR") or numeric scene ids. Matching is case-insensitive
-// and ignores spaces. Changes apply on scene change.
+// comma-separated list of scene names (see table below, e.g. "BAZAAR") or
+// numeric scene ids. The default is empty, meaning no scene is excluded.
+// Matching is case-insensitive and ignores spaces. Changes apply on scene
+// change.
 #include <cctype>
 #include <cstdlib>
 #include <string>
@@ -24,6 +25,40 @@ extern "C" {
 #define CVAR_NOJPEG_EXCLUDED_NAME CVAR_ENHANCEMENT("NoJPEGExcludedScenes")
 #define CVAR_NOJPEG_PRESET_NAME CVAR_ENHANCEMENT("NoJPEGPreset")
 #define CVAR_NOJPEG_CAMERA_BOUNDS_NAME CVAR_ENHANCEMENT("NoJPEGCameraBounds")
+#define CVAR_NOJPEG_EXCLUDED_EXAMPLE_MIGRATED_NAME CVAR_ENHANCEMENT("NoJPEGExcludedExampleMigrated")
+
+inline std::string NoJPEG_NormalizeExcludedScenes(const char* raw) {
+    std::string normalized;
+    if (raw == nullptr) {
+        return normalized;
+    }
+    for (char c : std::string(raw)) {
+        if (!std::isspace(static_cast<unsigned char>(c))) {
+            normalized += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+    }
+    return normalized;
+}
+
+// Earlier builds showed this exact pair as the input example, and it could
+// end up saved as a real exclusion, which kept Link's House on the black
+// pre-rendered skybox. Clear that one untouched value once; afterwards the
+// same text can still be entered deliberately.
+inline bool NoJPEG_MigrateExampleExclusion() {
+    if (CVarGetInteger(CVAR_NOJPEG_EXCLUDED_EXAMPLE_MIGRATED_NAME, 0) != 0) {
+        return false;
+    }
+    CVarSetInteger(CVAR_NOJPEG_EXCLUDED_EXAMPLE_MIGRATED_NAME, 1);
+    if (NoJPEG_NormalizeExcludedScenes(CVarGetString(CVAR_NOJPEG_EXCLUDED_NAME, "")) != "LINKS_HOUSE,BAZAAR") {
+        return false;
+    }
+    CVarSetString(CVAR_NOJPEG_EXCLUDED_NAME, "");
+    return true;
+}
+
+inline bool NoJPEG_ExcludedScenesEmpty() {
+    return NoJPEG_NormalizeExcludedScenes(CVarGetString(CVAR_NOJPEG_EXCLUDED_NAME, "")).empty();
+}
 
 // Camera bounds strength: 0 = Lembut (loose), 1 = Normal (default,
 // shops 105 / small houses 125 / large interiors 150), 2 = Ketat (tight).
@@ -47,6 +82,38 @@ inline bool NoJPEG_2DBackgroundsDisabled() {
 inline bool NoJPEG_FixedCameraDisabled() {
     return NoJPEG_MasterEnabled() || CVarGetInteger(CVAR_ENHANCEMENT("DisableFixedCamera"), 0) != 0;
 }
+
+// The preset label is derived from the actual toggles so manual changes can
+// never leave it showing Mati while NoJPEG is on: 0 = Mati, 1 = Aman,
+// 2 = Penuh, 3 = Kustom (any other combination).
+inline int32_t NoJPEG_DerivedPreset() {
+    const bool master = NoJPEG_MasterEnabled();
+    const bool backgrounds = CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0) != 0;
+    const bool fixedCamera = CVarGetInteger(CVAR_ENHANCEMENT("DisableFixedCamera"), 0) != 0;
+    const bool minimap = CVarGetInteger(CVAR_ENHANCEMENT("MarketMinimap"), 0) != 0;
+    if (!master && !backgrounds && !fixedCamera && !minimap) {
+        return 0;
+    }
+    if (master && backgrounds && fixedCamera && minimap && NoJPEG_ExcludedScenesEmpty()) {
+        if (CVarGetInteger(CVAR_NOJPEG_CAMERA_BOUNDS_NAME, 1) == 1) {
+            return 1;
+        }
+        if (CVarGetInteger(CVAR_NOJPEG_CAMERA_BOUNDS_NAME, 1) == 0) {
+            return 2;
+        }
+    }
+    return 3;
+}
+
+inline bool NoJPEG_SyncPreset() {
+    const int32_t derived = NoJPEG_DerivedPreset();
+    if (CVarGetInteger(CVAR_NOJPEG_PRESET_NAME, 0) == derived) {
+        return false;
+    }
+    CVarSetInteger(CVAR_NOJPEG_PRESET_NAME, derived);
+    return true;
+}
+
 inline bool NoJPEG_SceneExcluded(int16_t sceneNum) {
     const char* raw = CVarGetString(CVAR_NOJPEG_EXCLUDED_NAME, "");
     if (raw == nullptr || raw[0] == '\0') {
