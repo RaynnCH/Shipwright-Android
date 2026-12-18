@@ -48,10 +48,10 @@ const ManagedValue kManaged[] = {
     { CVAR_ENHANCEMENT("SprintTiredSlowdown"), 30, 30, 20 },
     { CVAR_ENHANCEMENT("SprintStaminaBar"), 1, 1, 1 },
     { CVAR_ENHANCEMENT("SprintPose"), 1, 1, 1 },
-    { CVAR_ENHANCEMENT("SprintAnimStrength"), 100, 100, 110 },
-    { CVAR_ENHANCEMENT("SprintLean"), 30, 28, 32 },
-    { CVAR_ENHANCEMENT("SprintArmPump"), 100, 95, 110 },
-    { CVAR_ENHANCEMENT("SprintBob"), 100, 90, 105 },
+    { CVAR_ENHANCEMENT("SprintAnimStrength"), 100, 95, 100 },
+    { CVAR_ENHANCEMENT("SprintLean"), 14, 12, 16 },
+    { CVAR_ENHANCEMENT("SprintArmPump"), 100, 90, 100 },
+    { CVAR_ENHANCEMENT("SprintBob"), 75, 70, 80 },
     { CVAR_ENHANCEMENT("SprintWinded"), 1, 1, 1 },
     { CVAR_ENHANCEMENT("SprintDust"), 1, 1, 1 },
     { CVAR_ENHANCEMENT("SprintDustAmount"), 2, 1, 1 },
@@ -358,10 +358,10 @@ void RemakeRoadmap_ApplyClipSprint() {
     SetAndInit(CVAR_ENHANCEMENT("SprintStaminaSeconds"), 14);
     SetAndInit(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 4);
     SetAndInit(CVAR_ENHANCEMENT("SprintPose"), 1);
-    SetAndInit(CVAR_ENHANCEMENT("SprintAnimStrength"), 110);
-    SetAndInit(CVAR_ENHANCEMENT("SprintLean"), 32);
-    SetAndInit(CVAR_ENHANCEMENT("SprintArmPump"), 115);
-    SetAndInit(CVAR_ENHANCEMENT("SprintBob"), 105);
+    SetAndInit(CVAR_ENHANCEMENT("SprintAnimStrength"), 100);
+    SetAndInit(CVAR_ENHANCEMENT("SprintLean"), 16);
+    SetAndInit(CVAR_ENHANCEMENT("SprintArmPump"), 100);
+    SetAndInit(CVAR_ENHANCEMENT("SprintBob"), 80);
     SetAndInit(CVAR_ENHANCEMENT("SprintDust"), 1);
     SetAndInit(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
     SetAndInit(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);

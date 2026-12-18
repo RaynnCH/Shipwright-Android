@@ -753,14 +753,17 @@ extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, 
     const float strength = std::clamp(CVarGetInteger(CVAR_SPRINT_ANIM_STRENGTH, 100), 25, 150) / 100.0f;
     const float phase = PhaseForDraw();
     const float stridePct = std::clamp(CVarGetInteger(CVAR_SPRINT_STRIDE, 135), 80, 160);
-    const float leanDeg = std::clamp(CVarGetInteger(CVAR_SPRINT_LEAN, 30), 0, 45);
+    // Added on top of the run cycle's own torso pitch, so this stays modest: the total
+    // silhouette lean is roughly this plus the vanilla pitch, not this alone.
+    const float leanDeg = std::clamp(CVarGetInteger(CVAR_SPRINT_LEAN, 14), 0, 30);
 
     switch (limbIndex) {
         case PLAYER_LIMB_ROOT: {
             if (blend > 0.0f) {
                 // Root bob with a flight lift: highest mid-flight, lowest mid-stance, twice per cycle.
-                const float bob = std::clamp(CVarGetInteger(CVAR_SPRINT_BOB, 100), 0, 150) / 100.0f;
-                const float amp = 2.4f * bob * strength * (LINK_IS_ADULT ? 1.0f : 0.7f);
+                const float bob = std::clamp(CVarGetInteger(CVAR_SPRINT_BOB, 75), 0, 150) / 100.0f;
+                // Small: the run cycle's own root motion is still underneath this.
+                const float amp = 1.1f * bob * strength * (LINK_IS_ADULT ? 1.0f : 0.7f);
                 pos->y += amp * std::sin(4.0f * kPi * phase - 0.9f * kPi) * blend;
             }
             break;
@@ -770,8 +773,8 @@ extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, 
             if (blend > 0.0f) {
                 // Hips twist against the shoulders and pitch through each step.
                 const float sign = limbIndex == PLAYER_LIMB_WAIST ? 1.0f : 0.6f;
-                rot->y += (s16)(7.0f * sign * strength * std::sin(2.0f * kPi * phase) * kDegToBinang * blend);
-                rot->z += (s16)(4.0f * sign * strength * std::sin(4.0f * kPi * phase) * kDegToBinang * blend);
+                rot->y += (s16)(4.0f * sign * strength * std::sin(2.0f * kPi * phase) * kDegToBinang * blend);
+                rot->z += (s16)(2.0f * sign * strength * std::sin(4.0f * kPi * phase) * kDegToBinang * blend);
             }
             break;
         }
@@ -790,16 +793,16 @@ extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, 
             float offset = 0.0f;
             if (limbIndex == PLAYER_LIMB_L_THIGH || limbIndex == PLAYER_LIMB_R_THIGH) {
                 // Big thigh swing, biased forward; amplitude follows the stride length setting.
-                const float amp = (34.0f + 0.17f * stridePct) * strength;
-                offset = -8.0f * strength - amp * std::cos(2.0f * kPi * u) +
-                         6.0f * strength * std::sin(4.0f * kPi * u);
+                const float amp = (26.0f + 0.13f * stridePct) * strength;
+                offset = -4.0f * strength - amp * std::cos(2.0f * kPi * u) +
+                         4.0f * strength * std::sin(4.0f * kPi * u);
             } else if (limbIndex == PLAYER_LIMB_L_SHIN || limbIndex == PLAYER_LIMB_R_SHIN) {
                 // Knee: soft landing, near-straight stance, deep fold with heel kick through swing
                 // so the knee drives up toward hip height.
-                offset = strength * (16.0f - 9.0f * Pulse(u, 0.05f, 0.35f) + 98.0f * Pulse(u, 0.38f, 0.98f));
+                offset = strength * (10.0f - 6.0f * Pulse(u, 0.05f, 0.35f) + 80.0f * Pulse(u, 0.42f, 0.88f));
             } else {
                 // Foot: dorsiflexed strike, flat stance, plantarflex toe-off, toes up in swing.
-                offset = strength * (-12.0f + 52.0f * Pulse(u, 0.30f, 0.58f) - 9.0f * Pulse(u, 0.58f, 0.96f));
+                offset = strength * (-10.0f + 38.0f * Pulse(u, 0.30f, 0.58f) - 8.0f * Pulse(u, 0.58f, 0.96f));
             }
             rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
             break;
@@ -807,23 +810,24 @@ extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, 
         case PLAYER_LIMB_UPPER: {
             // Torso lean (stronger while speeding up and uphill) plus phase twist and sway; winded
             // and tired breathing heave share the same lean.
-            const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 1.2f;
-            float lean = blend * leanDeg * strength * (1.0f + 0.3f * sAccel + uphill);
+            const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 0.6f;
+            float lean = blend * leanDeg * (1.0f + 0.15f * sAccel + uphill);
             lean += winded * (6.0f + 3.0f * breath) + tired * (14.0f + 3.5f * breath);
             if (lean != 0.0f) {
                 Matrix_RotateX(lean * kPi / 180.0f, MTXMODE_APPLY);
             }
             if (blend > 0.0f) {
-                Matrix_RotateY(-11.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend,
+                Matrix_RotateY(-6.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend,
                                MTXMODE_APPLY);
-                Matrix_RotateZ(4.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend, MTXMODE_APPLY);
+                Matrix_RotateZ(2.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend, MTXMODE_APPLY);
             }
             break;
         }
         case PLAYER_LIMB_HEAD: {
             // Head stays level against the lean and bob; hangs when winded or tired.
-            float pitch = -blend * leanDeg * strength * 0.72f * (1.0f + 0.3f * sAccel);
-            pitch += -blend * 3.0f * strength * std::sin(4.0f * kPi * phase - 0.9f * kPi);
+            const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 0.6f;
+            float pitch = -blend * leanDeg * 0.95f * (1.0f + 0.15f * sAccel + uphill);
+            pitch += -blend * 1.5f * strength * std::sin(4.0f * kPi * phase - 0.9f * kPi);
             pitch += winded * (5.0f + 1.4f * breath) + tired * (13.0f + 1.7f * breath);
             rot->z += (s16)(pitch * kDegToBinang);
             break;
@@ -840,12 +844,12 @@ extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, 
             const float u = Frac(phase + (left ? 0.5f : 0.0f));
             const float pump = std::clamp(CVarGetInteger(CVAR_SPRINT_ARM_PUMP, 100), 0, 150) / 100.0f;
             if (limbIndex == PLAYER_LIMB_L_SHOULDER || limbIndex == PLAYER_LIMB_R_SHOULDER) {
-                const float offset = strength * pump * (-6.0f - 44.0f * std::cos(2.0f * kPi * u));
+                const float offset = strength * pump * (-2.0f - 30.0f * std::cos(2.0f * kPi * u));
                 rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
                 rot->y += (s16)((left ? -4.0f : 4.0f) * strength * kDegToBinang * blend); // elbows close
             } else {
                 // Elbow held near 90 degrees, flexing deeper as the hand drives up to chest height.
-                const float offset = strength * pump * (-52.0f - 20.0f * std::cos(2.0f * kPi * u));
+                const float offset = strength * pump * (-38.0f - 12.0f * std::cos(2.0f * kPi * u));
                 rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
             }
             break;
@@ -900,9 +904,32 @@ static void MigrateSprintAnimV3() {
     }
 }
 
+// One-time retune: the first animation sprint shipped with lean/bob/pump values that stacked on
+// the run cycle's own pitch and root motion and read as hunched crawling on device. Stored preset
+// values survive an APK update, so pull the old preset range down to the retuned one once.
+static void MigrateSprintAnimV4() {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("SprintAnimV4"), 0)) {
+        return;
+    }
+    CVarSetInteger(CVAR_ENHANCEMENT("SprintAnimV4"), 1);
+    if (CVarGetInteger(CVAR_SPRINT_LEAN, 14) > 20) {
+        CVarSetInteger(CVAR_SPRINT_LEAN, 16);
+    }
+    if (CVarGetInteger(CVAR_SPRINT_BOB, 75) > 90) {
+        CVarSetInteger(CVAR_SPRINT_BOB, 80);
+    }
+    if (CVarGetInteger(CVAR_SPRINT_ARM_PUMP, 100) > 105) {
+        CVarSetInteger(CVAR_SPRINT_ARM_PUMP, 100);
+    }
+    if (CVarGetInteger(CVAR_SPRINT_ANIM_STRENGTH, 100) > 105) {
+        CVarSetInteger(CVAR_SPRINT_ANIM_STRENGTH, 100);
+    }
+}
+
 static void RegisterSprint() {
     MigrateSprintRemakeV2();
     MigrateSprintAnimV3();
+    MigrateSprintAnimV4();
     ClearSprint();
     COND_HOOK(OnPlayerUpdate, SprintEnabled(), UpdateSprint);
     COND_HOOK(OnPlayDestroy, true, ClearSprint);

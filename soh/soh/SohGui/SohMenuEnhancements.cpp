@@ -2756,7 +2756,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintLean"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(0).Max(45).DefaultValue(30).Format("%d degrees").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(14).Format("%d degrees").ShowButtons(true).Tooltip(
             "How far the torso leans into the sprint. The head stays level against the lean."));
     AddWidget(path, "Arm Pump", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintArmPump"))
@@ -2768,7 +2768,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintBob"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(0).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(150).DefaultValue(75).Format("%d%%").ShowButtons(true).Tooltip(
             "How much the body rises and falls through each step, including the brief flight phase between "
             "footstrikes."));
 
