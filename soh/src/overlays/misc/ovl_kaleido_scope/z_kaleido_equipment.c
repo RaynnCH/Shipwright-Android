@@ -1,3 +1,4 @@
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "z_kaleido_scope.h"
 #include <math.h>
 #include "textures/icon_item_static/icon_item_static.h"
@@ -6,6 +7,7 @@
 #include "soh/Enhancements/enhancementTypes.h"
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "soh/Enhancements/controls/ItemAssign.h"
 
 // Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
@@ -36,8 +38,33 @@ static s16 sEquipTimer = 0;
 
 extern int gPauseLinkFrameBuffer;
 
+// The Link image is drawn from a framebuffer (gDPSetTextureImageFB replaces the tile source), so the raw memory pointer
+// handed to the first gDPSetTextureImage is never needed. Using pauseCtx->playerSegment there made the renderer's image
+// signature check read arbitrary (possibly stale or unmapped) memory, so a fixed, always readable buffer is used.
+static u8 sPauseLinkDummySource[PAUSE_EQUIP_PLAYER_WIDTH * PAUSE_EQUIP_PLAYER_HEIGHT * 2] __attribute__((aligned(16)));
+
+static bool KaleidoScope_LinkFBReady(void) {
+    return gPauseLinkFrameBuffer >= 0;
+}
+
+static u8 sPauseEquipSegmentDummy[64] __attribute__((aligned(16)));
+
+static void* KaleidoScope_EquipSegmentBaseOrDummy(void* segment) {
+    uintptr_t address = (uintptr_t)segment;
+
+    // Odd segment bases would make every segmented texture address resolve through the wrong place.
+    return ((address >= 0x10000) && ((address & 1) == 0)) ? segment : (void*)sPauseEquipSegmentDummy;
+}
+
+// Set when a Link render into the framebuffer has been queued; the oval only samples after that.
+static bool sLinkFBRendered = false;
+
 void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u32 height) {
     PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered) {
+        return;
+    }
     u8* curTexture;
     s32 vtxIndex;
     s32 textureCount;
@@ -54,7 +81,8 @@ void KaleidoScope_DrawEquipmentImage(PlayState* play, void* source, u32 width, u
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 
-    curTexture = source;
+    (void)source;
+    curTexture = sPauseLinkDummySource;
     remainingSize = width * height * 2;
     textureHeight = 4096 / (width * 2);
     textureSize = width * textureHeight * 2;
@@ -220,6 +248,24 @@ static void KaleidoScope_UpdateEquipLinkFraming(PlayState* play) {
     sEquipFramingLastFrame = play->state.frames;
 }
 
+// Equipment preview override (Glass picker): DrawPlayerWork renders Link with
+// this type/value instead of the equipped one until cleared. -1 = no preview.
+static s16 sEquipPreviewType = -1;
+static s16 sEquipPreviewValue = 0;
+
+void KaleidoScope_SetEquipPreview(s16 type, s16 value) {
+    sEquipPreviewType = type;
+    sEquipPreviewValue = value;
+}
+
+void KaleidoScope_ClearEquipPreview(void) {
+    sEquipPreviewType = -1;
+}
+
+static s16 KaleidoScope_EquipValueWithPreview(s16 type) {
+    return (sEquipPreviewType == type) ? sEquipPreviewValue : CUR_EQUIP_VALUE(type);
+}
+
 void KaleidoScope_DrawPlayerWork(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Vec3f pos;
@@ -231,7 +277,7 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
         pos.y = -130.0f;
         pos.z = -150.0f;
         scale = 0.046f;
-    } else if (CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_MASTER &&
+    } else if (KaleidoScope_EquipValueWithPreview(EQUIP_TYPE_SWORD) != EQUIP_VALUE_SWORD_MASTER &&
                !CVarGetInteger(CVAR_GENERAL("PauseMenuAnimatedLinkTriforce"), 0)) {
         pos.x = 25.0f;
         pos.y = -228.0f;
@@ -255,20 +301,40 @@ void KaleidoScope_DrawPlayerWork(PlayState* play) {
         sEquipFramingCur = sEquipFramings[EQUIP_FRAMING_DEFAULT];
     }
 
+    // Diagnostics for the "black Link oval" problem: a few lines in the log while the tabbed Equipment page is shown
+    if (KaleidoScope_IsTabbedEquipPage(pauseCtx)) {
+        static u32 sLinkDiagLast = 0;
+        static s32 sLinkDiagCount = 0;
+        if (sLinkDiagCount < 10 && (u32)(play->state.frames - sLinkDiagLast) >= 90) {
+            sLinkDiagLast = play->state.frames;
+            sLinkDiagCount++;
+            LUSLOG_INFO("LinkOval diag #%d: fb=%d seg=%p alpha=%d state=%d page=%d scale=%.4f pos=(%.1f,%.1f,%.1f) frame=%u",
+                        sLinkDiagCount, gPauseLinkFrameBuffer, pauseCtx->playerSegment, (int)pauseCtx->alpha,
+                        (int)pauseCtx->state, (int)pauseCtx->pageIndex, scale, pos.x, pos.y, pos.z,
+                        (unsigned)play->state.frames);
+        }
+    }
+
     // SOH [Port] Draw the pause Link on a separate framebuffer starting in the work buffer
+    if (!KaleidoScope_LinkFBReady() || pauseCtx->playerSegment == NULL) {
+        sLinkFBRendered = false;
+        return;
+    }
+
     OPEN_DISPS(play->state.gfxCtx);
     gsSPSetFB(WORK_DISP++, gPauseLinkFrameBuffer);
 
     rot.y = 32300 + (KaleidoScope_IsTabbedEquipPage(pauseCtx) ? sEquipFramingCur.rotAdd : 0);
     rot.x = rot.z = 0;
     Player_DrawPause(play, pauseCtx->playerSegment, &pauseCtx->playerSkelAnime, &pos, &rot, scale,
-                     SWORD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)),
-                     TUNIC_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)),
-                     SHIELD_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)),
-                     BOOTS_EQUIP_TO_PLAYER(CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)));
+                     SWORD_EQUIP_TO_PLAYER(KaleidoScope_EquipValueWithPreview(EQUIP_TYPE_SWORD)),
+                     TUNIC_EQUIP_TO_PLAYER(KaleidoScope_EquipValueWithPreview(EQUIP_TYPE_TUNIC)),
+                     SHIELD_EQUIP_TO_PLAYER(KaleidoScope_EquipValueWithPreview(EQUIP_TYPE_SHIELD)),
+                     BOOTS_EQUIP_TO_PLAYER(KaleidoScope_EquipValueWithPreview(EQUIP_TYPE_BOOTS)));
 
     gsSPResetFB(WORK_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
+    sLinkFBRendered = true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -394,7 +460,7 @@ s16 KaleidoScope_GetEquipArrowShiftInfo(bool right) {
 }
 
 // Does the player have the item/upgrade for this slot?
-static bool KaleidoScope_EquipSlotOwned(s16 slot) {
+bool KaleidoScope_EquipSlotOwned(s16 slot) {
     s16 row = slot >> 2;
     s16 col = slot & 3;
 
@@ -407,7 +473,7 @@ static bool KaleidoScope_EquipSlotOwned(s16 slot) {
     return (gBitFlags[slot - 1] & gSaveContext.inventory.equipment) != 0;
 }
 
-static bool KaleidoScope_EquipSlotEquipped(s16 slot) {
+bool KaleidoScope_EquipSlotEquipped(s16 slot) {
     s16 row = slot >> 2;
     s16 col = slot & 3;
 
@@ -611,7 +677,7 @@ static void KaleidoScope_EquipDrawPoly(PlayState* play, s16 cx, s16 cy, s16 hw, 
 // Frame of a slot: border + inner fill
 static void KaleidoScope_EquipDrawFrame(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh, bool selected,
                                         bool equipped, bool owned, u8 alpha) {
-    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // corner cut (octagon) proportional to size
+    s16 cut = (hw < hh ? hw : hh) / 2 - 3; // octagon corner cut, proportional to size
     if (cut < 5) {
         cut = 5;
     }
@@ -793,39 +859,39 @@ static void KaleidoScope_EquipDrawOvalRing(PlayState* play, s16 cx, s16 cy, s16 
 }
 
 // Link oval frame (tabbed menu): the Link framebuffer texture clipped to the ellipse + gold/brown ring.
-static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
+static void KaleidoScope_DrawEquipOvalImageAt(PlayState* play, s16 cx, s16 cy, s16 hw, s16 hh) {
     PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered || pauseCtx->playerSegment == NULL) {
+        return;
+    }
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
-    s16 cx = EQUIP_OVAL_CX;
-    s16 cy = EQUIP_OVAL_CY + pauseCtx->offsetY;
     const s32 width = PAUSE_EQUIP_PLAYER_WIDTH;
     const s32 textureHeight = 4096 / (width * 2);
 
     OPEN_DISPS(play->state.gfxCtx);
 
-    // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer), but with bilinear filtering, because the
-    // oval is much larger than the old frame.
+    // 1) Link: same sequence as DrawEquipmentImage (tile + framebuffer). Point filtering, exactly like the vanilla path:
+    // the bilinear variant left the oval black on a fresh start.
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
+    gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_POINT);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, alpha);
 
     gDPSetTileCustom(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, textureHeight, 0, G_TX_NOMIRROR | G_TX_CLAMP,
                      G_TX_NOMIRROR | G_TX_CLAMP, G_TX_NOMASK, G_TX_NOMASK, G_TX_NOLOD, G_TX_NOLOD);
-    gDPSetTextureImage(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, pauseCtx->playerSegment);
+    gDPSetTextureImage(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, sPauseLinkDummySource);
     gDPLoadSync(POLY_OPA_DISP++);
     gDPLoadTile(POLY_OPA_DISP++, G_TX_LOADTILE, 0, 0, (width - 1) << 2, (textureHeight - 1) << 2);
     gDPSetTextureImageFB(POLY_OPA_DISP++, G_IM_FMT_RGBA, G_IM_SIZ_16b, width, gPauseLinkFrameBuffer);
 
-    KaleidoScope_EquipDrawOvalFill(play, cx, cy, EQUIP_OVAL_HW, EQUIP_OVAL_HH);
+    KaleidoScope_EquipDrawOvalFill(play, cx, cy, hw, hh);
 
     // 2) Rings (flat color): dark shadow outside and a gold line over the image edge
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-    KaleidoScope_EquipDrawOvalRing(play, cx, cy, EQUIP_OVAL_HW + 6, EQUIP_OVAL_HH + 6, EQUIP_OVAL_HW + 2,
-                                   EQUIP_OVAL_HH + 2, 38, 29, 20, alpha);
-    KaleidoScope_EquipDrawOvalRing(play, cx, cy, EQUIP_OVAL_HW + 3, EQUIP_OVAL_HH + 3, EQUIP_OVAL_HW - 1,
-                                   EQUIP_OVAL_HH - 1, 164, 128, 74, alpha);
+    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 6, hh + 6, hw + 2, hh + 2, 24, 17, 11, alpha);
+    KaleidoScope_EquipDrawOvalRing(play, cx, cy, hw + 3, hh + 3, hw - 1, hh - 1, 196, 156, 88, alpha);
 
     // Restores the graphics state the rest of the page expects
     gDPPipeSync(POLY_OPA_DISP++);
@@ -834,6 +900,212 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 255, 255, 255, pauseCtx->alpha);
 
     CLOSE_DISPS(play->state.gfxCtx);
+}
+
+
+static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
+    KaleidoScope_DrawEquipOvalImageAt(play, EQUIP_OVAL_CX, EQUIP_OVAL_CY + play->pauseCtx.offsetY, EQUIP_OVAL_HW,
+                                      EQUIP_OVAL_HH);
+}
+
+// Link oval in screen units (Glass layout). Page units map to the screen as
+// sx = 160 + x * 1.03, sy = 120 - y * 1.03 (same rule as the touch hit-zones).
+// DrawPlayerWork must have run this frame; the framebuffer guard inside keeps
+// a missing render from sampling an invalid image.
+void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s32 hh) {
+    // The oval vertices live in page units under the equipment page matrix
+    // (scale 0.78, rotateY 1.57): screen = centre + page * 0.78 * 1.03.
+    // Glass must set that matrix itself; inheriting the previous page's
+    // matrix rendered Link giant and skewed.
+    const f32 factor = 0.78f * 1.03f;
+    s16 pcx = (s16)(((f32)cx - 160.0f) / factor);
+    s16 pcy = (s16)((120.0f - (f32)cy) / factor);
+    s16 phw = (s16)((f32)hw / factor);
+    s16 phh = (s16)((f32)hh / factor);
+
+    if (phw < 8 || phh < 8) {
+        return;
+    }
+    // Restore the Equipment page camera too: under the Glass camera (0,0,64)
+    // the oval projected ~3.25x and Link rendered giant/cropped.
+    KaleidoScope_SetView(&play->pauseCtx, 64.0f, 0.0f, 0.0f);
+    OPEN_DISPS(play->state.gfxCtx);
+    Matrix_Translate(-93.55f, 0.0f, 0.0f, MTXMODE_NEW);
+    Matrix_Scale(0.78f, 0.78f, 0.78f, MTXMODE_APPLY);
+    Matrix_RotateY(1.57f, MTXMODE_APPLY);
+    gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
+    CLOSE_DISPS(play->state.gfxCtx);
+    KaleidoScope_DrawEquipOvalImageAt(play, pcx, pcy, phw, phh);
+    KaleidoScope_SetView(&play->pauseCtx, 0.0f, 0.0f, 64.0f);
+}
+
+// Item id shown for an equipment slot (upgrade column included), following the
+// same rules the equipment page cursor uses.
+u16 KaleidoScope_EquipCursorItemForSlot(PlayState* play, s16 slot) {
+    s16 row = slot >> 2;
+    s16 col = slot & 3;
+    u16 item;
+
+    (void)play;
+    if (slot < 0 || slot >= 16) {
+        return PAUSE_ITEM_NONE;
+    }
+    if (col == 0) {
+        if (LINK_AGE_IN_YEARS == YEARS_CHILD) {
+            if ((row == 0) && (CUR_UPG_VALUE(UPG_BULLET_BAG) != 0)) {
+                item = ITEM_BULLET_BAG_30 + CUR_UPG_VALUE(UPG_BULLET_BAG) - 1;
+            } else {
+                item = ITEM_QUIVER_30 + sUpgradeItemOffsets[row] + CUR_UPG_VALUE(row) - 1;
+            }
+        } else {
+            if ((row == 0) && (CUR_UPG_VALUE(UPG_QUIVER) == 0)) {
+                item = ITEM_BULLET_BAG_30 + CUR_UPG_VALUE(UPG_BULLET_BAG) - 1;
+            } else {
+                item = ITEM_QUIVER_30 + sUpgradeItemOffsets[row] + CUR_UPG_VALUE(row) - 1;
+            }
+        }
+        return item;
+    }
+    item = ITEM_SWORD_KOKIRI + sEquipmentItemOffsets[slot];
+    if ((row == 0) && (col == 3)) {
+        if (gSaveContext.bgsFlag != 0) {
+            item = ITEM_HEART_PIECE_2;
+        } else if (CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
+            item = ITEM_SWORD_KNIFE;
+        }
+    }
+    return item;
+}
+
+// Commits equipping an equipment slot (sword/shield/tunic/boots), including
+// the EquipmentCanBeRemoved toggles. Callable from the old page and from
+// Glass; on success the equip timer (unk_1E4 == 7) is armed like before.
+bool KaleidoScope_EquipCommitSlot(PlayState* play, s16 slot) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    s16 row = slot >> 2;
+    s16 col = slot & 3;
+    u16 cursorItem;
+    bool skipEquip = false;
+    bool swordlessResume = false;
+
+    if (slot < 0 || slot >= 16 || col == 0) {
+        return false;
+    }
+    if (!CHECK_AGE_REQ_EQUIP(row, col)) {
+        return false;
+    }
+    cursorItem = KaleidoScope_EquipCursorItemForSlot(play, slot);
+
+    if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
+        if (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) == SWORD_TOGGLE_BOTH_AGES ||
+            (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) == SWORD_TOGGLE_CHILD) &&
+                LINK_IS_CHILD) {
+            if (row == 0 && col == CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)) {
+                Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_NONE);
+                gSaveContext.equips.buttonItems[0] = ITEM_NONE;
+                Flags_SetInfTable(INFTABLE_SWORDLESS);
+                skipEquip = true;
+                swordlessResume = true;
+            }
+        } else {
+            if (row == 0 && col == 3 && CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON &&
+                CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_MASTER)) {
+                Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_MASTER);
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
+                Flags_UnsetInfTable(INFTABLE_SWORDLESS);
+                skipEquip = true;
+            }
+        }
+
+        if (!skipEquip && row == 1 && col == CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)) {
+            Inventory_ChangeEquipment(EQUIP_TYPE_SHIELD, EQUIP_VALUE_SHIELD_NONE);
+            skipEquip = true;
+        }
+        if (!skipEquip && row == 2 && col == CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)) {
+            Inventory_ChangeEquipment(EQUIP_TYPE_TUNIC, EQUIP_VALUE_TUNIC_KOKIRI);
+            skipEquip = true;
+        }
+        if (!skipEquip && row == 3 && col == CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)) {
+            Inventory_ChangeEquipment(EQUIP_TYPE_BOOTS, EQUIP_VALUE_BOOTS_KOKIRI);
+            skipEquip = true;
+        }
+    }
+
+    if (!skipEquip) {
+        if (!CHECK_OWNED_EQUIP(row, col - 1)) {
+            return false;
+        }
+        Inventory_ChangeEquipment(row, col);
+    }
+
+    if (row == 0 && !swordlessResume) {
+        gSaveContext.infTable[29] = 0;
+        gSaveContext.equips.buttonItems[0] = cursorItem;
+
+        if ((col == 3) && (gSaveContext.bgsFlag != 0)) {
+            gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
+            gSaveContext.swordHealth = 8;
+        } else {
+            if (gSaveContext.equips.buttonItems[0] == ITEM_HEART_PIECE_2) {
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
+            }
+            if ((gSaveContext.equips.buttonItems[0] == ITEM_SWORD_BGS) && (gSaveContext.bgsFlag == 0) &&
+                CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
+                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KNIFE;
+            }
+        }
+    }
+    if (row == 0) {
+        Interface_LoadItemIcon1(play, 0);
+    }
+
+    Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    pauseCtx->unk_1E4 = 7;
+    sEquipTimer = 10;
+    return true;
+}
+
+// Advances the equip timer armed by KaleidoScope_EquipCommitSlot. The old page
+// ticks it inside its draw; Glass ticks it from its input update instead.
+void KaleidoScope_EquipTimerTick(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+
+    if (pauseCtx->unk_1E4 == 7 && pauseCtx->pageIndex == PAUSE_EQUIP) {
+        if (sEquipTimer > 0) {
+            sEquipTimer--;
+        }
+        if (sEquipTimer == 0) {
+            pauseCtx->unk_1E4 = 0;
+        }
+    }
+}
+
+// Assignable equipment (shield/tunic/boots) slot id for the assignment model,
+// or -1 when the equipment slot cannot be assigned to a button.
+s16 KaleidoScope_EquipAssignableSlot(u16 item) {
+    switch (item) {
+        case ITEM_TUNIC_KOKIRI:
+            return SLOT_TUNIC_KOKIRI;
+        case ITEM_TUNIC_GORON:
+            return SLOT_TUNIC_GORON;
+        case ITEM_TUNIC_ZORA:
+            return SLOT_TUNIC_ZORA;
+        case ITEM_BOOTS_KOKIRI:
+            return SLOT_BOOTS_KOKIRI;
+        case ITEM_BOOTS_IRON:
+            return SLOT_BOOTS_IRON;
+        case ITEM_BOOTS_HOVER:
+            return SLOT_BOOTS_HOVER;
+        case ITEM_SHIELD_DEKU:
+            return SLOT_SHIELD_DEKU;
+        case ITEM_SHIELD_HYLIAN:
+            return SLOT_SHIELD_HYLIAN;
+        case ITEM_SHIELD_MIRROR:
+            return SLOT_SHIELD_MIRROR;
+        default:
+            return -1;
+    }
 }
 
 void KaleidoScope_DrawEquipment(PlayState* play) {
@@ -1215,174 +1487,41 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
             sEquipTimer = 10;
         }
 
-        u16 buttonsToCheck = BTN_A | BTN_CLEFT | BTN_CDOWN | BTN_CRIGHT;
-        if (RemakeControls_DpadEquipsActive() &&
-            (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP))) {
-            buttonsToCheck |= BTN_DDOWN | BTN_DLEFT | BTN_DRIGHT;
-            // D-Pad up is reserved for Navi in modern mode
-            if (!RemakeControls_IsEnabled()) {
-                buttonsToCheck |= BTN_DUP;
-            }
-        }
+        // A equips; assignment presses follow the single assignment model
+        // (ItemAssign.h), so carrier buttons never assign in RemakeControls.
+        // A Controller HUD style enables its assignable D-pad targets too.
+        bool dpadAssign = (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
+                          (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) ||
+                           CHECK_BTN_ALL(input->cur.button, BTN_CUP));
+        s32 assignTarget = ItemAssign_TargetForPress(input->press.button, dpadAssign);
+        bool pressA = CHECK_BTN_ALL(input->press.button, BTN_A);
 
         if ((pauseCtx->cursorSpecialPos == 0) && (cursorItem != PAUSE_ITEM_NONE) && (pauseCtx->state == 6) &&
-            (pauseCtx->unk_1E4 == 0) && CHECK_BTN_ANY(input->press.button, buttonsToCheck) &&
-            (pauseCtx->cursorX[PAUSE_EQUIP] != 0)) {
+            (pauseCtx->unk_1E4 == 0) && (pressA || assignTarget >= 0) && (pauseCtx->cursorX[PAUSE_EQUIP] != 0)) {
 
-            if (CHECK_AGE_REQ_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP])) {
-                if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
-
-                    // #Region SoH [Enhancements]
-                    // Allow Link to remove his equipment from the equipment subscreen by toggling on/off
-                    // Shields will be un-equipped entirely, and tunics/boots will revert to Kokiri Tunic/Kokiri Boots
-                    // Only BGS/Giant's Knife is affected, and it will revert to Master Sword.
-
-                    // If we have the feature toggled on
-                    if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentCanBeRemoved"), 0)) {
-
-                        if (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) ==
-                                SWORD_TOGGLE_BOTH_AGES ||
-                            (CVarGetInteger(CVAR_ENHANCEMENT("SwordToggle"), SWORD_TOGGLE_NONE) ==
-                             SWORD_TOGGLE_CHILD) &&
-                                LINK_IS_CHILD) {
-                            // If we're on the "swords" section of the equipment screen AND we're on a
-                            // currently-equipped sword
-                            if (pauseCtx->cursorY[PAUSE_EQUIP] == 0 &&
-                                pauseCtx->cursorX[PAUSE_EQUIP] == CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD)) {
-                                Inventory_ChangeEquipment(EQUIP_TYPE_SWORD, EQUIP_VALUE_SWORD_NONE);
-                                gSaveContext.equips.buttonItems[0] = ITEM_NONE;
-                                Flags_SetInfTable(INFTABLE_SWORDLESS);
-                                goto RESUME_EQUIPMENT_SWORD; // Skip to here so we don't re-equip it
-                            }
-                        } else {
-                            // If we're on the "swords" section of the equipment screen AND we're on a
-                            // currently-equipped BGS/Giant's Knife
-                            if (pauseCtx->cursorY[PAUSE_EQUIP] == 0 && pauseCtx->cursorX[PAUSE_EQUIP] == 3 &&
-                                CUR_EQUIP_VALUE(EQUIP_TYPE_SWORD) == EQUIP_VALUE_SWORD_BIGGORON &&
-                                CHECK_OWNED_EQUIP(EQUIP_TYPE_SWORD,
-                                                  EQUIP_INV_SWORD_MASTER)) { // And we have the Master Sword
-                                Inventory_ChangeEquipment(
-                                    EQUIP_TYPE_SWORD,
-                                    EQUIP_VALUE_SWORD_MASTER); // "Unequip" it by equipping Master Sword
-                                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_MASTER;
-                                Flags_UnsetInfTable(INFTABLE_SWORDLESS);
-                                goto RESUME_EQUIPMENT_SWORD; // Skip to here so we don't re-equip it
-                            }
-                        }
-
-                        // If we're on the "shields" section of the equipment screen AND we're on a currently-equipped
-                        // shield
-                        if (pauseCtx->cursorY[PAUSE_EQUIP] == 1 &&
-                            pauseCtx->cursorX[PAUSE_EQUIP] == CUR_EQUIP_VALUE(EQUIP_TYPE_SHIELD)) {
-                            Inventory_ChangeEquipment(EQUIP_TYPE_SHIELD, EQUIP_VALUE_SHIELD_NONE); // Unequip it
-                            goto RESUME_EQUIPMENT; // Skip to here so we don't re-equip it
-                        }
-
-                        // If we're on the "tunics" section of the equipment screen AND we're on a currently-equipped
-                        // tunic
-                        if (pauseCtx->cursorY[PAUSE_EQUIP] == 2 &&
-                            pauseCtx->cursorX[PAUSE_EQUIP] == CUR_EQUIP_VALUE(EQUIP_TYPE_TUNIC)) {
-                            Inventory_ChangeEquipment(
-                                EQUIP_TYPE_TUNIC, EQUIP_VALUE_TUNIC_KOKIRI); // "Unequip" it (by equipping Kokiri Tunic)
-                            goto RESUME_EQUIPMENT;                           // Skip to here so we don't re-equip it
-                        }
-
-                        // If we're on the "boots" section of the equipment screen AND we're on currently-equipped boots
-                        if (pauseCtx->cursorY[PAUSE_EQUIP] == 3 &&
-                            pauseCtx->cursorX[PAUSE_EQUIP] == CUR_EQUIP_VALUE(EQUIP_TYPE_BOOTS)) {
-                            Inventory_ChangeEquipment(
-                                EQUIP_TYPE_BOOTS, EQUIP_VALUE_BOOTS_KOKIRI); // "Unequip" it (by equipping Kokiri Boots)
-                            goto RESUME_EQUIPMENT;                           // Skip to here so we don't re-equip it
-                        }
-                    }
-
-                    if (CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) {
-                        Inventory_ChangeEquipment(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP]);
-                    } else {
-                        goto EQUIP_FAIL;
-                    }
-
-                RESUME_EQUIPMENT:
-                    if (pauseCtx->cursorY[PAUSE_EQUIP] == 0) {
-                        gSaveContext.infTable[29] = 0;
-                        gSaveContext.equips.buttonItems[0] = cursorItem;
-
-                        if ((pauseCtx->cursorX[PAUSE_EQUIP] == 3) && (gSaveContext.bgsFlag != 0)) {
-                            gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
-                            gSaveContext.swordHealth = 8;
-                        } else {
-                            if (gSaveContext.equips.buttonItems[0] == ITEM_HEART_PIECE_2) {
-                                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_BGS;
-                            }
-                            if ((gSaveContext.equips.buttonItems[0] == ITEM_SWORD_BGS) && (gSaveContext.bgsFlag == 0) &&
-                                CHECK_OWNED_EQUIP_ALT(EQUIP_TYPE_SWORD, EQUIP_INV_SWORD_BROKENGIANTKNIFE)) {
-                                gSaveContext.equips.buttonItems[0] = ITEM_SWORD_KNIFE;
-                            }
-                        }
-                    RESUME_EQUIPMENT_SWORD:
-                        Interface_LoadItemIcon1(play, 0);
-                    }
-
-                    Audio_PlaySfxGeneral(NA_SE_SY_DECIDE, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+            if (pressA) {
+                if (!KaleidoScope_EquipCommitSlot(play, pauseCtx->cursorPoint[PAUSE_EQUIP])) {
+                    Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
                                          &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-                    pauseCtx->unk_1E4 = 7;
-                    sEquipTimer = 10;
-                } else if (CVarGetInteger(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"), 0) != 0) {
-                    // Only allow assigning shield, tunic and boots to c-buttons
-                    if (pauseCtx->cursorY[PAUSE_EQUIP] > 0) {
-                        if (CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) {
-                            u16 slot = 0;
-                            switch (cursorItem) {
-                                case ITEM_TUNIC_KOKIRI:
-                                    slot = SLOT_TUNIC_KOKIRI;
-                                    break;
-                                case ITEM_TUNIC_GORON:
-                                    slot = SLOT_TUNIC_GORON;
-                                    break;
-                                case ITEM_TUNIC_ZORA:
-                                    slot = SLOT_TUNIC_ZORA;
-                                    break;
-                                case ITEM_BOOTS_KOKIRI:
-                                    slot = SLOT_BOOTS_KOKIRI;
-                                    break;
-                                case ITEM_BOOTS_IRON:
-                                    slot = SLOT_BOOTS_IRON;
-                                    break;
-                                case ITEM_BOOTS_HOVER:
-                                    slot = SLOT_BOOTS_HOVER;
-                                    break;
-                                case ITEM_SHIELD_DEKU:
-                                    slot = SLOT_SHIELD_DEKU;
-                                    break;
-                                case ITEM_SHIELD_HYLIAN:
-                                    slot = SLOT_SHIELD_HYLIAN;
-                                    break;
-                                case ITEM_SHIELD_MIRROR:
-                                    slot = SLOT_SHIELD_MIRROR;
-                                    break;
-                                default:
-                                    break;
-                            }
-                            if (GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, slot, cursorItem)) {
-                                KaleidoScope_SetupItemEquip(play, cursorItem, slot,
-                                                            pauseCtx->equipVtx[cursorSlot * 4].v.ob[0] * 10,
-                                                            pauseCtx->equipVtx[cursorSlot * 4].v.ob[1] * 10);
-                            }
-                        } else {
-                            Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                                 &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-                        }
-                    }
                 }
-            } else {
-            EQUIP_FAIL:
-                if (CHECK_BTN_ALL(input->press.button, BTN_A)) {
-                    Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
-                } else if ((CVarGetInteger(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"), 0) != 0) &&
-                           (pauseCtx->cursorY[PAUSE_EQUIP] > 1)) {
-                    Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
-                                         &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+            } else if (CVarGetInteger(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"), 0) != 0) {
+                // Only allow assigning shield, tunic and boots to buttons
+                if (pauseCtx->cursorY[PAUSE_EQUIP] > 0) {
+                    if (CHECK_AGE_REQ_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP]) &&
+                        CHECK_OWNED_EQUIP(pauseCtx->cursorY[PAUSE_EQUIP], pauseCtx->cursorX[PAUSE_EQUIP] - 1)) {
+                        s16 slot = KaleidoScope_EquipAssignableSlot(cursorItem);
+
+                        if (slot >= 0 &&
+                            GameInteractor_Should(VB_EQUIP_ITEM_TO_C_BUTTON, true, play, slot, cursorItem)) {
+                            KaleidoScope_SetupItemEquipToTarget(
+                                play, assignTarget, cursorItem, slot,
+                                pauseCtx->equipVtx[cursorSlot * 4].v.ob[0] * 10,
+                                pauseCtx->equipVtx[cursorSlot * 4].v.ob[1] * 10);
+                        }
+                    } else {
+                        Audio_PlaySfxGeneral(NA_SE_SY_ERROR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+                    }
                 }
             }
         }
@@ -1560,19 +1699,21 @@ void KaleidoScope_DrawEquipment(PlayState* play) {
     }
 
     // gSPInvalidateTexCache(POLY_OPA_DISP++, 0);
-    gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->iconItemSegment);
+    gSPInvalidateTexCache(POLY_OPA_DISP++, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItemSegment));
     // gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->iconItem24Segment);
-    gSPInvalidateTexCache(POLY_OPA_DISP++, pauseCtx->nameSegment);
+    gSPInvalidateTexCache(POLY_OPA_DISP++, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->nameSegment));
 
     // gSPSegment(POLY_OPA_DISP++, 0x07, pauseCtx->playerSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x08, pauseCtx->iconItemSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x09, pauseCtx->iconItem24Segment);
-    gSPSegment(POLY_OPA_DISP++, 0x0A, pauseCtx->nameSegment);
-    gSPSegment(POLY_OPA_DISP++, 0x0B, play->interfaceCtx.mapSegment);
+    gSPSegment(POLY_OPA_DISP++, 0x08, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItemSegment));
+    gSPSegment(POLY_OPA_DISP++, 0x09, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->iconItem24Segment));
+    gSPSegment(POLY_OPA_DISP++, 0x0A, KaleidoScope_EquipSegmentBaseOrDummy(pauseCtx->nameSegment));
+    gSPSegment(POLY_OPA_DISP++, 0x0B, KaleidoScope_EquipSegmentBaseOrDummy(play->interfaceCtx.mapSegment));
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
 
     Gfx_SetupDL_42Opa(play->state.gfxCtx);
-    if (tabbedLayout) {
+    if (!KaleidoScope_LinkFBReady() || !sLinkFBRendered || pauseCtx->playerSegment == NULL) {
+        // framebuffer missing or not rendered yet: draw nothing for Link instead of sampling an invalid image
+    } else if (tabbedLayout) {
         KaleidoScope_DrawEquipOvalImage(play);
     } else {
         KaleidoScope_DrawEquipmentImage(play, pauseCtx->playerSegment, PAUSE_EQUIP_PLAYER_WIDTH,
