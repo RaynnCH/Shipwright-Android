@@ -1,112 +1,178 @@
 **English** | [Bahasa Indonesia](README.id.md)
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/shiptitle.darkmode.png">
+    <img alt="Ship of Harkinian" src="./docs/shiptitle.lightmode.png">
+  </picture>
+</p>
+
 # Ship of Harkinian: Android + ReDemake features
 
-An Android port of [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright) (the PC port of *Ocarina of Time*) with remake-style controls, a Sprint system and a touch-friendly interface.
+An Android port of [Ship of Harkinian](https://github.com/HarbourMasters/Shipwright) (the PC port of *The Legend of Zelda: Ocarina of Time*) with remake-style controls, a Sprint system, microphone ocarina, a quest Journal and a touch-friendly interface.
 
-* Package: `com.raynnch.soh` (arm64-v8a)
-* Data folder: `/storage/emulated/0/SOHR`
-* Based on [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) `9.3.1-android.4`
-* Remake-style features follow [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake)
-* English UI by default
+| | |
+| - | - |
+| Package | `com.raynnch.soh` (arm64-v8a) |
+| Data folder | `/storage/emulated/0/SOHR` |
+| Android base | [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) |
+| Upstream game | [HarbourMasters/Shipwright](https://github.com/HarbourMasters/Shipwright) + [Kenix3/libultraship](https://github.com/Kenix3/libultraship) |
+| Remake-style design | follows [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake) |
+| Renderer | OpenGL ES (no Vulkan backend yet) |
 
-> **Status: beta.** Every change is built by GitHub Actions and checked by the author on one Android device only. Some parts (the pause screen icons, other screen ratios) are still untested. Expect bugs and please report them.
+> **Status: beta.** Builds are produced by GitHub Actions and checked by the author on one Android device. Expect bugs, and please report them with your device model, Android version, the branch/build you used, and what you were doing when the problem happened.
 >
-> The pictures below are **illustrations** drawn for this README, not in-game screenshots.
+
+
+## Which branch should I use?
+
+| Branch | What it is | Who it is for |
+| - | - | - |
+| `main` | The Android port with the ReDemake features described below | Most players |
+| `build/gameplay-overhaul` | Gameplay and language work being prepared for `main` | Testers |
+| `build/native-touch-pause` | **Experimental**: native touch pause, the standalone ReDemake Glass pause layout, a single item-assignment model and the redesigned ocarina panel | Testers who want the newest pause/touch work and can report problems |
+| `build/**` | Other work-in-progress branches; CI builds them automatically | Developers/testers |
+
+Experimental branches can change or break between builds. Keep a backup of your save files before testing them.
+
+## Screenshots
+
+<!-- TODO: add final screenshots here (gameplay HUD, touch layout, pause menu, ocarina) once the current polish pass is finished. Put the files in docs/images/ and reference them relative to this README. -->
+
+Screenshots will be added here once the current interface polish pass is finished.
 
 ## Features
 
-All of them live in the new **ReDemake** tab of the menu (next to Enhancements).
+Most custom features live in the **ReDemake** tab of the in-game menu (next to Enhancements). Touch options live in **Settings > Touch Controls**.
 
-### Modern Item Switching (ReDemake > Controls)
-Remake-style item controls, on by default.
+### Modern Item Switching (quick switch)
 
-![Corner item](docs/images/hud-corner-item.png)
+Remake-style item controls, on by default (**ReDemake > Controls**).
 
-* The focused item is shown in the top-right corner with the button that opens the list (above) and the button that uses it (below).
-* Hold LB or RB to pause the game and open the item list, tap LB / RB (or D-Pad left / right) to pick, release to close.
-* Press RT to use the item, Y to jump, X to attack.
+* The focused item is shown in the corner of the HUD with the button that opens the item list and the button that uses it.
+* Hold LB/RB to open the item list, tap LB/RB (or D-Pad left/right) to move through it, and release to close.
+* Press RT to use the focused item, Y to jump and X to attack in the ReDemake layout.
+* Extra item slots can be assigned to the D-Pad, so important items (for example the ocarina or a bottle) stay in a fixed place.
 * Button names follow your controller: RB/RT (Xbox), R1/R2 (PlayStation), R/ZR (Nintendo).
 * A full in-game guide with the button table is in **ReDemake > Controls**.
 
-![Gamepad layout](docs/images/controls-xbox.png)
+### Touch controls
 
-*Illustration only. In the game X (Square) attacks and Y (Triangle) jumps.*
+Built for playing on the phone screen, not just emulating a controller (**Settings > Touch Controls**).
 
-### Button Icon Style (Settings > Controls)
-Changes the button pictures in the game. Choose **Original (N64)**, **Xbox**, **PlayStation**, **Switch** or **ReDemake**.
+* Integrated styles (N64, GameCube, Modern and ReDemake) with live item icons on the buttons.
+* Layout editor: move and resize buttons, floating sticks, swipe to look, camera gestures.
+* **Modern-Xbox Preset** puts the same layout as the gamepad preset on the touch buttons.
+* Manual Jump, extra D-Pad item slots and **Reset Touch Controls To Defaults**.
+* The Classic style is kept for players who prefer the older overlay.
 
-* Applies to the HUD attack and action circles, the button icons in dialogs, the ocarina notes, the file select prompts and the pause screen prompts and page keys.
-* Xbox shows A / B, PlayStation shows cross / circle, Switch shows B / A as the confirm and back buttons.
-* **ReDemake** uses light keys with dark letters and has its own **ReDemake Icon Layout** (Default, Xbox, PlayStation, Switch), with X (Square) for attack and Y (Triangle) for jump.
-* The attack and action circles always follow the gamepad button that is really bound.
-* Not drawn yet: the Navi icon scale, text pictures in other languages (file select is English only).
+### Pause menu and Journal
 
-### Sprint (ReDemake > Sprint)
-A configurable sprint with its own menu.
+
+* **Tabbed pause menu** in the style of the remake: Collection, Equipment, Items, Map and Journal (off by default; enable it in the ReDemake tab).
+* **Journal / Quest Log** tracks your current objective and side quests, so you do not need to remember where the game sent you.
+* Save, Load and Settings are reachable from the pause menu.
+* Experimental (`build/native-touch-pause`): tap items, equipment, tabs and Save/Load directly, contextual Back/Confirm buttons, and the dark blurred **ReDemake Glass** pause layout with gold-ring chips that match the touch buttons, Link shown in Equipment, and an ocarina song list with note glyphs.
+
+### Microphone Ocarina
+
+* Play ocarina notes by humming or singing into the microphone, instead of pressing note buttons.
+* **Ocarina Song Menu** lists the songs you have learned and their note sequences (D-Pad Down while the ocarina is out on `main`; D-Pad Up on the experimental branch, where Back/B always puts the ocarina away).
+* If the microphone does not react, check the Android microphone permission for the app and try a quieter room; humming a steady pitch works better than whistling.
+
+### Sprint
+
+A configurable sprint with its own menu (**ReDemake > Sprint**).
 
 * Three modes: toggle, hold, or hold A after a roll.
-* Top speed, speed-up and slow-down time, start sensitivity, slopes that change speed.
-* Optional stamina with three displays: original bar under the magic meter, a Breath of the Wild style ring beside Link's head, or a Skyward Sword style wheel at his feet.
-* Animation: forward lean (harder while speeding up and uphill), heavier breathing after a long sprint, and a tired animation with slowdown when stamina runs out.
-* Effects: kicked-up dust that follows the ground, wider field of view, footstep intensity.
-* Can be blocked while targeting, with the shield up or while carrying something. Works with Bunny Hood and Speed Modifier.
+* Top speed, speed-up/slow-down time, start sensitivity, and slopes that change speed.
+* Optional stamina with three displays: the original bar under the magic meter, a ring beside Link's head, or a wheel at his feet.
+* Forward lean, heavier breathing after a long sprint, and a tired animation when stamina runs out.
+* Kicked-up dust, wider field of view and footstep intensity options.
+* Can be blocked while targeting, shielding or carrying something. Works with the Bunny Hood and Speed Modifier.
 
-![Stamina styles](docs/images/stamina-styles.png)
+### Button Icon Style
 
-### More in the ReDemake tab
-* **Tabbed pause menu** in the style of the remake (off by default; the Link preview can start black on OpenGL).
+Changes the button pictures shown in game (**Settings > Controls**): **Original (N64)**, **Xbox**, **PlayStation**, **Switch** or **ReDemake**.
+
+* Applies to the HUD attack/action circles, dialog button icons, ocarina notes, file-select prompts and pause prompts.
+* Xbox shows A/B, PlayStation shows cross/circle, Switch shows B/A as confirm/back.
+* **ReDemake** uses light keys with dark letters and has its own **ReDemake Icon Layout** (Default, Xbox, PlayStation, Switch).
+
+### More
+
 * **Third Person Aim** for the slingshot and bow, with reticle, aim assist and camera options.
-* **Microphone Ocarina**: play notes by humming or singing, plus an **Ocarina Song Menu** (D-Pad Down while the ocarina is out).
+* **Bahasa Indonesia** text option for menus, Journal and messages, alongside the original languages.
+* All the usual Ship of Harkinian enhancements, cheats, randomizer support and mod loading (`.o2r` packs) from upstream.
 
-![Menu](docs/images/menu-redemake-tab.png)
+## Install guide
 
-### Touch controls (Settings > Touch Controls)
-* Sections: Look, Buttons, Sticks, Presets, Camera Gestures, Other.
-* Integrated touch styles with live item icons, a layout editor, floating sticks and swipe to look.
-* **Modern-Xbox Preset** puts the same layout as the gamepad on the touch buttons.
-* Manual Jump, extra D-Pad item slots, and a **Reset Touch Controls To Defaults** button.
+1. Download the APK from the latest successful run of the **Android Build** workflow (GitHub **Actions** tab, artifact `soh-android-armv64-apk`) and install it. You may need to allow installing apps from your browser/file manager.
+2. You must provide your own legally obtained copy of *Ocarina of Time*. This project does not include any copyrighted game assets, and it will not work without your own copy.
+3. On first launch, follow the setup prompts and select your game copy. Game data is kept in `/storage/emulated/0/SOHR`; grant the storage permission the app asks for so it can read and write there.
 
-## Install
+   That permission is Android's **All files access** (`MANAGE_EXTERNAL_STORAGE`). It is needed because the data folder lives in shared storage, outside the app's private sandbox: that is what lets your saves, settings, mods (`.o2r` packs), texture packs and logs survive uninstalling/reinstalling the APK, and lets you copy files in and out with a file manager or USB. Android's scoped-storage rules do not give an app direct path access to a shared folder like `/storage/emulated/0/SOHR` without it. If you deny it, setup cannot extract the game data and saves/settings cannot be written. The app only uses it for its own data folder; see also the comment next to the permission in `Android/app/src/main/AndroidManifest.xml`.
+4. Start the game once so the assets are extracted, then open the menu:
+   * Gamepad players: **ReDemake > Controls > Gamepad Layout Preset**.
+   * Touch players: **Settings > Touch Controls > Modern-Xbox Preset**, then adjust the layout to your hands.
+5. Optional: enable the tabbed pause menu and the Journal in the **ReDemake** tab, and set your language in Settings.
 
-1. Download the APK from the latest successful run of the **Android Build** workflow (Actions tab, artifact `soh-android-armv64-apk`) and install it.
-2. You must provide your own legally obtained copy of *Ocarina of Time*. The game does not include any copyrighted assets. Follow the prompts in the app, and keep your files in `/storage/emulated/0/SOHR`.
-3. Open the menu and look at the **ReDemake** tab. Press **Gamepad Layout Preset** (Controls) if you use a gamepad, or **Modern-Xbox Preset** (Settings > Touch Controls) for the touch screen.
+### Updating
+
+Install the new APK over the old one; your data folder and saves stay in place. If an update changes settings or controls, check the ReDemake tab and Touch Controls presets again. Back up `/storage/emulated/0/SOHR` before testing experimental branches.
+
+## Controls at a glance
+
+| Action | Gamepad (ReDemake layout) | Touch |
+| - | - | - |
+| Move / camera | Left stick / right stick | Left stick / swipe or right stick |
+| Attack | X | Attack button |
+| Jump | Y | Jump button |
+| Use focused item | RT | Item button |
+| Item list (quick switch) | Hold LB/RB, tap to move, release | Item buttons / D-Pad slots |
+| Target / shield | Z / R (layout dependent) | Target / shield buttons |
+| Pause | Start | Pause button |
+| Back / confirm | B / A (follows icon style) | Back / Confirm in menus |
+
+Exact bindings can be changed in Settings; the in-game guide in **ReDemake > Controls** always shows the current table for your controller.
+
+## Troubleshooting
+
+* **The game asks for files on every launch** — make sure the data folder `/storage/emulated/0/SOHR` exists, the app has storage permission, and setup finished extracting before you closed the app.
+* **Black Link preview in the tabbed pause Equipment tab** — known OpenGL issue when the game has just started; reopening the pause menu usually fixes it.
+* **Heavy slowdown with HD texture packs, especially outdoors** — only OpenGL ES is available (no Vulkan yet), and some GPU drivers handle large texture uploads poorly. Lower the texture pack resolution or disable the pack in that area.
+* **Microphone ocarina does not hear me** — grant the microphone permission, hold the phone closer, and hum a steady note. Speaker feedback can confuse detection; headphones help.
+* **Touch buttons cover the pause menu / a popup cannot be tapped** — update to the latest build first; if it still happens, note the touch style you use and report it.
+* **Force close** — note the branch/build, the screen you were on, and attach the newest log/crash files from the data folder if they exist. A short screen recording helps a lot.
+* **Open Map has no button in the ReDemake gamepad layout** — Back/View is the shield there; bind Open Map to a free button in Settings.
 
 ## Known issues
-* Tested on one Android device only. The pause screen icons and other screen ratios are not tested yet.
-* With the tabbed pause menu on OpenGL, Link's preview in the Equipment tab can be black when the game starts.
-* Only the OpenGL ES renderer is available. There is no Vulkan backend.
-* Point lights, shadows and color grading were removed from this branch. They need more work on OpenGL ES.
-* In the ReDemake gamepad layout the Back / View button is the shield, so Open Map has no button until you bind one.
 
-## Branches
-* `main`: base Android port.
-* `build/gameplay-overhaul`: the ReDemake tab, Sprint, Modern Item Switching, Button Icon Style.
-* `build/touch-menu`: touch menu work, not merged yet.
-* `build/**` branches are built automatically by CI.
+* Tested on one Android device only; other screen ratios and GPU drivers may behave differently.
+* Only the OpenGL ES renderer is available. There is no Vulkan backend.
+* Point lights, shadows and color grading from upstream need more work on OpenGL ES and are not available in this port.
+* The experimental Glass pause and native touch pause are still being polished (layout, map and icon sharpness); use `main` if you want the most stable build.
 
 ## Building
-See the [building instructions](docs/BUILDING.md). CI builds are defined in `.github/workflows/android-build.yml`.
 
-## Sources
+See the [building instructions](docs/BUILDING.md). CI builds are defined in `.github/workflows/android-build.yml`; `build/**` branches are built automatically.
+
+## Sources and credits
+
 This project is made of three parts:
 
 | Part | Source |
 | - | - |
 | Game | [HarbourMasters/Shipwright](https://github.com/HarbourMasters/Shipwright) (Ship of Harkinian) and [Kenix3/libultraship](https://github.com/Kenix3/libultraship) |
-| Android port (base) | [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports), release `9.3.1-android.4` |
-| Custom addon by Raynn | This repository, [RaynnCH/Shipwright-Android](https://github.com/RaynnCH/Shipwright-Android): the ReDemake tab, Modern Item Switching, Sprint, Button Icon Style and the touch menu work. The code is in `soh/soh/Enhancements/RemakeControls`, `soh/soh/SohGui` and the build patches in `patches/` |
+| Android port (base) | [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) |
+| Custom addon by Raynn | This repository, [RaynnCH/Shipwright-Android](https://github.com/RaynnCH/Shipwright-Android): the ReDemake tab, Modern Item Switching, Sprint, Button Icon Style, touch controls, Journal, microphone ocarina and pause work |
 
-The remake-style features follow [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake).
-
-## Credits
 * [Harbour Masters](https://github.com/HarbourMasters/Shipwright) and every contributor to Ship of Harkinian and [libultraship](https://github.com/Kenix3/libultraship)
 * [linkzenic](https://github.com/linkzenic/Shipwright-Ports) for the Android port this is based on
 * [BluetufieBugado](https://github.com/BluetufieBugado/Shipwright-ReDemake) for ReDemake, the idea and design of the remake-style features
 * Full list: [docs/CREDITS.md](docs/CREDITS.md)
 
-This project is not affiliated with Nintendo. Please do not use it for piracy.
+There is no `LICENSE` file at the root of this repository, and none is added here: the upstream projects do not ship one either, so labelling this repository with a license of its own (for example MIT) would misrepresent code that is mostly theirs. Each part remains under the terms of its original authors — see [NOTICE.md](NOTICE.md) for where every part came from, and the upstream repositories for their terms. This project is not affiliated with Nintendo. Please do not use it for piracy — bring your own legally obtained copy of the game.
 
 <a href="https://github.com/Kenix3/libultraship/">
   <picture>

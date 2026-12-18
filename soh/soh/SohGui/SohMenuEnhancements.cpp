@@ -1,4 +1,7 @@
 ﻿#include "SohMenu.h"
+#include "SohGui.hpp"
+#include "soh/SohGui/UIWidgets.hpp"
+#include <cctype>
 #include <soh/Enhancements/enhancementTypes.h>
 #include "soh/Enhancements/SwitchAge.h"
 #include "soh/Enhancements/AdultMasks.h"
@@ -51,6 +54,18 @@ static std::map<int32_t, const char*> bunnyHoodEffectMap = {
     { BUNNY_HOOD_VANILLA, "Vanilla" },
     { BUNNY_HOOD_FAST, "Faster Run" },
     { BUNNY_HOOD_FAST_AND_JUMP, "Faster + Longer Jump" },
+};
+
+static const std::map<int32_t, const char*> nojpegPresetMap = {
+    { 0, "Mati (Off)" },
+    { 1, "Aman (Safe)" },
+    { 2, "Penuh (Full)" },
+};
+
+static const std::map<int32_t, const char*> nojpegCameraBoundsMap = {
+    { 0, "Lembut (Loose)" },
+    { 1, "Normal" },
+    { 2, "Ketat (Tight)" },
 };
 
 static const std::map<int32_t, const char*> dekuStickCheat = {
@@ -771,6 +786,40 @@ void SohMenu::AddMenuEnhancements() {
         .RaceDisable(false)
         .Options(CheckboxOptions().Tooltip("Disables the sword trail effect when swinging Link's sword. Useful when "
                                            "using mods that replace Link's sword model."));
+    // NoJPEG submenu: every NoJPEG setting lives here, not scattered
+    // across Graphics. Legacy CVars are unchanged so existing configs
+    // keep working.
+    AddWidget(path, "NoJPEG", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "NoJPEG Preset", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("NoJPEGPreset"))
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) {
+            const int32_t preset = CVarGetInteger(CVAR_ENHANCEMENT("NoJPEGPreset"), 0);
+            if (preset == 0) { // Mati
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEG"), 0);
+            } else { // Aman / Penuh
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEG"), 1);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("3DSceneRender"), 1);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 1);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 1);
+                CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), preset == 2 ? 0 : 1);
+            }
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
+        .Options(ComboboxOptions()
+                     .ComboMap(nojpegPresetMap)
+                     .DefaultIndex(0)
+                     .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on with Normal camera bounds. "
+                              "Penuh: NoJPEG on with Lembut (looser) camera bounds.\n"
+                              "Only NoJPEG settings are changed; other Graphics settings are untouched."));
+    AddWidget(path, "NoJPEG Mode (3D Interiors)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("NoJPEG"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "One toggle for 3D interiors: disables 2D pre-rendered backgrounds AND the fixed camera in "
+            "houses, shops and the Market. REQUIRES a mod that provides 3D backdrops for these areas "
+            "(e.g. a 3D background pack in the mods folder); without one, rooms will look empty.\n"
+            "Requires Scene Change to alter."));
     AddWidget(path, "Disable 2D Pre-Rendered Scenes", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("3DSceneRender"))
         .RaceDisable(false)
@@ -781,7 +830,8 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("DisableFixedCamera"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) {
-            if (CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0) == 0) {
+            if (CVarGetInteger(CVAR_ENHANCEMENT("3DSceneRender"), 0) == 0 &&
+                CVarGetInteger(CVAR_ENHANCEMENT("NoJPEG"), 0) == 0) {
                 CVarSetInteger(CVAR_ENHANCEMENT("DisableFixedCamera"), 0);
                 info.options->disabled = true;
             } else {
@@ -793,6 +843,82 @@ void SohMenu::AddMenuEnhancements() {
             "Disables the fixed camera in maps that use 2D pre-rendered backgrounds. Enable this when using a mod "
             "that implements 3D backdrops for these areas.\n"
             "Requires Scene Change to alter."));
+    AddWidget(path, "Market Minimap", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MarketMinimap"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Shows minimaps in the Market, Back Alley and Temple of Time entrance, which have none in "
+            "vanilla. Pairs with NoJPEG Mode."));
+    AddWidget(path, "Portal: Doors & Windows", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("NoJPEGPortal"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions()
+                     .DefaultValue(true)
+                     .Tooltip("Tier 1 portals: closes the missing wall behind the vanilla fixed camera, "
+                              "keeps the interior backdrop dark instead of outdoor sky, and shows a "
+                              "time-of-day view (dawn/day/dusk/night) through doors and windows. "
+                              "Doorways glow warm when seen from outside. Requires NoJPEG Mode. "
+                              "Presets do not change this toggle."));
+    AddWidget(path, "NoJPEG Camera Bounds", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("NoJPEGCameraBounds"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .ComboMap(nojpegCameraBoundsMap)
+                     .DefaultIndex(1)
+                     .Tooltip("How tightly the interior camera is kept inside small rooms.\n"
+                              "Normal: shops 105, small houses 125, large interiors 150.\n"
+                              "Lembut: 1.35x looser. Ketat: 0.8x tighter."));
+    AddWidget(path, "NoJPEG Excluded Scenes", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo& info) {
+            ImGui::TextWrapped("Excluded Scenes (comma-separated, e.g. LINKS_HOUSE,BAZAAR):");
+            CVarInputString("##NoJPEGExcludedScenes", CVAR_ENHANCEMENT("NoJPEGExcludedScenes"),
+                            InputOptions()
+                                .Color(THEME_COLOR)
+                                .PlaceholderText("LINKS_HOUSE,BAZAAR")
+                                .Size(ImVec2(ImGui::GetFontSize() * 15, 0))
+                                .LabelPosition(LabelPositions::None));
+        });
+    AddWidget(path, "NoJPEG Background Mod Status", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo& info) {
+            // Heuristic only: a mounted mod archive whose file name looks
+            // like a 3D background pack. There is no manifest flag for
+            // "provides 3D backdrops", so this cannot be certain.
+            bool found = false;
+            auto archives = Ship::Context::GetRawInstance()->GetResourceManager()->GetArchiveManager()->GetArchives();
+            if (archives != nullptr) {
+                for (const auto& archive : *archives) {
+                    std::string path = archive->GetPath();
+                    for (char& c : path) {
+                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    }
+                    if (path.find("background") != std::string::npos || path.find("djipi") != std::string::npos ||
+                        path.find("nojpeg") != std::string::npos) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            ImGui::TextWrapped(found ? "3D background mod: likely detected (mounted archive name match)."
+                                     : "3D background mod: not detected by name. Enable a 3D background pack "
+                                       "in the Mod Menu, or rooms may look empty.");
+        });
+    AddWidget(path, "Reset NoJPEG", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Resets only NoJPEG settings to defaults. Other Graphics settings are untouched."))
+        .Callback([](WidgetInfo& info) {
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGPreset"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEG"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("3DSceneRender"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGPortal"), 1);
+            CVarSetString(CVAR_ENHANCEMENT("NoJPEGExcludedScenes"), "");
+            Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        });
     AddWidget(path, "Ingame Text Spacing: %d", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("TextSpacing"))
         .RaceDisable(false)
