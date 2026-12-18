@@ -167,7 +167,7 @@ void PushQuad(Vec3f a, Vec3f b, Vec3f c, Vec3f d, Rgb color, uint8_t alpha = 255
     for (const auto& p : pts) {
         sVtx.push_back(MakeVtx(p));
     }
-    sDl.push_back(gsSPVertex((uintptr_t)&sVtx[sVtx.size() - 4], 4, 0));
+    sDl.push_back(gsSPVertex(static_cast<uintptr_t>(sVtx.size() - 4), 4, 0));
     sDl.push_back(gsSP2Triangles(0, 1, 2, 0, 0, 2, 3, 0));
 }
 
@@ -179,7 +179,7 @@ void PushTriangle(Vec3f a, Vec3f b, Vec3f c, Rgb color) {
     for (const auto& p : pts) {
         sVtx.push_back(MakeVtx(p));
     }
-    sDl.push_back(gsSPVertex((uintptr_t)&sVtx[sVtx.size() - 3], 3, 0));
+    sDl.push_back(gsSPVertex(static_cast<uintptr_t>(sVtx.size() - 3), 3, 0));
     sDl.push_back(gsSP1Triangle(0, 1, 2, 0));
 }
 
@@ -335,9 +335,9 @@ bool TransitionRunning(PlayState* play) {
 
 void PushRenderMode(bool depthTest) {
     uint32_t mode = (depthTest ? (Z_CMP | Z_UPD) : 0) | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA |
-                    GBL_c1(G_BL_CLR_IN, G_BL_0, G_BL_CLR_IN, G_BL_1);
+                    GBL_c1(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA);
     uint32_t mode2 = (depthTest ? (Z_CMP | Z_UPD) : 0) | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA |
-                     GBL_c2(G_BL_CLR_IN, G_BL_0, G_BL_CLR_IN, G_BL_1);
+                     GBL_c2(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA);
     sDl.push_back(gsDPSetRenderMode(mode, mode2));
 }
 
@@ -364,13 +364,13 @@ void DrawPortal(PlayState* play) {
 
     sDl.clear();
     sVtx.clear();
-    sDl.reserve(256);
-    sVtx.reserve(512);
+    sDl.reserve(1024);
+    sVtx.reserve(2048);
     sDl.push_back(gsSPTexture(0, 0, 0, G_TX_RENDERTILE, G_OFF));
     sDl.push_back(gsDPSetCycleType(G_CYC_1CYCLE));
     sDl.push_back(
-        gsDPSetRenderMode(Z_CMP | Z_UPD | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA | GBL_c1(G_BL_CLR_IN, G_BL_0, G_BL_CLR_IN, G_BL_1),
-                          Z_CMP | Z_UPD | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA | GBL_c2(G_BL_CLR_IN, G_BL_0, G_BL_CLR_IN, G_BL_1)));
+        gsDPSetRenderMode(Z_CMP | Z_UPD | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA | GBL_c1(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA),
+                          Z_CMP | Z_UPD | CVG_DST_CLAMP | FORCE_BL | ZMODE_OPA | GBL_c2(G_BL_CLR_IN, G_BL_A_IN, G_BL_CLR_MEM, G_BL_1MA)));
     sDl.push_back(gsDPSetCombineMode(G_CC_PRIMITIVE, G_CC_PRIMITIVE));
     sDl.push_back(gsSPLoadGeometryMode(G_ZBUFFER));
     sDl.push_back(gsDPSetEnvColor(0xFF, 0xFF, 0xFF, 0xFF));
@@ -422,10 +422,9 @@ void DrawPortal(PlayState* play) {
     memcpy(vtx, sVtx.data(), sVtx.size() * sizeof(Vtx));
     memcpy(dl, sDl.data(), sDl.size() * sizeof(Gfx));
     // Vertex commands were recorded with vector addresses; rebase them.
-    const intptr_t delta = reinterpret_cast<intptr_t>(vtx) - reinterpret_cast<intptr_t>(sVtx.data());
     for (size_t i = 0; i < sDl.size(); i++) {
         if ((dl[i].words.w0 >> 24) == G_VTX) {
-            dl[i].words.w1 = static_cast<uint32_t>(dl[i].words.w1 + delta);
+            dl[i].words.w1 = reinterpret_cast<uintptr_t>(vtx + dl[i].words.w1);
         }
     }
     OPEN_DISPS(play->state.gfxCtx);
