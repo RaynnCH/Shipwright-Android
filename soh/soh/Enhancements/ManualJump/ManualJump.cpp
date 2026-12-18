@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include <libultraship/bridge.h>
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/OTRGlobals.h"
@@ -158,8 +160,10 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
         func_8083A4A8(player, play);
         // The normal-boots formula gives only 1.25 upward speed at rest. Use the
         // existing 6.0 jump impulse as a manual-only minimum, never a horizontal boost.
-        if (player->actor.velocity.y < 6.0f) {
-            player->actor.velocity.y = 6.0f;
+        const float minVelocity =
+            6.0f * std::clamp(CVarGetInteger(CVAR_ENHANCEMENT("ManualJumpStrength"), 100), 70, 140) / 100.0f;
+        if (player->actor.velocity.y < minVelocity) {
+            player->actor.velocity.y = minVelocity;
         }
         return true;
     } else {

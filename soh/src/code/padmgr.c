@@ -4,6 +4,7 @@
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/controls/TouchHud.h"
+#include "soh/Enhancements/controls/ControllerHud.h"
 #include "soh/Enhancements/controls/Mouse.h"
 #include "soh/OTRGlobals.h"
 #include "soh/ResourceManagerHelpers.h"
@@ -230,6 +231,7 @@ void PadMgr_ProcessInputs(PadMgr* padMgr) {
                 input->cur = *padnow1;
 
                 if (i == 0) {
+                    input->cur.button = ControllerHud_MapButtons(input->cur.button);
                     input->cur.button |= TouchHud_Buttons();
                     TouchHud_Stick(&input->cur.stick_x, &input->cur.stick_y);
                     input->cur.button |= TouchHud_RightStick(&input->cur.right_stick_x, &input->cur.right_stick_y);
@@ -388,6 +390,10 @@ void PadMgr_RequestPadData(PadMgr* padMgr, Input* inputs, s32 mode) {
     for (i = 0; i < 4; i++) {
         if (mode != 0) {
             *newInput = *ogInput;
+            if (i == 0) {
+                extern void RemakeRoadmap_ApplyInputBuffer(Input* input);
+                RemakeRoadmap_ApplyInputBuffer(newInput);
+            }
             ogInput->press.button = 0;
             ogInput->press.stick_x = 0;
             ogInput->press.stick_y = 0;

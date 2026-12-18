@@ -5,7 +5,9 @@
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/OTRGlobals.h"
 #include "soh/ShipInit.hpp"
+#include "soh/cvar_prefixes.h"
 #include "Sprint.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 
 extern "C" {
 #include "functions.h"
@@ -16,9 +18,11 @@ void Player_Action_Roll(Player* player, PlayState* play);
 }
 
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
-#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll
-// Settings (ReDemake > Sprint). Defaults reproduce the previous fixed behaviour.
-#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 130)
+#define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll,
+                                                        // 3 = tap A (roll) to start, hold A to keep sprinting
+// Settings (ReDemake > Sprint). Defaults are the remake sprint: clearly faster than a roll, with a
+// strong pose, wider view, heavy dust and heavy steps (see MigrateSprintRemakeV2 for existing configs).
+#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 165, above roll speed)
 #define CVAR_SPRINT_SENSITIVITY CVAR_ENHANCEMENT("SprintSensitivity")       // stick push needed to start, percent
 #define CVAR_SPRINT_STAMINA CVAR_ENHANCEMENT("SprintStamina")               // sprint uses stamina
 #define CVAR_SPRINT_STAMINA_SEC CVAR_ENHANCEMENT("SprintStaminaSeconds")    // full stamina lasts this long
@@ -29,8 +33,8 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_STEPS CVAR_ENHANCEMENT("SprintStepSound")               // footstep intensity, percent
 #define CVAR_SPRINT_SURFACE CVAR_ENHANCEMENT("SprintSurfaceDust")           // dust colour follows the floor
 #define CVAR_SPRINT_SLOPE CVAR_ENHANCEMENT("SprintSlope")                   // uphill slows, downhill speeds up
-#define CVAR_SPRINT_WINDUP CVAR_ENHANCEMENT("SprintWindUp")                 // frames to reach top speed (default 10)
-#define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 5)
+#define CVAR_SPRINT_WINDUP CVAR_ENHANCEMENT("SprintWindUp")                 // frames to reach top speed (default 6)
+#define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 8)
 #define CVAR_SPRINT_POSE CVAR_ENHANCEMENT("SprintPose")                     // lean + wider arm/leg swing
 #define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
 #define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
@@ -47,6 +51,19 @@ constexpr float kGameFps = 20.0f;          // the player update runs at the game
 
 static bool sToggled = false;
 static bool sRolledHeld = false; // mode 2: A was held through a roll
+static bool sTapPending = false; // mode 3: A pressed while running, waiting to see the roll start
+static int sTapPendingFrames = 0;
+static bool sTapArmed = false;   // mode 3: tap confirmed (rolling), sprint starts as the roll ends
+static int sTapGraceFrames = 0;  // mode 3: sprint kept alive after a tap, holding A keeps it going
+static int sTapLostFrames = 0;   // mode 3: ticks the sprint conditions have been missing (flicker tolerance)
+static float sPoseBlend = 1.0f;  // 0 during a roll, eases back in over ~3 ticks so the pose reads at once
+// Mode 3 tuning (20 Hz ticks): a tap alone sprints for this long after the roll; holding A has no limit.
+constexpr int kTapGraceFrames = 60;   // 3 s: a tap alone must be long enough to see and feel the sprint
+constexpr int kTapPendingFrames = 10; // window for the A press to turn into a roll (context actions expire)
+constexpr int kTapLostFrames = 10;    // one tick without ground/movement must not kill an armed sprint
+constexpr float kRollChainMinSpeed = 4.5f; // roll entered while moving, not a standstill roll
+constexpr float kTapStartSpeed = 2.5f;     // mode 3 ignores the sensitivity slider: any real run can start it
+constexpr float kTapSustainSpeed = 2.0f;   // ...and any continued movement keeps it alive
 static bool sActive = false;
 static int sStillFrames = 0;
 static int sDustTimer = 0;
@@ -66,6 +83,12 @@ static bool SprintEnabled() {
 static void ClearSprint() {
     sToggled = false;
     sRolledHeld = false;
+    sTapPending = false;
+    sTapPendingFrames = 0;
+    sTapArmed = false;
+    sTapGraceFrames = 0;
+    sTapLostFrames = 0;
+    sPoseBlend = 1.0f;
     sActive = false;
     sStillFrames = 0;
     sDustTimer = 0;
@@ -113,32 +136,32 @@ static float SlopeTarget(Player* player) {
     return std::clamp(1.0f - grade * 0.5f, 0.75f, 1.15f);
 }
 
-// Dust colour from the floor's sound type (the same value the footsteps use).
+// Dust colour from the floor surface id, not floorSfxOffset (an SFX offset).
 static void DustColors(Player* player, Color_RGBA8* prim, Color_RGBA8* env) {
-    *prim = { 255, 255, 255, 255 };
-    *env = { 170, 130, 90, 255 }; // dirt (default, same as the game's own dust)
-    if (!CVarGetInteger(CVAR_SPRINT_SURFACE, 1)) {
+    *prim = { 215, 190, 155, 255 };
+    *env = { 150, 118, 84, 255 }; // dirt, same family as the game's own dust
+    if (!CVarGetInteger(CVAR_SPRINT_SURFACE, 1) || gPlayState == nullptr || player->actor.floorPoly == nullptr) {
         return;
     }
-    switch (player->floorSfxOffset) {
+    switch (func_80041F10(&gPlayState->colCtx, player->actor.floorPoly, player->actor.floorBgId)) {
         case 1: // sand
-            *prim = { 255, 245, 210, 255 };
-            *env = { 215, 190, 120, 255 };
+            *prim = { 232, 214, 170, 255 };
+            *env = { 198, 172, 118, 255 };
             break;
-        case 2: // stone
-            *prim = { 235, 235, 235, 255 };
-            *env = { 140, 140, 150, 255 };
+        case 2:  // concrete
+        case 13: // iron
+            *prim = { 205, 205, 208, 255 };
+            *env = { 132, 132, 140, 255 };
             break;
-        case 6: // tall grass
-        case 8: // grass
-            *prim = { 225, 255, 200, 255 };
-            *env = { 90, 140, 70, 255 };
+        case 8: // grass: muted green-brown, never saturated
+            *prim = { 196, 205, 160, 255 };
+            *env = { 112, 132, 88, 255 };
             break;
-        case 12: // ice / snow
-            *prim = { 255, 255, 255, 255 };
-            *env = { 190, 215, 240, 255 };
+        case 12: // ice
+            *prim = { 225, 238, 248, 255 };
+            *env = { 170, 198, 224, 255 };
             break;
-        default:
+        default: // ground / dirt / everything else stays neutral brown
             break;
     }
 }
@@ -157,7 +180,61 @@ static void UpdateSprint() {
     const bool moving = player->linearVelocity > startSpeed;
     const bool allowed = CanSprintNow(player);
 
-    if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 2) {
+    const int sprintMode = CVarGetInteger(CVAR_SPRINT_MODE, 0);
+    const bool rolling = player->actionFunc == Player_Action_Roll;
+    if (sprintMode == 3) {
+        // Remake style: tap A while running and Link rolls as usual, then comes out of the roll already
+        // sprinting; keep A held to keep sprinting, let go and the sprint winds down after a short grace.
+        // A stays the vanilla context/roll button - nothing is suppressed - so a press that turns into
+        // talking/opening/climbing instead of a roll simply expires unarmed. Tapping A again mid-sprint
+        // rolls again and re-arms, so roll and sprint chain into each other without a speed dip: the
+        // ramp pre-warms during the roll (pose is gated off while rolling, see Sprint_GetPose) and the
+        // default top speed (165%) sits above the roll's own speed target (1.5x run, see
+        // Player_Action_Roll), so Link visibly surges as he comes out of the roll.
+        const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
+        const bool aPressed = CHECK_BTN_ALL(input->press.button, BTN_A);
+        // Deliberately not gated on `moving`/`allowed`: the sensitivity slider can demand more speed
+        // than a run ever reaches, and the ground flag flickers on steps and slopes. A press that
+        // turns into a context action instead of a roll still expires unarmed below.
+        if (aPressed && player->linearVelocity > kTapStartSpeed) {
+            sTapPending = true;
+            sTapPendingFrames = kTapPendingFrames;
+        }
+        if (rolling && (sTapPending || ((aHeld || aPressed) && player->linearVelocity >= kRollChainMinSpeed))) {
+            sTapArmed = true;
+            sTapPending = false;
+            sTapLostFrames = 0;
+        } else if (sTapPending && --sTapPendingFrames <= 0) {
+            sTapPending = false;
+        }
+        if (rolling && player->av2.bonked) {
+            sTapArmed = false; // bonked into a wall: do not sprint out of it
+            sTapGraceFrames = 0;
+        }
+        if (rolling && sTapArmed) {
+            sTapGraceFrames = kTapGraceFrames;
+            sTapLostFrames = 0;
+            sActive = false; // speed/pose take over the frame the roll ends, ramp already warm
+        } else if (sTapArmed && player->linearVelocity > kTapSustainSpeed && allowed) {
+            sTapLostFrames = 0;
+            sActive = aHeld || sTapGraceFrames > 0;
+            if (!aHeld && sTapGraceFrames > 0) {
+                sTapGraceFrames--;
+            }
+            if (!sActive) {
+                sTapArmed = false;
+            }
+        } else {
+            sActive = false;
+            // Tolerate brief condition loss (ground flag flicker, a step, a slope crest) instead of
+            // disarming on the first bad tick; only a real stop ends the sprint.
+            if (!rolling && sTapArmed && ++sTapLostFrames > kTapLostFrames) {
+                sTapArmed = false;
+                sTapGraceFrames = 0;
+                sTapLostFrames = 0;
+            }
+        }
+    } else if (sprintMode == 2) {
         // Same button as the roll (A): roll as usual, keep A held and Link keeps going as a sprint.
         const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
         if (aHeld && player->actionFunc == Player_Action_Roll) {
@@ -167,7 +244,7 @@ static void UpdateSprint() {
             sRolledHeld = false;
         }
         sActive = sRolledHeld && moving && allowed;
-    } else if (CVarGetInteger(CVAR_SPRINT_MODE, 0) == 1) {
+    } else if (sprintMode == 1) {
         sActive = held && moving && allowed;
     } else {
         if (pressed) {
@@ -181,6 +258,8 @@ static void UpdateSprint() {
         sActive = sToggled && moving && allowed;
     }
 
+    sPoseBlend = rolling ? 0.0f : std::min(1.0f, sPoseBlend + 1.0f / 3.0f);
+
     // Stamina: drains while sprinting, refills otherwise. At zero sprint stops until a third has recovered.
     if (CVarGetInteger(CVAR_SPRINT_STAMINA, 0)) {
         const float drain = 1.0f / (std::max(1, CVarGetInteger(CVAR_SPRINT_STAMINA_SEC, 8)) * kGameFps);
@@ -192,6 +271,8 @@ static void UpdateSprint() {
             sActive = false;
             sToggled = false;
             sRolledHeld = false;
+            sTapArmed = false;
+            sTapGraceFrames = 0;
         }
         sStamina = sActive ? std::max(0.0f, sStamina - drain) : std::min(1.0f, sStamina + refill);
         if (sStamina <= 0.0f) {
@@ -199,6 +280,8 @@ static void UpdateSprint() {
             sActive = false;
             sToggled = false;
             sRolledHeld = false;
+            sTapArmed = false;
+            sTapGraceFrames = 0;
         }
     } else {
         sStamina = 1.0f;
@@ -214,9 +297,15 @@ static void UpdateSprint() {
     // Ease into the sprint instead of snapping to speed; ease back out when it ends.
     {
         // 0 frames means "no easing": jump straight to the end value.
-        const int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 10), 0, 30);
-        const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 5), 0, 30);
-        if (sActive) {
+        int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 6), 0, 30);
+        const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 8), 0, 30);
+        if (sprintMode == 3) {
+            upFrames = std::min(upFrames, 6); // the roll exit must surge, not wind up a second time
+        }
+        // Mode 3: pre-warm the ramp during the armed roll so Link exits it at full sprint speed with no
+        // dip or second wind-up. The pose stays gated off until the roll ends (Sprint_GetPose).
+        const bool preWarming = sprintMode == 3 && sTapArmed && rolling;
+        if (sActive || preWarming) {
             sRamp = upFrames == 0 ? 1.0f : std::min(1.0f, sRamp + 1.0f / upFrames);
         } else {
             sRamp = downFrames == 0 ? 0.0f : std::max(0.0f, sRamp - 1.0f / downFrames);
@@ -245,15 +334,18 @@ static void UpdateSprint() {
     if (sActive && CVarGetInteger(CVAR_SPRINT_DUST, 1)) {
         // Kicked-up dust at the feet, a few frames apart, like the run-dust used when stopping.
         if (--sDustTimer <= 0) {
-            static const int kDustInterval[] = { 7, 4, 2 }; // light, normal, heavy
-            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 1), 0, 2)];
-            Vec3f vel = { 0.0f, 0.5f, 0.0f };
-            Vec3f accel = { 0.0f, 0.1f, 0.0f };
-            Vec3f* foot = &player->actor.shape.feetPos[(gPlayState->gameplayFrames & 4) ? FOOT_LEFT : FOOT_RIGHT];
-            Vec3f pos = *foot;
+            static const int kDustInterval[] = { 5, 3, 1 }; // light, normal, heavy
+            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 2), 0, 2)];
+            // Kicked backwards off both feet, big enough to read as a trail behind Link.
+            const s16 yaw = player->actor.world.rot.y;
+            Vec3f vel = { -Math_SinS(yaw) * 1.6f, 0.7f, -Math_CosS(yaw) * 1.6f };
+            Vec3f accel = { 0.0f, 0.12f, 0.0f };
             Color_RGBA8 prim, env;
             DustColors(player, &prim, &env);
-            EffectSsDust_Spawn(gPlayState, 5, &pos, &vel, &accel, &prim, &env, 60, 25, 10, 0);
+            for (int foot = 0; foot < 2; foot++) {
+                Vec3f pos = player->actor.shape.feetPos[foot == 0 ? FOOT_LEFT : FOOT_RIGHT];
+                EffectSsDust_Spawn(gPlayState, 5, &pos, &vel, &accel, &prim, &env, 95, 42, 16, 0);
+            }
         }
     } else {
         sDustTimer = 0;
@@ -265,7 +357,7 @@ extern "C" float Sprint_GetRunFactor(Player* player) {
         return 1.0f;
     }
     const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp); // smoothstep
-    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 130), 100, 200) / 100.0f;
+    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 165), 100, 200) / 100.0f; // 165%: above roll speed, so the roll exit surges
     return (1.0f + (top - 1.0f) * t) * (1.0f + (sSlope - 1.0f) * t);
 }
 
@@ -275,7 +367,7 @@ extern "C" float Sprint_GetFovBoost(void) {
         return 0.0f;
     }
     const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp);
-    return t * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 6), 0, 15);
+    return t * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 11), 0, 15);
 }
 
 // Multiplier for the footstep sound's speed input: sprinting steps sound faster and heavier.
@@ -283,7 +375,7 @@ extern "C" float Sprint_GetStepFactor(Player* player) {
     if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
         return 1.0f;
     }
-    return 1.0f + (CVarGetInteger(CVAR_SPRINT_STEPS, 25) / 100.0f) * sRamp;
+    return 1.0f + (std::clamp(CVarGetInteger(CVAR_SPRINT_STEPS, 50), 0, 80) / 100.0f) * sRamp;
 }
 
 // ---- Stamina display -------------------------------------------------------------------------------------------
@@ -388,6 +480,9 @@ static bool ProjectToScreen(PlayState* play, Vec3f pos, ImVec2* out) {
 // Draws the stamina display chosen in ReDemake > Sprint.
 extern "C" void Sprint_DrawStaminaBar(void) {
     static float sFade = 0.0f;
+    if (TouchMenu_PauseActive()) {
+        return; // native touch pause: no gameplay HUD (fade resumes after unpause)
+    }
     const bool preview = CVarGetInteger(CVAR_SPRINT_HUD_PREVIEW, 0) != 0;
     const int display = std::clamp(CVarGetInteger(CVAR_SPRINT_DISPLAY, 0), 0, 2);
     const bool use = SprintEnabled() && CVarGetInteger(CVAR_SPRINT_STAMINA, 0) && CVarGetInteger(CVAR_SPRINT_BAR, 1);
@@ -507,11 +602,14 @@ extern "C" float Sprint_GetHeadPitch(Player* player) {
 }
 
 extern "C" float Sprint_GetPose(Player* player) {
+    // No sprint pose during a roll: the ramp pre-warms there (mode 3 chain), but leaning/widening the
+    // limbs would distort the roll animation. The pose eases in with the ramp once the roll ends.
     if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState) ||
-        !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
+        player->actionFunc == Player_Action_Roll || !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
         return 0.0f;
     }
-    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
+    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * sPoseBlend *
+           (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 115), 25, 150) / 100.0f);
 }
 
 // Tiredness 0..1 (out of stamina): used for the slumped, panting pose.
@@ -535,13 +633,41 @@ extern "C" float Sprint_GetAnimFactor(Player* player) {
     if (sRamp <= 0.0f || player != GET_PLAYER(gPlayState)) {
         return 1.0f;
     }
-    // Run playback already scales with velocity. Like Dawnlight, play the run cycle at only half the speed bonus
-    // (130% movement -> 115% playback) so the stride does not look sped up; divide out the velocity scaling.
+    // Run playback already scales with velocity. Play the cycle at only 35% of the speed bonus
+    // (165% movement -> ~123% cadence) and let the widened stride (SPRINT_STRIDE) cover the ground:
+    // cadence x stride ~= 1.23 x 1.42 ~= 1.75, close to the 1.65x ground speed, so the feet neither
+    // skate nor look sped up; divide out the velocity scaling already in the playback speed.
     float run = Sprint_GetRunFactor(player);
-    return (1.0f + (run - 1.0f) * 0.5f) / run;
+    return (1.0f + (run - 1.0f) * 0.35f) / run;
+}
+
+// One-time upgrade for configs that already applied the ReDemake profile before the tap-A sprint
+// existed: their stored SprintMode=2 / SprintSpeed=130 (and the old subtle FOV/dust/step/pose
+// values) survive an APK update, so the new sprint never triggers and nothing looks different.
+// Runs once (marker CVar), only for profile users, and never overrides later manual choices.
+static void MigrateSprintRemakeV2() {
+    const bool remakeUser = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+    if (!remakeUser || CVarGetInteger(CVAR_ENHANCEMENT("SprintRemakeV2"), 0)) {
+        return;
+    }
+    CVarSetInteger(CVAR_ENHANCEMENT("SprintRemakeV2"), 1);
+    CVarSetInteger(CVAR_SPRINT, 1);
+    CVarSetInteger(CVAR_SPRINT_MODE, 3);
+    CVarSetInteger(CVAR_SPRINT_SPEED, 165);
+    CVarSetInteger(CVAR_SPRINT_WINDUP, 6);
+    CVarSetInteger(CVAR_SPRINT_WINDDOWN, 8);
+    CVarSetInteger(CVAR_SPRINT_FOV, 11);
+    CVarSetInteger(CVAR_SPRINT_STEPS, 50);
+    CVarSetInteger(CVAR_SPRINT_DUST_AMOUNT, 2);
+    CVarSetInteger(CVAR_SPRINT_POSE_STRENGTH, 115);
+    CVarSetInteger(CVAR_SPRINT_POSE, 1);
+    CVarSetInteger(CVAR_SPRINT_CAMERA, 1);
+    CVarSetInteger(CVAR_SPRINT_DUST, 1);
 }
 
 static void RegisterSprint() {
+    MigrateSprintRemakeV2();
     ClearSprint();
     COND_HOOK(OnPlayerUpdate, SprintEnabled(), UpdateSprint);
     COND_HOOK(OnPlayDestroy, true, ClearSprint);

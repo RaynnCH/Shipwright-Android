@@ -68,6 +68,7 @@ s8 PadUtils_GetRelY(Input* input) {
 }
 
 void PadUtils_UpdateRelXY(Input* input) {
+    extern void RemakeRoadmap_ApplyAnalogTiers(Input* input);
     s32 curX = PadUtils_GetCurX(input);
     s32 curY = PadUtils_GetCurY(input);
     s32 relX;
@@ -91,6 +92,7 @@ void PadUtils_UpdateRelXY(Input* input) {
     }
 
     PadUtils_SetRelXY(input, relX, relY);
+    RemakeRoadmap_ApplyAnalogTiers(input);
 }
 
 // #region SOH [Enhancement]

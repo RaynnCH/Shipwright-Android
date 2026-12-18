@@ -15,6 +15,8 @@
 #include <soh/ResourceManagerHelpers.h>
 #include "soh/ShipInit.hpp"
 #include "soh/Enhancements/controls/SohInputEditorWindow.h"
+#include "soh/Enhancements/MicOcarina/MicOcarina.h"
+#include "soh/Enhancements/RemakeRoadmap/RemakeRoadmap.h"
 
 extern "C" {
 #include "functions.h"
@@ -145,6 +147,11 @@ static const std::map<int32_t, const char*> dampeDropRates = {
     { DAMPE_INFERNO, "Dampe's Inferno" },
 };
 
+static const std::map<int32_t, const char*> pauseMenuStyleValues = {
+    { 0, "Tabbed" },
+    { 1, "ReDemake Glass" },
+};
+
 static const std::map<int32_t, const char*> cursorAnywhereValues = {
     { PAUSE_ANY_CURSOR_RANDO_ONLY, "Only in Rando" },
     { PAUSE_ANY_CURSOR_ALWAYS_ON, "Always" },
@@ -251,6 +258,38 @@ static void DrawItemSwitchGuide() {
         "them by hand with Button Names On The HUD. A different controller layout than the preset still works, "
         "because the game only cares about which N64 button each of your buttons is bound to.");
 }
+
+namespace {
+// Live microphone calibration: level meter + detected note while this page is
+// open, so sensitivity can be set without taking the ocarina out in game.
+void MicCalibrationWidget(WidgetInfo& info) {
+    (void)info;
+    if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0)) {
+        ImGui::TextDisabled("Turn on Microphone Ocarina Playback to calibrate.");
+        return;
+    }
+    MicOcarina_SetTolerant(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTolerant"), 0));
+    MicOcarina_Poll(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicOctave"), 0),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45),
+                    CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTuning"), 0));
+    const int state = MicOcarina_GetState();
+    const char* stateText = state == 2   ? "Permission denied - allow the microphone in Android Settings"
+                            : state == 3 ? "Microphone failed to open"
+                            : state == 1 ? "Waiting for microphone permission"
+                            : state == 5 ? "Hearing sound"
+                                         : "Listening (quiet)";
+    ImGui::Text("Microphone: %s", stateText);
+    ImGui::ProgressBar(MicOcarina_GetLevel(), ImVec2(-1.0f, 0.0f), "level");
+    static const char* kButtons[5] = { "A (D4)", "C-Down (F4)", "C-Right (A4)", "C-Left (B4)", "C-Up (D5)" };
+    const int note = MicOcarina_GetNote();
+    const float hz = MicOcarina_GetDebugHz();
+    if (hz > 0.0f) {
+        ImGui::Text("Detected: %.1f Hz -> %s", hz, (note >= 0 && note <= 4) ? kButtons[note] : "-");
+    } else {
+        ImGui::TextDisabled("Hum D, F, A or B to test.");
+    }
+}
+} // namespace
 
 void SohMenu::AddMenuEnhancements() {
     // Add Enhancements Menu
@@ -445,6 +484,17 @@ void SohMenu::AddMenuEnhancements() {
     AddWidget(path, "Instant Putaway", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("InstantPutaway"))
         .Options(CheckboxOptions().Tooltip("Allow Link to put items away without having to wait around."));
+    AddWidget(path, "Pickup Magnet", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PickupMagnet"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Dropped rupees, hearts, magic and ammo glide toward Link when he is close, like a modern remake. "
+            "Placed collectibles, keys and heart pieces never move, and drops you cannot use yet (full hearts, "
+            "magic or wallet) stay where they fell."));
+    AddWidget(path, "Faster Spin Attack Charge", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FasterSpinCharge"))
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Charges a spin attack twice as fast while holding the sword button. Damage, magic cost and the "
+            "quick-spin input are unchanged."));
     AddWidget(path, "Navi Timer Resets on Scene Change", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ResetNaviTimer"))
         .Options(
@@ -958,15 +1008,7 @@ void SohMenu::AddMenuEnhancements() {
     path.column = SECTION_COLUMN_1;
 
     AddWidget(path, "Equipment", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Equip Items on Dpad", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("DpadEquips"))
-        .Options(CheckboxOptions().Tooltip(
-            "Equip items and equipment on the D-pad. If used with \"D-pad on Pause Screen\", you must "
-            "hold C-Up to equip instead of navigate."));
-    AddWidget(path, "Allow unequipping Items", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ItemUnequip"))
-        .Options(CheckboxOptions().Tooltip("Allows unequipping items from C-Buttons/D-pad by hovering over an equipped "
-                                           "item and pressing the button it's equipped to."));
+    // DpadEquips / ItemUnequip live in one place only: Settings > Touch Controls.
     AddWidget(path, "Assignable Shields, Tunics and Boots", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("AssignableTunicsAndBoots"))
         .Options(CheckboxOptions().Tooltip("Allows equipping Shields, Tunics and Boots to C-Buttons/D-pad."));
@@ -2269,7 +2311,30 @@ void SohMenu::AddMenuReDemake() {
             "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
             "to open the SoH menu. Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
+    AddWidget(path, "Pause Menu Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseMenuStyle"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0);
+        })
+        .Options(ComboboxOptions()
+                     .ComboMap(pauseMenuStyleValues)
+                     .DefaultIndex(0)
+                     .Tooltip("Tabbed is the current remake-style tab bar on top. ReDemake Glass is the dark "
+                              "glass layout: vertical tab rail on the left (Collection, Equipment, Items, Map, "
+                              "Journal), gold-ring chips matching the ReDemake touch buttons, and a glass bottom "
+                              "bar with Save, Load and Settings. Takes effect the next time you pause."));
 
+    AddWidget(path, "Glass Pause Background Blur", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseGlassBlur"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) ||
+                            CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) != 1;
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Blurs the gameplay behind the Glass pause menu (the character stays faintly visible). "
+            "Turn it off for the plain dark gradient backdrop."));
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Enabled"))
@@ -2290,12 +2355,12 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip("Shows the objective for a few seconds when it changes and when the game starts."));
-    static const std::map<int32_t, const char*> questLogLanguages = { { 0, "English" }, { 1, "Bahasa Indonesia" } };
+    static const std::map<int32_t, const char*> questLogLanguages = { { 2, "Follow Game Language" }, { 0, "English" }, { 1, "Bahasa Indonesia" } };
     AddWidget(path, "Quest Log Language", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("QuestLog.Language"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("QuestLog.Enabled"), 0); })
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts."));
+        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(questLogLanguages).Tooltip("Language of the quest log texts. Follow Game Language uses Indonesian when Settings > General > Language is Indonesian."));
 
     AddWidget(path, "Item Controls", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Modern Item Switching", WIDGET_CVAR_CHECKBOX)
@@ -2331,6 +2396,18 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
         .Options(CheckboxOptions().Tooltip("Groups the item carousel by item type instead of inventory order."));
+    static const std::map<int32_t, const char*> touchQuickSelectStyles = { { 0, "Slide (like the remake)" }, { 1, "Ring" } };
+    AddWidget(path, "Touch Quick Select Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeTouchQuickSelect"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1) ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 4;
+        })
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchQuickSelectStyles).Tooltip(
+            "Only for the ReDemake touch style. Hold LB to open quick select. Slide: the item strip of the remake; "
+            "swipe left/right on it (or slide the finger holding LB) and tap an item to pick it. "
+            "Ring: items on a circle; tap or slide across the ring."));
 
     AddWidget(path, "Gamepad Layout Preset", WIDGET_CUSTOM)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1); })
@@ -2453,7 +2530,12 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_SETTING("CustomOcarina.MicMute"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
-        .Options(CheckboxOptions().Tooltip("Keeps the game's ocarina silent for notes you play with the microphone."));
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Keeps the game's ocarina silent for notes you play with the microphone, so the speaker cannot feed "
+            "back into the mic and hold the note. On by default."));
+    AddWidget(path, "Mic Calibration", WIDGET_CUSTOM)
+        .CustomFunction(MicCalibrationWidget)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); });
     AddWidget(path, "Show Microphone Indicator", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("CustomOcarina.MicVisual"))
         .RaceDisable(false)
@@ -2504,7 +2586,8 @@ void SohMenu::AddMenuReDemake() {
             "Lets Link sprint on the ground. Everything below only appears while this is on."));
     static const std::map<int32_t, const char*> sprintModes = { { 0, "Tap The Sprint Button To Toggle" },
                                                                 { 1, "Hold The Sprint Button" },
-                                                                { 2, "Hold A After Rolling" } };
+                                                                { 2, "Hold A After Rolling" },
+                                                                { 3, "Tap A To Sprint, Hold A To Keep Going" } };
     AddWidget(path, "How To Sprint", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("SprintMode"))
         .RaceDisable(false)
@@ -2513,6 +2596,10 @@ void SohMenu::AddMenuReDemake() {
             "Tap The Sprint Button To Toggle: tap once to start; it ends when you stop moving or tap again.\n"
             "Hold The Sprint Button: sprint only while the Sprint button is held.\n"
             "Hold A After Rolling: roll with A as usual and keep A held to keep running fast.\n"
+            "Tap A To Sprint, Hold A To Keep Going: tap A while running - Link rolls and comes out of it "
+            "already sprinting faster than the roll for about 3 seconds; keep A held to keep sprinting "
+            "without a time limit, let go to wind down. Tap A "
+            "again mid-sprint to roll and chain straight back into the sprint.\n"
             "The Sprint button is set under Controls (right column)."));
 
     AddWidget(path, "Speed", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
@@ -2520,21 +2607,22 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(130).Format("%d%%").ShowButtons(true).Tooltip(
-            "Running speed at full sprint compared with a normal run (100% = no change). Above about 150% wall and "
+        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(165).Format("%d%%").ShowButtons(true).Tooltip(
+            "Running speed at full sprint compared with a normal run (100% = no change, 150% = roll speed). "
+            "Above about 165% wall and "
             "ledge collisions become less reliable."));
     AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindUp"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(10).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(6).Format("%d").ShowButtons(true).Tooltip(
             "How long Link takes to reach top speed when a sprint starts (the game runs at 20 frames per second). "
             "0 jumps straight to top speed."));
     AddWidget(path, "Slow-Down Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindDown"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(5).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
             "How long Link takes to slow back to a normal run when the sprint ends. 0 stops the sprint at once."));
     AddWidget(path, "Start Sensitivity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintSensitivity"))
@@ -2654,8 +2742,8 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintPoseIntensity"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
-            "How strong the lean and the arm and leg swing are. 100% is the designed pose."));
+        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(115).Format("%d%%").ShowButtons(true).Tooltip(
+            "How strong the lean and the arm and leg swing are. 115% is the designed pose."));
 
     AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintWinded"))
@@ -2667,7 +2755,7 @@ void SohMenu::AddMenuReDemake() {
             "While sprinting he also leans in harder as he speeds up and when running uphill."));
 
     AddWidget(path, "Effects", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
-    AddWidget(path, "Kicked-Up Dust", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Sprint Dust On/Off", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintDust"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
@@ -2677,7 +2765,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintDustAmount"))
         .RaceDisable(false)
         .PreFunc(dustOff)
-        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(sprintDustAmounts).Tooltip(
+        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(sprintDustAmounts).Tooltip(
             "How often dust puffs appear."));
     AddWidget(path, "Dust Color Follows The Ground", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintSurfaceDust"))
@@ -2695,13 +2783,13 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintFovBoost"))
         .RaceDisable(false)
         .PreFunc(cameraOff)
-        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(6).Format("+%d degrees").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(11).Format("+%d degrees").ShowButtons(true).Tooltip(
             "Degrees added to the field of view at full sprint."));
     AddWidget(path, "Footstep Intensity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintStepSound"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(60).DefaultValue(25).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(80).DefaultValue(50).Format("%d%%").ShowButtons(true).Tooltip(
             "Footsteps sound faster and heavier while sprinting. 0 keeps the normal footstep sound."));
 
     AddWidget(path, "When Sprint Is Blocked", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
@@ -2758,6 +2846,224 @@ void SohMenu::AddMenuReDemake() {
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
 
+    path.column = SECTION_COLUMN_1;
+    AddWidget(path, "Sprint Presets", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Apply Clip Sprint Tuning", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_ApplyClipSprint(); })
+        .Options(
+            ButtonOptions()
+                .Size(Sizes::Inline)
+                .Tooltip("Closest procedural match to the reference clip: 172% top speed, strong lean and arm pump, "
+                         "wide view, slow stamina drain and light surface-coloured dust."));
+    AddWidget(path, "Restore Sprint To Default", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_RestoreSprintDefaults(); })
+        .Options(
+            ButtonOptions()
+                .Size(Sizes::Inline)
+                .Tooltip(
+                    "Restores every sprint setting above to the Aman (Safe) defaults. Other settings are untouched."));
+
+    path.sidebarName = "Roadmap";
+    AddSidebarEntry("ReDemake", path.sidebarName, 2);
+    path.column = SECTION_COLUMN_1;
+    AddWidget(path, "Remake Roadmap Preset", WIDGET_SEPARATOR_TEXT);
+    static const std::map<int32_t, const char*> roadmapPresets = {
+        { 0, "Vanilla" }, { 1, "Aman (Safe)" }, { 2, "Remake" }, { 3, "Custom" }
+    };
+    AddWidget(path, "Roadmap Preset", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeRoadmap.Preset"))
+        .RaceDisable(false)
+        .Callback(
+            [](WidgetInfo&) { RemakeRoadmap_ApplyPreset(CVarGetInteger(CVAR_ENHANCEMENT("RemakeRoadmap.Preset"), 0)); })
+        .Options(ComboboxOptions()
+                     .DefaultIndex(0)
+                     .ComboMap(roadmapPresets)
+                     .Tooltip("Vanilla turns every roadmap feature off. Aman enables sprint, manual jump, free look, "
+                              "input buffer, roll steering and the boss bar. Remake adds dynamic camera, analog tiers, "
+                              "lean into turns, clip sprint tuning, the full HUD, living world and combat extras "
+                              "including damage numbers and the collection tracker. The label shows the last preset "
+                              "applied; changing settings by hand makes it Custom in spirit, so re-apply a preset to "
+                              "reset them. Every feature stays individually toggleable."));
+    AddWidget(path, "Restore Roadmap To Default", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_RestoreDefaults(); })
+        .Options(ButtonOptions()
+                     .Size(Sizes::Inline)
+                     .Tooltip("Restores all roadmap-managed settings to the Aman (Safe) defaults."));
+    AddWidget(path, "Performance Preset", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Hemat (Performance)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_ApplyPerformancePreset(0); })
+        .Options(ButtonOptions()
+                     .Size(Sizes::Inline)
+                     .Tooltip("75% internal resolution, MSAA off, 30 FPS interpolation, smaller texture cache, "
+                              "adaptive resolution on."));
+    AddWidget(path, "Seimbang (Balanced)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_ApplyPerformancePreset(1); })
+        .Options(ButtonOptions()
+                     .Size(Sizes::Inline)
+                     .Tooltip("100% internal resolution, MSAA off, 60 FPS interpolation, adaptive resolution on."));
+    AddWidget(path, "Kualitas (Quality)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) { RemakeRoadmap_ApplyPerformancePreset(2); })
+        .Options(ButtonOptions()
+                     .Size(Sizes::Inline)
+                     .Tooltip("125% internal resolution, MSAA 2x, 60 FPS interpolation, larger texture cache."));
+    AddWidget(path, "Setting Profiles", WIDGET_SEPARATOR_TEXT);
+    for (int slot = 0; slot < 3; slot++) {
+        AddWidget(path, "Save Profile " + std::to_string(slot + 1), WIDGET_BUTTON)
+            .RaceDisable(false)
+            .Callback([slot](WidgetInfo&) { RemakeRoadmap_SaveProfile(slot); })
+            .Options(
+                ButtonOptions()
+                    .Size(Sizes::Inline)
+                    .Tooltip("Saves all roadmap-managed settings into this profile slot. Performance preset settings "
+                             "(resolution, MSAA, FPS) are device-specific and are not stored in profiles."));
+        AddWidget(path, "Load Profile " + std::to_string(slot + 1), WIDGET_BUTTON)
+            .RaceDisable(false)
+            .PreFunc([slot](WidgetInfo& info) { info.isHidden = !RemakeRoadmap_ProfileSaved(slot); })
+            .Callback([slot](WidgetInfo&) { RemakeRoadmap_LoadProfile(slot); })
+            .Options(
+                ButtonOptions()
+                    .Size(Sizes::Inline)
+                    .Tooltip(
+                        "Loads the roadmap-managed settings saved in this profile slot, including the preset label. "
+                        "Performance preset settings are not part of profiles."));
+    }
+
+    path.column = SECTION_COLUMN_2;
+    AddWidget(path, "Movement Feel", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Dynamic Camera", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DynamicCamera"))
+        .RaceDisable(false)
+        .Options(
+            CheckboxOptions().Tooltip("The follow camera turns behind Link more smoothly while moving. It never fights "
+                                      "targeting, first person, cutscenes, dialogue or your own right-stick input."));
+    AddWidget(path, "Dynamic Camera Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("DynamicCameraStrength"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("DynamicCamera"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(50).Format("%d%%").ShowButtons(true));
+    AddWidget(path, "Free Look Idle Re-Center", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("FreeLookIdleRecenter"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "While Free Look is on and you are not touching the right stick, the camera eases back "
+            "behind Link as he moves. Right-stick input always wins."));
+    AddWidget(path, "Analog Tiers (Walk / Run / Full)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("AnalogTiers"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Quantizes stick magnitude into walk, run and full tiers while preserving direction."));
+    AddWidget(path, "Walk Tier Threshold", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("AnalogTierWalk"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("AnalogTiers"), 0); })
+        .Options(IntSliderOptions().Min(20).Max(70).DefaultValue(45).Format("%d").ShowButtons(true));
+    AddWidget(path, "Run Tier Threshold", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("AnalogTierRun"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("AnalogTiers"), 0); })
+        .Options(IntSliderOptions().Min(55).Max(95).DefaultValue(80).Format("%d").ShowButtons(true));
+    AddWidget(path, "Input Buffer", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("InputBuffer"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "An A press during a roll or just before landing is remembered briefly and replayed "
+            "once Link can act, instead of being lost."));
+    AddWidget(path, "Input Buffer Window (frames)", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("InputBufferFrames"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("InputBuffer"), 0); })
+        .Options(IntSliderOptions().Min(1).Max(8).DefaultValue(3).Format("%d").ShowButtons(true));
+    AddWidget(path, "Lean Into Turns", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("LeanTurn"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Link's torso leans sideways into turns while moving, stronger at higher speed."));
+    AddWidget(path, "Lean Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("LeanTurnStrength"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("LeanTurn"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(50).Format("%d%%").ShowButtons(true));
+    AddWidget(path, "Steer While Rolling", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RollSteer"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip(
+            "Nudges Link's facing toward the stick direction during a roll. Disabled while targeting."));
+    AddWidget(path, "Remake HUD", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Compass", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeCompass"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Cardinal compass strip at the top of the screen."));
+    AddWidget(path, "Clock And Weather Mini", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeClockWeather"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Sun/moon and game clock in the top-right corner."));
+    AddWidget(path, "Status Icons", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeStatusIcons"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Equipped tunic and rupees in the bottom-left corner."));
+    AddWidget(path, "Boss Health Bar", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeBossHealth"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Health bar for the active boss."));
+    AddWidget(path, "Low Health Vignette", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("RemakeLowHealthVignette"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Pulsing red vignette at low health."));
+    AddWidget(path, "HUD Scale", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeHudScale"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(60).Max(160).DefaultValue(100).Format("%d%%").ShowButtons(true));
+    AddWidget(path, "HUD Opacity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeHudOpacity"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(20).Max(100).DefaultValue(90).Format("%d%%").ShowButtons(true));
+    AddWidget(path, "Living World", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Ambient Particles (Leaves / Fireflies)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("LivingWorldParticles"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Drifting leaves by day and fireflies by night outdoors."));
+    AddWidget(path, "NPCs React To Link", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("NpcReact"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Nearby NPCs turn to face Link. Never during dialogue or cutscenes."));
+    AddWidget(path, "Time Speed", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("RemakeTimeSpeed"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(50).Max(200).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "Day/night flow speed outdoors, scaled from the vanilla tick (night already runs double). "
+            "100% is vanilla, 50% is half speed and never runs backwards, 200% is double."));
+    AddWidget(path, "Combat And QoL", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Soft Lock", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("SoftLock"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Sword attacks face the nearest enemy when not Z-targeting."));
+    AddWidget(path, "Parry", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("Parry"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Raising the shield at the right moment grants brief invulnerability."));
+    AddWidget(path, "Perfect Dodge", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PerfectDodge"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Rolling away from a nearby enemy grants brief invulnerability."));
+    AddWidget(path, "Damage Numbers", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("DamageNumbers"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Shows damage dealt to enemies and bosses."));
+    AddWidget(path, "Collection Tracker", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("CollectionTracker"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().Tooltip("Gold Skulltula and heart piece counts on screen."));
+    AddWidget(path, "Manual Jump Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("ManualJumpStrength"))
+        .RaceDisable(false)
+        .Options(IntSliderOptions().Min(70).Max(140).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "Minimum upward impulse of the manual jump. 100% is the designed jump."));
 }
 
 } // namespace SohGui
