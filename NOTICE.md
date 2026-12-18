@@ -25,6 +25,7 @@ the submodules and bundled third-party components for theirs.
 | Asset tool | [HarbourMasters/Torch](https://github.com/HarbourMasters/Torch), `main` branch | Git submodule at `torch/` (see `.gitmodules`) |
 | Android port (base) | [linkzenic/Shipwright-Ports](https://github.com/linkzenic/Shipwright-Ports) | The Android port this repository started from (9.3.2 "Dewey" line) |
 | Remake-style design | [BluetufieBugado/Shipwright-ReDemake](https://github.com/BluetufieBugado/Shipwright-ReDemake) | The idea and design reference for the ReDemake-style features (pause layout, item switching, HUD direction) |
+| NoJPEG camera/minimap | [Jameriquiah/Shipwright](https://github.com/Jameriquiah/Shipwright) branches `add-shops` and `market-minimaps` | Shop free-camera list, shop browsing camera preservation, and Market/Back Alley/Temple of Time minimaps (code + minimap textures) used by NoJPEG mode |
 | Custom addon | This repository, [RaynnCH/Shipwright-Android](https://github.com/RaynnCH/Shipwright-Android) | The ReDemake tab, Modern Item Switching, Sprint, Button Icon Style, touch controls, Journal, microphone ocarina and pause work |
 
 Full contributor credits for Ship of Harkinian are in

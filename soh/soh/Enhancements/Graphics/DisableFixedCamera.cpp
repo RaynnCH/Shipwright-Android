@@ -1,3 +1,4 @@
+#include <cmath>
 #include <set>
 #include <unordered_map>
 
@@ -5,6 +6,7 @@
 
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/ShipInit.hpp"
+#include "soh/Enhancements/Graphics/NoJPEG.h"
 
 extern "C" {
 #include "functions.h"
@@ -13,7 +15,7 @@ extern "C" {
 }
 
 #define CVAR_DISABLE_FIXED_CAMERA_NAME CVAR_ENHANCEMENT("DisableFixedCamera")
-#define CVAR_DISABLE_FIXED_CAMERA_VALUE CVarGetInteger(CVAR_DISABLE_FIXED_CAMERA_NAME, 0)
+#define CVAR_DISABLE_FIXED_CAMERA_VALUE (NoJPEG_FixedCameraDisabled() ? 1 : 0)
 static const std::set<SceneID> fixedCameraSceneList = {
     SCENE_MARKET_ENTRANCE_DAY,
     SCENE_MARKET_ENTRANCE_NIGHT,
@@ -42,6 +44,16 @@ static const std::set<SceneID> fixedCameraSceneList = {
     SCENE_KAKARIKO_CENTER_GUEST_HOUSE,
     SCENE_CARPENTERS_TENT,
     SCENE_GRAVEKEEPERS_HUT,
+    // Shops (Jameriquiah add-shops): free camera inside shops, with the
+    // browsing camera preserved across the pivot-shop transition below.
+    SCENE_KOKIRI_SHOP,
+    SCENE_GORON_SHOP,
+    SCENE_ZORA_SHOP,
+    SCENE_POTION_SHOP_KAKARIKO,
+    SCENE_POTION_SHOP_MARKET,
+    SCENE_BOMBCHU_SHOP,
+    SCENE_HAPPY_MASK_SHOP,
+    SCENE_BAZAAR,
 };
 
 static int16_t sSetNormalCam = -1;
@@ -50,6 +62,7 @@ static int sCheckItemCamState = -1;
 static s16 sStoreLastCamType = -1;
 static bool sWasEnabled = false;
 static bool sWaitForSceneChange = false;
+static Camera sShopCamera;
 
 extern "C" void DisableFixedCamera_CheckCameraState(PlayState* play);
 
@@ -69,6 +82,7 @@ static void DisableFixedCamera_ResetState() {
     sStoreLastCamType = -1;
     sWasEnabled = false;
     sWaitForSceneChange = false;
+    sShopCamera = {};
 }
 
 static void DisableFixedCamera_RestoreAllCameraData() {
@@ -103,7 +117,8 @@ static void RegisterDisableFixedCamera() {
     }
 }
 
-static RegisterShipInitFunc initFunc(RegisterDisableFixedCamera, { CVAR_DISABLE_FIXED_CAMERA_NAME });
+static RegisterShipInitFunc initFunc(RegisterDisableFixedCamera,
+                                     { CVAR_DISABLE_FIXED_CAMERA_NAME, CVAR_NOJPEG_NAME, CVAR_NOJPEG_EXCLUDED_NAME });
 
 static void DisableFixedCamera_RestoreCameraData(CollisionHeader* colHeader) {
     if (colHeader == nullptr) {
@@ -149,8 +164,60 @@ extern "C" void DisableFixedCamera_SetNormalCamera(PlayState* play) {
     Camera_RequestMode(&play->mainCamera, CAM_MODE_NORMAL);
 }
 
+// Vanilla normal camera distance is 180, wider than these rooms. Caps are
+// per room category: shops are the smallest, a few interiors are larger.
+static float NoJPEG_InteriorCamMaxDist(SceneID scene) {
+    switch (scene) {
+        case SCENE_KOKIRI_SHOP:
+        case SCENE_GORON_SHOP:
+        case SCENE_ZORA_SHOP:
+        case SCENE_POTION_SHOP_KAKARIKO:
+        case SCENE_POTION_SHOP_MARKET:
+        case SCENE_BOMBCHU_SHOP:
+        case SCENE_HAPPY_MASK_SHOP:
+        case SCENE_BAZAAR:
+            return 105.0f;
+        case SCENE_SHOOTING_GALLERY:
+        case SCENE_STABLE:
+        case SCENE_IMPAS_HOUSE:
+        case SCENE_KAKARIKO_CENTER_GUEST_HOUSE:
+            return 150.0f;
+        case SCENE_KNOW_IT_ALL_BROS_HOUSE:
+        case SCENE_TWINS_HOUSE:
+        case SCENE_MIDOS_HOUSE:
+        case SCENE_SARIAS_HOUSE:
+        case SCENE_BACK_ALLEY_HOUSE:
+        case SCENE_POTION_SHOP_GRANNY:
+        case SCENE_LINKS_HOUSE:
+        case SCENE_DOG_LADY_HOUSE:
+        case SCENE_CARPENTERS_TENT:
+        case SCENE_GRAVEKEEPERS_HUT:
+            return 125.0f;
+        default:
+            return 0.0f;
+    }
+}
+
+// Pulls the eye toward the cap instead of snapping to it, so the camera
+// settles smoothly and does not jitter against Camera_Update each frame.
+static void NoJPEG_SoftClampEye(Vec3f& eye, const Vec3f& at, float maxDist) {
+    float dx = eye.x - at.x;
+    float dy = eye.y - at.y;
+    float dz = eye.z - at.z;
+    float distSq = dx * dx + dy * dy + dz * dz;
+    if (distSq <= maxDist * maxDist || distSq <= 0.0f) {
+        return;
+    }
+    float dist = sqrtf(distSq);
+    float target = maxDist + (dist - maxDist) * 0.35f;
+    float scale = target / dist;
+    eye.x = at.x + dx * scale;
+    eye.y = at.y + dy * scale;
+    eye.z = at.z + dz * scale;
+}
+
 extern "C" void DisableFixedCamera_CheckCameraState(PlayState* play) {
-    const bool disableFixedCamEnabled = CVarGetInteger(CVAR_DISABLE_FIXED_CAMERA_NAME, 0) != 0;
+    const bool disableFixedCamEnabled = NoJPEG_FixedCameraDisabled();
     if (!disableFixedCamEnabled) {
         DisableFixedCamera_RestoreAllCameraData();
         DisableFixedCamera_ResetState();
@@ -176,8 +243,10 @@ extern "C" void DisableFixedCamera_CheckCameraState(PlayState* play) {
         return;
     }
     // Only compute player state if we're in a relevant scene
-    const bool isInFixedCameraScene = fixedCameraSceneList.contains(static_cast<SceneID>(play->sceneNum));
+    const bool isInFixedCameraScene = fixedCameraSceneList.contains(static_cast<SceneID>(play->sceneNum)) &&
+                                      !NoJPEG_SceneExcluded(play->sceneNum);
     if (!isInFixedCameraScene) {
+        sShopCamera = {};
         bool sceneChanged = play->sceneNum != sSetNormalCam;
         if (sceneChanged) {
             sSetNormalCam = play->sceneNum;
@@ -188,6 +257,29 @@ extern "C" void DisableFixedCamera_CheckCameraState(PlayState* play) {
         }
         DisableFixedCamera_RestoreCameraData(BgCheck_GetCollisionHeader(&play->colCtx, BGCHECK_SCENE));
         return;
+    }
+
+    Camera& camera = play->mainCamera;
+    if (camera.setting == CAM_SET_NORMAL0 && camera.prevSetting == CAM_SET_PIVOT_SHOP_BROWSING &&
+        sShopCamera.play != nullptr) {
+        camera = sShopCamera;
+    }
+
+    // Mitigation, not true camera collision: corners can still clip.
+    // First-person/aim/talk modes keep their own close framing.
+    const float maxInteriorDist =
+        NoJPEG_InteriorCamMaxDist(static_cast<SceneID>(play->sceneNum)) * NoJPEG_CameraBoundsScale();
+    if (maxInteriorDist > 0.0f && camera.setting == CAM_SET_NORMAL0 &&
+        (camera.mode == CAM_MODE_NORMAL || camera.mode == CAM_MODE_TARGET)) {
+        if (camera.dist > maxInteriorDist) {
+            camera.dist = maxInteriorDist + (camera.dist - maxInteriorDist) * 0.35f;
+        }
+        NoJPEG_SoftClampEye(camera.eye, camera.at, maxInteriorDist);
+        NoJPEG_SoftClampEye(camera.eyeNext, camera.at, maxInteriorDist);
+    }
+
+    if (camera.setting == CAM_SET_NORMAL0) {
+        sShopCamera = camera;
     }
 
     bool sceneChanged = play->sceneNum != sSetNormalCam;

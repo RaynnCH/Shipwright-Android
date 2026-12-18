@@ -251,6 +251,10 @@ void GameInteractor_ExecuteOnPlayDrawBegin() {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayDrawBegin>();
 }
 
+void GameInteractor_ExecuteOnPlayDrawAfterSkyboxFilters() {
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayDrawAfterSkyboxFilters>();
+}
+
 void GameInteractor_ExecuteOnPlayDrawEnd() {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnPlayDrawEnd>();
 }
@@ -306,6 +310,10 @@ void GameInteractor_ExecuteOnInterfaceUpdate() {
 
 void GameInteractor_ExecuteOnKaleidoscopeUpdate(int16_t inDungeonScene) {
     GameInteractor::Instance->ExecuteHooks<GameInteractor::OnKaleidoscopeUpdate>(inDungeonScene);
+}
+
+void GameInteractor_ExecuteOnMinimapDraw() {
+    GameInteractor::Instance->ExecuteHooks<GameInteractor::OnMinimapDraw>();
 }
 
 void GameInteractor_ExecuteOnMinimapDrawCompassIcons() {
