@@ -803,9 +803,9 @@ void SohMenu::AddMenuEnhancements() {
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), preset == 2 ? 0 : 1);
-                // Aman: smaller, softer portal. Penuh: full-size, livelier.
+                // Aman: smaller, dimmer opening fill. Penuh: full-size, brighter.
                 CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalSize"), preset == 2 ? 1.0f : 0.85f);
-                CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"), preset == 2 ? 1.1f : 0.9f);
+                CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"), preset == 2 ? 1.05f : 0.9f);
             }
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         })
@@ -813,7 +813,7 @@ void SohMenu::AddMenuEnhancements() {
                      .ComboMap(nojpegPresetMap)
                      .DefaultIndex(0)
                      .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on, Normal camera bounds, smaller softer portal. "
-                              "Penuh: NoJPEG on, Lembut (looser) camera bounds, full-size lively portal.\n"
+                              "Penuh: NoJPEG on, Lembut (looser) camera bounds, full-size opening light.\n"
                               "Only NoJPEG settings are changed; other Graphics settings are untouched."));
     AddWidget(path, "NoJPEG Mode (3D Interiors)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEG"))
@@ -866,12 +866,12 @@ void SohMenu::AddMenuEnhancements() {
         .CVar(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"))
         .RaceDisable(false)
         .Options(FloatSliderOptions().Min(0.5f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
-            "Brightness of the door/window portal view and interior shell."));
+            "Brightness of the soft light filling door/window openings and the interior shell."));
     AddWidget(path, "Portal Size: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_ENHANCEMENT("NoJPEGPortalSize"))
         .RaceDisable(false)
         .Options(FloatSliderOptions().Min(0.6f).Max(1.4f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
-            "Size of the door/window portal panels. 1.00x matches the opening."));
+            "Size of the soft light filling door/window openings. 1.00x matches the opening."));
     AddWidget(path, "NoJPEG Camera Bounds", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEGCameraBounds"))
         .RaceDisable(false)
