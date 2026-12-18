@@ -8,6 +8,13 @@ int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 // 1 = the original HUD should not draw the C buttons (the focused item moves to the corner of the screen)
 int RemakeControls_HideOriginalCButtons(void);
+// HUD Remake mode (context prompt): clean-room behaviour, no third-party code.
+int HudRemake_IsEnabled(void);
+int HudRemake_HideAB(void);
+int HudRemake_ZrTag(void);
+int HudRemake_MinimapAlways(void);
+// 1 when the A context prompt should show for this DoAction value (interaction only, not Attack).
+int HudRemake_ShowContextPrompt(int action);
 // Called by Interface_Draw every frame: is the HUD hiding the C buttons right now (Quest/Map tab)?
 void RemakeControls_SetCornerHidden(int hidden);
 // Called by Interface_Draw every frame (modern mode): position of the D-Pad up slot, in HUD units

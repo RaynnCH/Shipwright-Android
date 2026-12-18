@@ -50,13 +50,35 @@ extern "C" int RemakeControls_IsEnabled(void) {
 }
 
 // Does D-Pad equip items? Yes if the old option "D-Pad equips items" is on OR modern mode is on.
+extern "C" int HudRemake_IsEnabled(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0);
+}
+extern "C" int HudRemake_HideAB(void) {
+    return HudRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
+}
+extern "C" int HudRemake_ZrTag(void) {
+    return HudRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
+}
+extern "C" int HudRemake_MinimapAlways(void) {
+    return HudRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+}
+extern "C" int HudRemake_ShowContextPrompt(int action) {
+    if (!HudRemake_IsEnabled() || !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeContextPrompt"), 1)) {
+        return 0;
+    }
+    // Interaction actions only: Check/Enter/Open/Climb/Speak/Grab and friends.
+    // Attack and None never raise the prompt, so walking stays clean.
+    return action != DO_ACTION_NONE && action != DO_ACTION_ATTACK && action < DO_ACTION_MAX;
+}
+
 extern "C" int RemakeControls_DpadEquipsActive(void) {
-    return CVAR_REMAKE_CONTROLS_VALUE || CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0);
+    return CVAR_REMAKE_CONTROLS_VALUE || HudRemake_IsEnabled() ||
+           CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0);
 }
 
 // With the system on, the original C-left/C-down/C-right icons are no longer drawn.
 extern "C" int RemakeControls_HideOriginalCButtons(void) {
-    return CVAR_REMAKE_CONTROLS_VALUE;
+    return CVAR_REMAKE_CONTROLS_VALUE || HudRemake_IsEnabled();
 }
 
 extern "C" void RemakeControls_SetCornerHidden(int hidden) {

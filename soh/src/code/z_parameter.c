@@ -91,6 +91,9 @@ int RemakeControls_HideOriginalCButtons(void);
 void RemakeControls_SetCornerHidden(int hidden);
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
+int HudRemake_HideAB(void);
+int HudRemake_MinimapAlways(void);
+int HudRemake_ShowContextPrompt(int action);
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 // HUD button style (RemakeControlsOverlay.cpp)
 int RemakeHud_Style(void);
@@ -4253,7 +4256,10 @@ void Interface_DrawItemButtons(PlayState* play) {
     gDPPipeSync(OVERLAY_DISP++);
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, bButtonColor.r, bButtonColor.g, bButtonColor.b,
-                    (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ? 0 : interfaceCtx->bAlpha);
+                    (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ||
+                            (HudRemake_HideAB() && !TouchHud_IsActive())
+                        ? 0
+                        : interfaceCtx->bAlpha);
     gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 255);
 
     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, BBtn_Size, BBtn_Size, PosX_BtnB, PosY_BtnB,
@@ -5662,6 +5668,9 @@ void Interface_Draw(PlayState* play) {
             Interface_DrawMagicBar(play);
         }
 
+        if (HudRemake_MinimapAlways() && play->pauseCtx.state == 0) {
+            R_MINIMAP_DISABLED = 0;
+        }
         Minimap_Draw(play);
 
         if ((R_PAUSE_MENU_MODE != 2) && (R_PAUSE_MENU_MODE != 3)) {
@@ -5692,7 +5701,7 @@ void Interface_Draw(PlayState* play) {
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->bAlpha);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATERGBA_PRIM, G_CC_MODULATERGBA_PRIM);
 
-        if (!(interfaceCtx->unk_1FA)) {
+        if (!(interfaceCtx->unk_1FA) && !(HudRemake_HideAB() && !TouchHud_IsActive() && !ControllerHud_IsActive())) {
             // B Button Icon & Ammo Count
             if (gSaveContext.equips.buttonItems[0] != ITEM_NONE) {
                 if (fullUi) {
@@ -5985,8 +5994,15 @@ void Interface_Draw(PlayState* play) {
         }
         gSPClearGeometryMode(OVERLAY_DISP++, G_CULL_BOTH);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b, interfaceCtx->aAlpha);
-        if (fullUi && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
+        // HUD Remake: A stays hidden until an interaction action is available (climb, open, speak, ...).
+        u16 hudRemakeAction = ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3))
+                                  ? interfaceCtx->unk_1EE
+                                  : interfaceCtx->unk_1F0;
+        bool hudRemakePrompt = HudRemake_ShowContextPrompt(hudRemakeAction) && play->pauseCtx.state == 0;
+        bool hudRemakeHideA = HudRemake_HideAB() && !hudRemakePrompt;
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
+                        hudRemakeHideA ? 0 : interfaceCtx->aAlpha);
+        if (fullUi && !TouchHud_IsActive() && !ControllerHud_IsActive() && !hudRemakeHideA) {
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
             // HUD button style: the circle is centred at (x + 23, y + 23) in HUD units, radius about 15
             if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {
@@ -6039,9 +6055,9 @@ void Interface_Draw(PlayState* play) {
                                               ? interfaceCtx->doActionSegment[0] : interfaceCtx->doActionSegment[1];
                     ControllerHud_DrawAction(play, actionTexture);
                 }
-            } else if ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3)) {
+            } else if (!hudRemakeHideA && ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3))) {
                 Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[0]);
-            } else {
+            } else if (!hudRemakeHideA) {
                 Interface_DrawActionLabel(play->state.gfxCtx, interfaceCtx->doActionSegment[1]);
             }
         }

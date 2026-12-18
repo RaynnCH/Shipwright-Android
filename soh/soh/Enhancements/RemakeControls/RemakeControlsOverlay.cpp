@@ -217,7 +217,8 @@ void DrawCornerItem() {
     const float kMarginRight = 0.080f; // distance from the right edge
     const float kTop = 0.062f;         // distance from the top to the frame
 
-    if (!RemakeControls_IsEnabled() || gPlayState == nullptr || RemakeControls_IsCornerHidden() || sMenuOpen) {
+    if ((!RemakeControls_IsEnabled() && !HudRemake_IsEnabled()) || gPlayState == nullptr ||
+        RemakeControls_IsCornerHidden() || sMenuOpen) {
         return;
     }
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
@@ -302,7 +303,8 @@ void DrawCornerItem() {
 
     // Use-button label in a small dark box with a border, BELOW the frame
     {
-        const bool wide = strlen(kTrigger[family]) > 2;
+        const char* triggerLabel = HudRemake_ZrTag() ? "ZR" : kTrigger[family];
+        const bool wide = strlen(triggerLabel) > 2;
         const float bw = size * (wide ? 0.34f : 0.28f);
         const float bh = size * 0.24f;
         const float cy = mx.y + size * 0.10f + bh * 0.5f;
@@ -310,7 +312,7 @@ void DrawCornerItem() {
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
         dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(230.0f * alpha)), bh * 0.5f);
         dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.06f));
-        DrawTextCentered(dl, kTrigger[family], ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), IM_COL32(235, 235, 235, a255));
+        DrawTextCentered(dl, triggerLabel, ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), IM_COL32(235, 235, 235, a255));
     }
 }
 

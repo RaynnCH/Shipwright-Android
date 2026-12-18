@@ -2420,6 +2420,67 @@ void SohMenu::AddMenuReDemake() {
         .CustomFunction([](WidgetInfo& info) { DrawItemSwitchGuide(); })
         .HideInSearch(true);
 
+    AddWidget(path, "HUD Remake (Context Prompt)", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "HUD Remake Mode", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeMode"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Remake-style clean HUD: the vanilla C buttons stay hidden, the D-Pad shortcut cluster and the focused "
+            "item with its ZR tag stay on screen, and the A/B buttons are hidden until an interaction is available. "
+            "Works best together with Modern Item Switching above."));
+    AddWidget(path, "Context Prompt A (Interaction Only)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeContextPrompt"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "The A button and its label (Check, Open, Climb, Speak, Grab, ...) only appear while that interaction "
+            "is available. Attack never raises the prompt, so walking stays clean."));
+    AddWidget(path, "Hide Vanilla A/B Buttons", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeHideAB"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Hides the vanilla A and B circles and the sword icon. The touch buttons themselves stay usable; "
+            "only the drawn HUD circles are hidden."));
+    AddWidget(path, "ZR Tag On Focused Item", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeZrTag"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Always labels the focused item in the corner with a ZR tag, like the remake, instead of the "
+            "connected gamepad's trigger name."));
+    AddWidget(path, "Minimap Always Visible", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Keeps the minimap on screen during gameplay instead of letting it toggle off."));
+    AddWidget(path, "Apply HUD Remake Preset", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("RemakeControls"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMode"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeContextPrompt"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+        })
+        .Options(ButtonOptions().Tooltip(
+            "One tap: Modern Item Switching on, HUD Remake on, context prompt, hidden A/B, ZR tag and always-on "
+            "minimap on."));
+    AddWidget(path, "Restore HUD Remake To Default", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMode"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeContextPrompt"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+        })
+        .Options(ButtonOptions().Tooltip(
+            "Turns HUD Remake mode off and resets its options to their defaults. Modern Item Switching is left "
+            "as it is."));
+
     path.sidebarName = "Third Person Aim";
     AddSidebarEntry("ReDemake", path.sidebarName, 1);
     path.column = SECTION_COLUMN_1;
