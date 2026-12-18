@@ -2139,7 +2139,7 @@ void AudioOcarina_PlayControllerInput(u8 unused) {
             // Sets pitch to io port 5
             Audio_QueueCmdS8(0x6 << 24 | SEQ_PLAYER_SFX << 16 | 0xD05, sCurOcarinaPitch);
             // SoH: with "Mute In-Game Ocarina" the notes played on the real instrument are not echoed by the game
-            if (!(micNoteActive && CVarGetInteger(CVAR_SETTING("CustomOcarina.MicMute"), 0))) {
+            if (!(micNoteActive && CVarGetInteger(CVAR_SETTING("CustomOcarina.MicMute"), 1))) {
                 Audio_PlaySfxGeneral(NA_SE_OC_OCARINA, &gSfxDefaultPos, 4, &sCurOcarinaBendFreq,
                                      &sRelativeOcarinaVolume, &gSfxDefaultReverb);
             }
