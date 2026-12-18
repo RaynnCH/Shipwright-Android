@@ -31,6 +31,11 @@ void MicOcarina_SetTolerant(int enabled);
 // Encerra tudo (também é registrado via atexit).
 void MicOcarina_Stop(void);
 
+// Explicit product state for the pill/settings calibration:
+// 0 off, 1 waiting for permission, 2 permission denied, 3 device failed to
+// open, 4 listening (quiet), 5 hearing sound.
+int MicOcarina_GetState(void);
+
 #ifdef __cplusplus
 }
 #endif

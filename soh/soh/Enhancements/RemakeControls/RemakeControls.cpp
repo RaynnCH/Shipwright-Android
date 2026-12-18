@@ -3,6 +3,8 @@
 #include "soh/cvar_prefixes.h"
 
 #include "RemakeControls.h"
+#include "soh/Enhancements/controls/ItemAssign.h"
+#include <atomic>
 
 extern "C" {
 #include "z64.h"
@@ -23,6 +25,14 @@ s32 Player_InCsMode(PlayState* play);
 
 // Carousel sorting: 0 = inventory slot order, 1 = grouped by type
 #define CVAR_REMAKE_SORT_NAME CVAR_ENHANCEMENT("RemakeControlsSortByType")
+
+// Quick-select size, set from the slider on the HUD itself while it is open (no menu setting):
+// a scale factor for the strip / ring, persisted here. Keep the range in sync with
+// RemakeControlsOverlay.cpp (drawing) and IntegratedTouchView.java (touch geometry).
+#define CVAR_REMAKE_QUICK_SIZE_NAME CVAR_ENHANCEMENT("RemakeQuickSelectSize")
+#define QUICK_SIZE_MIN_PERCENT 70
+#define QUICK_SIZE_MAX_PERCENT 180
+#define QUICK_SIZE_DEFAULT_PERCENT 125
 
 // Jump (X / Shift): 1 = on (default), 0 = off. Only applies with modern mode on.
 // No checkbox in the menu yet; used to turn jump off without turning off the rest.
@@ -72,7 +82,7 @@ static const u16 kRemakeCarrierButtons = BTN_CUP | BTN_CLEFT | BTN_CRIGHT | BTN_
 // (gSlotAgeReqs and gItemAgeReqs), read live because SoH changes them in z_play.c.
 static bool IsSlotUsableForCurrentAge(int slot) {
     const u8 item = gSaveContext.inventory.items[slot];
-    if (item == ITEM_NONE) {
+    if (item == ITEM_NONE || item == ITEM_SOLD_OUT) {
         return false;
     }
     const int slotReq = gSlotAgeReqs[slot];
@@ -131,7 +141,15 @@ bool RemakeControls_IsSortByType() {
 int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots) {
     int count = 0;
     for (int s = 0; s < (int)ARRAY_COUNT(gSaveContext.inventory.items) && count < maxSlots; s++) {
-        if (IsSlotUsableForCurrentAge(s)) {
+        // Pinned D-pad items stay out of the carousel: cycling focus onto one
+        // would swap it off its pinned slot.
+        bool pinned = false;
+        for (int target = 4; target <= 6; target++) {
+            if (gSaveContext.equips.cButtonSlots[target] == s) {
+                pinned = true;
+            }
+        }
+        if (!pinned && IsSlotUsableForCurrentAge(s)) {
             outSlots[count++] = s;
         }
     }
@@ -173,10 +191,28 @@ static bool CycleFocusedItem(PlayState* play, int dir) {
     idx = ((idx + dir) % count + count) % count;
 
     const int slot = slots[idx];
-    gSaveContext.equips.cButtonSlots[0] = slot;
-    gSaveContext.equips.buttonItems[1] = gSaveContext.inventory.items[slot];
-    Interface_LoadItemIcon1(play, 1);
+    if (!ItemAssign_Assign(play, 0, gSaveContext.inventory.items[slot], slot)) {
+        return false;
+    }
     func_80083108(play); // recalculates active/disabled buttons for the new item
+    return true;
+}
+
+// Focuses the item at carousel position idx (used by the touch ring). Returns true if the focus changed.
+static bool FocusCarouselIndex(PlayState* play, int idx) {
+    int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
+    const int count = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
+    if (idx < 0 || idx >= count) {
+        return false;
+    }
+    const int slot = slots[idx];
+    if (gSaveContext.equips.cButtonSlots[0] == slot) {
+        return false;
+    }
+    if (!ItemAssign_Assign(play, 0, gSaveContext.inventory.items[slot], slot)) {
+        return false;
+    }
+    func_80083108(play);
     return true;
 }
 
@@ -184,19 +220,9 @@ static bool CycleFocusedItem(PlayState* play, int dir) {
 //  - nothing focused: focuses the first item in the list by itself (if there are no items, stays empty);
 //  - focused item no longer usable (changed age, old save): moves to the next valid one.
 static void ValidateFocusedItem(PlayState* play) {
-    const int slot = gSaveContext.equips.cButtonSlots[0];
-    if (slot >= (int)ARRAY_COUNT(gSaveContext.inventory.items)) {
-        // Automatic focus. With no items at all, CycleFocusedItem returns false without changing anything.
-        CycleFocusedItem(play, 1);
-        return;
-    }
-    if (IsSlotUsableForCurrentAge(slot)) {
-        return; // the focused item is valid
-    }
-    if (!CycleFocusedItem(play, 1)) {
-        // No valid item: clears focus (no icon loaded, the HUD hides the slot)
-        gSaveContext.equips.cButtonSlots[0] = ITEM_NONE;
-        gSaveContext.equips.buttonItems[1] = ITEM_NONE;
+    // The focused item is never empty while a valid item exists; the single
+    // assignment model owns that rule (and logs automatic re-focus).
+    if (!ItemAssign_EnsureFocus(play)) {
         func_80083108(play);
     }
 }
@@ -205,6 +231,9 @@ static void ValidateFocusedItem(PlayState* play) {
 // Holding L or R pauses the world. While open, L/R change the focused item.
 // Releasing both closes the carousel and the game resumes.
 static bool sCarouselOpen = false;
+static std::atomic<int> sTouchSelect{ -1 };
+// Pending slider value from the Android overlay (percent), -1 = none; bit 16 = commit (save).
+static std::atomic<int> sTouchSize{ -1 };
 
 static bool CanUseCarousel(PlayState* play) {
     return gSaveContext.gameMode == GAMEMODE_NORMAL && play->msgCtx.msgMode == MSGMODE_NONE &&
@@ -223,6 +252,7 @@ static void PlayCarouselCursorSound() {
 extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     if (!CVAR_REMAKE_CONTROLS_VALUE || isPaused || !CanUseCarousel(play)) {
         sCarouselOpen = false;
+        sTouchSelect = -1;
         return 0;
     }
 
@@ -259,7 +289,15 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     }
 
     if (justOpened) {
+        sTouchSelect = -1;
         return 1;
+    }
+
+    {
+        const int pick = sTouchSelect.exchange(-1);
+        if (pick >= 0 && FocusCarouselIndex(play, pick)) {
+            PlayCarouselCursorSound();
+        }
     }
 
     if (prevPress) {
@@ -272,6 +310,73 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
         }
     }
     return 1;
+}
+
+void RemakeControls_GetRingInfo(int* count, int* sel) {
+    int slots[ARRAY_COUNT(gSaveContext.inventory.items)];
+    const int n = RemakeControls_GetCarouselSlots(slots, (int)ARRAY_COUNT(slots));
+    int s = -1;
+    for (int i = 0; i < n; i++) {
+        if (slots[i] == gSaveContext.equips.cButtonSlots[0]) {
+            s = i;
+            break;
+        }
+    }
+    if (count) {
+        *count = n;
+    }
+    if (sel) {
+        *sel = s;
+    }
+}
+
+void RemakeControls_TouchSelect(int index) {
+    sTouchSelect = index;
+}
+
+static int ClampQuickSizePercent(int percent) {
+    return percent < QUICK_SIZE_MIN_PERCENT ? QUICK_SIZE_MIN_PERCENT
+           : percent > QUICK_SIZE_MAX_PERCENT ? QUICK_SIZE_MAX_PERCENT
+                                              : percent;
+}
+
+void RemakeControls_TouchSetSizePercent(int percent, bool commit) {
+    sTouchSize = ClampQuickSizePercent(percent) | (commit ? 1 << 16 : 0);
+}
+
+int RemakeControls_QuickSelectSizePercent() {
+    const int pending = sTouchSize.load();
+    if (pending >= 0) {
+        return ClampQuickSizePercent(pending & 0xFFFF);
+    }
+    const float scale = CVarGetFloat(CVAR_REMAKE_QUICK_SIZE_NAME, QUICK_SIZE_DEFAULT_PERCENT / 100.0f);
+    return ClampQuickSizePercent((int)(scale * 100.0f + 0.5f));
+}
+
+bool RemakeControls_TouchSizePoll(int* percent, bool* commit) {
+    const int pending = sTouchSize.exchange(-1);
+    if (pending < 0) {
+        return false;
+    }
+    if (percent) {
+        *percent = ClampQuickSizePercent(pending & 0xFFFF);
+    }
+    if (commit) {
+        *commit = (pending & (1 << 16)) != 0;
+    }
+    return true;
+}
+
+bool RemakeControls_TouchQuickActive() {
+#ifdef __ANDROID__
+    return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+#else
+    return false;
+#endif
+}
+
+bool RemakeControls_TouchRingActive() {
+    return RemakeControls_TouchQuickActive() && CVarGetInteger(CVAR_ENHANCEMENT("RemakeTouchQuickSelect"), 0) == 1;
 }
 
 bool RemakeControls_IsCarouselOpen() {

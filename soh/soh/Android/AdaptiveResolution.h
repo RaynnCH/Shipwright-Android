@@ -17,7 +17,9 @@ class AdaptiveResolutionController {
         }
         configuredScale = std::clamp(configuredScale, 0.5f, 2.0f);
 
-        const bool active = enabled && targetFps >= 30;
+        // 25 FPS targets are a common handheld choice; the missed-frame and
+        // improvement checks below still gate every actual scale change.
+        const bool active = enabled && targetFps >= 25;
         if (!mInitialized || configuredScale != mConfiguredScale || targetFps != mTargetFps || sceneId != mSceneId ||
             active != mActive) {
             Reset(configuredScale, targetFps, sceneId, active);

@@ -4,6 +4,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/cvar_prefixes.h"
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #include "libultraship/libultra/controller.h"
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,7 @@ namespace {
 constexpr const char* kEnabled = CVAR_ENHANCEMENT("QuestLog.Enabled");
 constexpr const char* kPause = CVAR_ENHANCEMENT("QuestLog.PauseMap");
 constexpr const char* kToast = CVAR_ENHANCEMENT("QuestLog.Toast");
-constexpr const char* kLang = CVAR_ENHANCEMENT("QuestLog.Language"); // 0 English, 1 Indonesian
+constexpr const char* kLang = CVAR_ENHANCEMENT("QuestLog.Language"); // 0 English, 1 Indonesian, 2 follow the game language
 
 struct Step {
     const char* titleEn;
@@ -209,8 +210,23 @@ bool Usable() {
            gSaveContext.gameMode == GAMEMODE_NORMAL;
 }
 
+// The Journal entries in the pause sidebar / Glass rail are always shown,
+// so explicitly opening the Journal must work even when the Quest Log
+// toggle (which only controls the objective card and toast) is off.
+// Gating the explicit open on kEnabled made Journal a dead button that
+// only highlighted. Randomizer saves stay excluded: the guide is built
+// from vanilla story progress.
+bool JournalUsable() {
+    return gPlayState != nullptr && !IS_RANDO && gSaveContext.gameMode == GAMEMODE_NORMAL;
+}
+
 bool Indonesian() {
-    return CVarGetInteger(kLang, 0) == 1;
+    // 0 English, 1 Indonesian, 2 follow the game language (Settings > General > Language)
+    const int mode = CVarGetInteger(kLang, 2);
+    if (mode == 2) {
+        return CVarGetInteger(CVAR_SETTING("Languages"), 0) == LANGUAGE_INDONESIAN_SETTING;
+    }
+    return mode == 1;
 }
 
 const char* Title(const Step& s) {
@@ -395,7 +411,8 @@ constexpr int kSideCount = static_cast<int>(sizeof(kSide) / sizeof(kSide[0]));
 
 // ---- Journal (pause screen, Map page) ----
 bool sJournalOpen = false;
-int sTab = 0;      // 0 main quest, 1 side quests
+bool sJournalExplicit = false; // opened from the pause sidebar/rail: show even if the Quest Log toggle is off
+int sTab = 0;      // 0 main quest, 1 side quests, 2 ocarina songs
 int sSel = 0;
 float sScroll = 0.0f; // first visible row (fractional while dragging)
 int sPrevPad = 0;
@@ -418,6 +435,74 @@ int BuildRows(Row* rows) {
             const bool avail = !done && sCurrent >= 0 &&
                                (i == sCurrent || (kSteps[sCurrent].group > 0 && kSteps[i].group == kSteps[sCurrent].group));
             r.state = done ? 2 : (avail ? 1 : 0);
+            r.prog[0] = 0;
+        }
+    } else if (sTab == 2) {
+        // Ocarina songs: unlocked ones show their note glyphs, locked ones stay a silhouette.
+        // Notes are generated from the game's own song table (the same source
+        // the Song Menu and the matcher read), with the microphone note name
+        // beside each button, so this list can never drift from the game.
+        struct SongRow {
+            const char* name;
+            int questItem;
+            int songId;
+        };
+        static const SongRow kSongRows[12] = {
+            { "Minuet of Forest", QUEST_SONG_MINUET, OCARINA_SONG_MINUET },
+            { "Bolero of Fire", QUEST_SONG_BOLERO, OCARINA_SONG_BOLERO },
+            { "Serenade of Water", QUEST_SONG_SERENADE, OCARINA_SONG_SERENADE },
+            { "Requiem of Spirit", QUEST_SONG_REQUIEM, OCARINA_SONG_REQUIEM },
+            { "Nocturne of Shadow", QUEST_SONG_NOCTURNE, OCARINA_SONG_NOCTURNE },
+            { "Prelude of Light", QUEST_SONG_PRELUDE, OCARINA_SONG_PRELUDE },
+            { "Zelda's Lullaby", QUEST_SONG_LULLABY, OCARINA_SONG_LULLABY },
+            { "Epona's Song", QUEST_SONG_EPONA, OCARINA_SONG_EPONAS },
+            { "Saria's Song", QUEST_SONG_SARIA, OCARINA_SONG_SARIAS },
+            { "Sun's Song", QUEST_SONG_SUN, OCARINA_SONG_SUNS },
+            { "Song of Time", QUEST_SONG_TIME, OCARINA_SONG_TIME },
+            { "Song of Storms", QUEST_SONG_STORMS, OCARINA_SONG_STORMS },
+        };
+        static char sSongHints[12][192];
+        for (int i = 0; i < 12; i++) {
+            Row& r = rows[n++];
+            const bool learned = CHECK_QUEST_ITEM(kSongRows[i].questItem);
+            r.title = learned ? kSongRows[i].name : "???";
+            if (learned) {
+                char* out = sSongHints[i];
+                size_t left = sizeof(sSongHints[i]);
+                out[0] = '\0';
+                for (int note = 0; note < 20; note++) {
+                    const int pitch = sOcarinaSongNotes[kSongRows[i].songId][note].pitch;
+                    const char* glyph = nullptr;
+                    if (pitch == OCARINA_PITCH_D4) {
+                        glyph = "A (D4)";
+                    } else if (pitch == OCARINA_PITCH_F4) {
+                        glyph = "C-Down (F4)";
+                    } else if (pitch == OCARINA_PITCH_A4) {
+                        glyph = "C-Right (A4)";
+                    } else if (pitch == OCARINA_PITCH_B4) {
+                        glyph = "C-Left (B4)";
+                    } else if (pitch == OCARINA_PITCH_D5) {
+                        glyph = "C-Up (D5)";
+                    }
+                    if (glyph == nullptr) {
+                        if (note > 0 && pitch == OCARINA_PITCH_NONE &&
+                            sOcarinaSongNotes[kSongRows[i].songId][note].length > 20) {
+                            break; // end of song (short NONE entries are pauses)
+                        }
+                        continue;
+                    }
+                    const int written = snprintf(out, left, "%s%s", out[0] != '\0' ? "  " : "", glyph);
+                    if (written < 0 || static_cast<size_t>(written) >= left) {
+                        break;
+                    }
+                    out += written;
+                    left -= static_cast<size_t>(written);
+                }
+                r.hint = sSongHints[i];
+            } else {
+                r.hint = Indonesian() ? "Lagu ini belum dipelajari." : "This song has not been learned yet.";
+            }
+            r.state = learned ? 2 : 0;
             r.prog[0] = 0;
         }
     } else {
@@ -458,26 +543,138 @@ bool DrawChip(ImDrawList* dl, ImVec2 mn, ImVec2 mx, const char* text, float fs) 
     return hover && ImGui::IsMouseClicked(0);
 }
 
+bool InRect(ImVec2 p, ImVec2 mn, ImVec2 mx) {
+    return p.x >= mn.x && p.x <= mx.x && p.y >= mn.y && p.y <= mx.y;
+}
+
+// Native touch: while the Journal is open it owns the TouchMenu pointer/action queues (kaleido does not
+// consume them), so taps and list swipes are handled here. Mouse handling below is unchanged.
+struct JournalTouch {
+    bool active = false;
+    int id = -1;
+    ImVec2 down{ 0, 0 };
+    ImVec2 last{ 0, 0 };
+    bool inList = false;
+    bool dragged = false;
+};
+JournalTouch sTouch;
+
+void HandleJournalTouch(ImVec2 origin, float W, float H, const ImVec2* tabMn, const ImVec2* tabMx, ImVec2 closeMn,
+                        ImVec2 closeMx, ImVec2 lMin, ImVec2 lMax, float rowH, int visible, int count) {
+    int action;
+    while ((action = TouchMenu_PollAction()) != 0) {
+        if (action == TOUCH_MENU_ACTION_BACK) {
+            QuestLog_Close();
+        }
+    }
+    float nx, ny;
+    int phase, id;
+    while (TouchMenu_PollPointer(&nx, &ny, &phase, &id)) {
+        if (!sJournalOpen) {
+            continue; // drain only: the tap that closed the Journal must not leak into the pause menu
+        }
+        const ImVec2 p(origin.x + nx * W, origin.y + ny * H);
+        if (phase == 0) { // down
+            if (!sTouch.active) {
+                sTouch = { true, id, p, p, InRect(p, lMin, lMax), false };
+            }
+        } else if (phase == 1) { // move
+            if (sTouch.active && id == sTouch.id) {
+                if (sTouch.inList && std::fabs(p.y - sTouch.down.y) > H * 0.01f) {
+                    sTouch.dragged = true;
+                }
+                if (sTouch.dragged) {
+                    sScroll -= (p.y - sTouch.last.y) / rowH;
+                    sScroll = std::max(0.0f, std::min(static_cast<float>(std::max(0, count - visible)), sScroll));
+                    // Selection follows the swipe, like D-pad navigation keeps it in view.
+                    const int first = static_cast<int>(sScroll);
+                    sSel = std::max(first, std::min(first + visible - 1, sSel));
+                    sSel = std::max(0, std::min(count - 1, sSel));
+                }
+                sTouch.last = p;
+            }
+        } else if (phase == 2) { // up
+            if (sTouch.active && id == sTouch.id) {
+                if (!sTouch.dragged) {
+                    if (InRect(sTouch.down, closeMn, closeMx) && InRect(p, closeMn, closeMx)) {
+                        QuestLog_Close();
+                    } else {
+                        bool handled = false;
+                        for (int t = 0; t < 3; t++) {
+                            if (InRect(sTouch.down, tabMn[t], tabMx[t]) && InRect(p, tabMn[t], tabMx[t])) {
+                                if (sTab != t) {
+                                    sTab = t;
+                                    sSel = 0;
+                                    sScroll = 0.0f;
+                                }
+                                handled = true;
+                            }
+                        }
+                        if (!handled && sTouch.inList && InRect(p, lMin, lMax)) {
+                            const int row = static_cast<int>(std::floor(sScroll + (p.y - lMin.y) / rowH));
+                            if (row >= 0 && row < count) {
+                                sSel = row;
+                            }
+                        }
+                    }
+                }
+                sTouch.active = false;
+            }
+        } else { // cancel
+            if (sTouch.active && id == sTouch.id) {
+                sTouch.active = false;
+            }
+        }
+    }
+}
+
 void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     ImGuiIO& io = ImGui::GetIO();
     const float fs = std::max(13.0f, H * 0.032f);
     ImFont* font = ImGui::GetFont();
 
-    // Dim the page behind
-    dl->AddRectFilled(origin, ImVec2(origin.x + W, origin.y + H), IM_COL32(0, 0, 0, 150));
     const ImVec2 pMin(origin.x + W * 0.08f, origin.y + H * 0.08f);
     const ImVec2 pMax(origin.x + W * 0.92f, origin.y + H * 0.90f);
+    const float pad = fs * 0.9f;
+    // Tabs + close geometry first, so touch taps can be resolved before drawing.
+    const char* tabs[3] = { Indonesian() ? "Misi Utama" : "Main Quest", Indonesian() ? "Misi Sampingan" : "Side Quests", Indonesian() ? "Lagu Ocarina" : "Ocarina Songs" };
+    const char* closeText = Indonesian() ? "Tutup" : "Close";
+    const float ty = pMin.y + pad * 0.7f;
+    ImVec2 tabMn[3], tabMx[3];
+    float x = pMin.x + pad;
+    for (int t = 0; t < 3; t++) {
+        const ImVec2 ts = font->CalcTextSizeA(fs * 1.1f, 100000.0f, 0.0f, tabs[t]);
+        tabMn[t] = ImVec2(x, ty);
+        tabMx[t] = ImVec2(x + ts.x + pad * 1.4f, ty + ts.y + pad * 0.8f);
+        x = tabMx[t].x + pad * 0.5f;
+    }
+    const ImVec2 closeTs = font->CalcTextSizeA(fs, 100000.0f, 0.0f, closeText);
+    const ImVec2 closeMn(pMax.x - pad - closeTs.x - pad * 1.2f, ty);
+    const ImVec2 closeMx(pMax.x - pad, ty + closeTs.y + pad * 0.8f);
+
+    const float bodyTop = ty + fs * 1.1f + pad * 2.0f;
+    const float bodyBot = pMax.y - pad;
+    const float splitX = pMin.x + (pMax.x - pMin.x) * 0.42f;
+    const float rowH = fs * 2.1f;
+    const int visible = std::max(1, static_cast<int>((bodyBot - bodyTop) / rowH));
+    const ImVec2 lMin(pMin.x + pad, bodyTop), lMax(splitX - pad * 0.5f, bodyBot);
+
+    Row rows[32];
+    int count = BuildRows(rows);
+    sSel = std::max(0, std::min(count - 1, sSel));
+    HandleJournalTouch(origin, W, H, tabMn, tabMx, closeMn, closeMx, lMin, lMax, rowH, visible, count);
+    if (!sJournalOpen) {
+        return; // closed by a tap or the contextual Back action
+    }
+    count = BuildRows(rows); // the tab may have changed
+    sSel = std::max(0, std::min(count - 1, sSel));
+
+    // Dim the page behind
+    dl->AddRectFilled(origin, ImVec2(origin.x + W, origin.y + H), IM_COL32(0, 0, 0, 150));
     dl->AddRectFilled(pMin, pMax, IM_COL32(12, 14, 20, 238), fs * 0.8f);
     dl->AddRect(pMin, pMax, IM_COL32(255, 214, 120, 230), fs * 0.8f, 0, 3.0f);
-
-    const float pad = fs * 0.9f;
-    // Tabs + close
-    const char* tabs[2] = { Indonesian() ? "Misi Utama" : "Main Quest", Indonesian() ? "Misi Sampingan" : "Side Quests" };
-    float x = pMin.x + pad;
-    const float ty = pMin.y + pad * 0.7f;
-    for (int t = 0; t < 2; t++) {
-        const ImVec2 ts = font->CalcTextSizeA(fs * 1.1f, 100000.0f, 0.0f, tabs[t]);
-        const ImVec2 mn(x, ty), mx(x + ts.x + pad * 1.4f, ty + ts.y + pad * 0.8f);
+    for (int t = 0; t < 3; t++) {
+        const ImVec2 mn = tabMn[t], mx = tabMx[t];
         const bool active = sTab == t;
         dl->AddRectFilled(mn, mx, active ? IM_COL32(255, 214, 120, 255) : IM_COL32(60, 64, 78, 255), fs * 0.5f);
         dl->AddText(font, fs * 1.1f, ImVec2(mn.x + pad * 0.7f, mn.y + pad * 0.4f),
@@ -487,29 +684,12 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
             sSel = 0;
             sScroll = 0.0f;
         }
-        x = mx.x + pad * 0.5f;
     }
-    {
-        const char* closeText = Indonesian() ? "Tutup" : "Close";
-        const ImVec2 ts = font->CalcTextSizeA(fs, 100000.0f, 0.0f, closeText);
-        const ImVec2 mn(pMax.x - pad - ts.x - pad * 1.2f, ty), mx(pMax.x - pad, ty + ts.y + pad * 0.8f);
-        if (DrawChip(dl, mn, mx, closeText, fs)) {
-            sJournalOpen = false;
-        }
+    if (DrawChip(dl, closeMn, closeMx, closeText, fs)) {
+        QuestLog_Close();
     }
-
-    const float bodyTop = ty + fs * 1.1f + pad * 2.0f;
-    const float bodyBot = pMax.y - pad;
-    const float splitX = pMin.x + (pMax.x - pMin.x) * 0.42f;
-
-    Row rows[32];
-    const int count = BuildRows(rows);
-    sSel = std::max(0, std::min(count - 1, sSel));
 
     // List (left)
-    const float rowH = fs * 2.1f;
-    const int visible = std::max(1, static_cast<int>((bodyBot - bodyTop) / rowH));
-    const ImVec2 lMin(pMin.x + pad, bodyTop), lMax(splitX - pad * 0.5f, bodyBot);
     if (Hit(lMin, lMax)) {
         sScroll -= io.MouseWheel;
         if (io.MouseDown[0] && !ImGui::IsMouseClicked(0)) {
@@ -583,6 +763,10 @@ void DrawJournal(ImDrawList* dl, ImVec2 origin, float W, float H) {
     DrawWrapped(dl, ImVec2(dx, y), fs * 0.95f, dw, IM_COL32(225, 225, 225, 255), r.hint, &h);
 }
 
+int JournalRowCount() {
+    return sTab == 0 ? kStepCount : (sTab == 2 ? 12 : kSideCount);
+}
+
 // Pad / touch handling for the Journal while the Map page is up.
 void UpdateJournalInput(int count) {
     const int cur = gPlayState->state.input[0].cur.button;
@@ -590,6 +774,7 @@ void UpdateJournalInput(int count) {
     sPrevPad = cur;
     if (pressed & BTN_CUP) {
         sJournalOpen = !sJournalOpen;
+        TouchMenu_ClearPointers();
     }
     if (sJournalOpen) {
         if (pressed & BTN_DDOWN) {
@@ -603,12 +788,35 @@ void UpdateJournalInput(int count) {
             sSel = 0;
         }
         if (pressed & BTN_CRIGHT) {
-            sTab = 1;
+            sTab = (sTab + 1) % 3;
             sSel = 0;
         }
     }
 }
 } // namespace
+
+extern "C" int QuestLog_IsOpen(void) {
+    return sJournalOpen ? 1 : 0;
+}
+
+extern "C" void QuestLog_OpenFromPause(void) {
+    if (!JournalUsable()) {
+        return;
+    }
+    sJournalOpen = true;
+    sJournalExplicit = true;
+    sTouch.active = false;
+    // Sync the pad snapshot so a held button does not toggle the Journal straight back off.
+    sPrevPad = gPlayState->state.input[0].cur.button;
+    TouchMenu_ClearPointers(); // the tap that opened it must not land inside the Journal
+}
+
+extern "C" void QuestLog_Close(void) {
+    sJournalOpen = false;
+    sJournalExplicit = false;
+    sTouch.active = false;
+    TouchMenu_ClearPointers();
+}
 
 extern "C" const char* QuestLog_GetTitle(void) {
     if (!Usable()) {
@@ -627,6 +835,25 @@ extern "C" const char* QuestLog_GetHint(void) {
 }
 
 extern "C" void QuestLog_Draw(void) {
+    // Open Journal (from the Map page, C-Up, or the pause sidebar): draw it over any pause page.
+    if (sJournalOpen) {
+        if (!(sJournalExplicit ? JournalUsable() : Usable()) || gPlayState->pauseCtx.state != 6) {
+            QuestLog_Close();
+        } else if (RemakeControlsOverlay_IsMenuOpen()) {
+            TouchMenu_ClearPointers(); // menu on top owns the taps; do not replay them into the Journal later
+            return;
+        } else {
+            Refresh();
+            // sCurrent < 0 (every main step done) still shows the guide:
+            // all rows simply read Completed.
+            UpdateJournalInput(JournalRowCount());
+            if (sJournalOpen) {
+                ImGuiViewport* vp = ImGui::GetMainViewport();
+                DrawJournal(ImGui::GetForegroundDrawList(), vp->Pos, vp->Size.x, vp->Size.y);
+            }
+            return;
+        }
+    }
     if (!Usable() || RemakeControlsOverlay_IsMenuOpen()) {
         return;
     }
@@ -642,14 +869,23 @@ extern "C" void QuestLog_Draw(void) {
     const PauseContext& pc = gPlayState->pauseCtx;
     const bool paused = pc.state == 6 && pc.pageIndex == PAUSE_MAP && pc.alpha > 200;
     if (paused) {
-        UpdateJournalInput(sTab == 0 ? kStepCount : kSideCount);
+        UpdateJournalInput(JournalRowCount());
         if (sJournalOpen) {
             DrawJournal(dl, vp->Pos, W, H);
+            return;
+        }
+        // Glass has its own Journal in the rail; the Tabbed-positioned card/chip would float inside its map frame.
+        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1) {
             return;
         }
         // With the tabbed pause menu the left panel (Save / Load / Settings) leaves its lower part empty: the card
         // goes there in a narrow, short form and the Journal button above the menu entries, so the map stays free.
         const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+        if (tabbed) {
+            // The System sidebar already carries Journal; the floating chip and
+            // objective card only overlapped Save/Settings in the tabbed pause.
+            return;
+        }
         const float baseFs = std::max(13.0f, H * 0.032f);
         if (CVarGetInteger(kPause, 1) != 0) {
             if (tabbed) {
@@ -684,6 +920,7 @@ extern "C" void QuestLog_Draw(void) {
         return;
     }
     sJournalOpen = false;
+    sJournalExplicit = false;
     sPrevPad = 0;
     if (pc.state != 0 || pc.debugState != 0) {
         return;

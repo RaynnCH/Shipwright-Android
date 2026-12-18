@@ -30,15 +30,19 @@ float Sprint_GetTorsoLean(Player* player);
 float Sprint_GetHeadPitch(Player* player);
 
 // Pose amounts, measured against Link's real skeleton (run data FK analysis): angles in binang (65536 = 360 deg).
-#define SPRINT_LEAN_RAD (22.0f * 3.14159265f / 180.0f) // extra forward torso lean
-#define SPRINT_HEAD_PITCH 2548                         // 14 deg, head compensation
-#define SPRINT_ELBOW_BEND 5825                         // 32 deg extra elbow flex
-#define SPRINT_ELBOW_OUT 1820                          // 10 deg elbows out
+// Remake sprint pose (reference: tap A to start, hold A to keep running faster than roll speed): a deeper forward
+// lean than a normal run, head kept level, elbows bent tight and pumping close to the body instead of
+// flaring out. Angles are tuned by eye against the reference, not measured from it.
+#define SPRINT_LEAN_RAD (34.0f * 3.14159265f / 180.0f) // extra forward torso lean
+#define SPRINT_HEAD_PITCH 4005                         // 22 deg, head compensation (keeps the head level)
+#define SPRINT_ELBOW_BEND 9466                         // 52 deg extra elbow flex (tight arm pump)
+#define SPRINT_ELBOW_OUT 728                           // 4 deg elbows out (close to the body)
+#define SPRINT_TWIST_RAD (10.0f * 3.14159265f / 180.0f) // torso counter-twist over the stride cycle
 
 // Stride and arm swing are widened by scaling the run animation's swing around its own mean pose. The means are the
 // circular means of the recorded run cycle (the run animation is shared by both ages).
-#define SPRINT_STRIDE 1.15f    // +15% thigh swing -> longer steps
-#define SPRINT_ARM_SWING 1.25f // +25% arm swing
+#define SPRINT_STRIDE 1.42f    // +42% thigh swing -> long remake stride
+#define SPRINT_ARM_SWING 1.58f // +58% arm swing, countering the stride
 #define SPRINT_MEAN_THIGH_R_Z (-4426)
 #define SPRINT_MEAN_THIGH_L_Z (-3435)
 #define SPRINT_MEAN_SHOULDER_L_Z (-30414)

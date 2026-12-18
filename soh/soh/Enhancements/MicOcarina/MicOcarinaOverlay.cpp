@@ -129,7 +129,13 @@ void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
     } else {
         snprintf(live, sizeof(live), "Listening to sound...");
     }
-    const char* text = !micEnabled ? "Microphone off" : (level > 0.0f ? live : "Microphone on");
+    const int micState = MicOcarina_GetState();
+    const char* text = !micEnabled ? "Microphone off"
+                       : (level > 0.0f ? live
+                          : micState == 2 ? "Microphone permission denied"
+                          : micState == 3 ? "Microphone failed to open"
+                          : micState == 1 ? "Waiting for microphone permission"
+                                          : "Microphone on - listening");
     const float fs = ImGui::GetFontSize();
     const ImVec2 ts = ImGui::CalcTextSize(text);
     const float r = fs * 1.0f;

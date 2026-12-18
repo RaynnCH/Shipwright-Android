@@ -1,8 +1,7 @@
 name: Standard Android Release APK
 
 on:
-  push:
-    branches: [android-9.3.1-integration]
+  # Manual only: run it from the Actions tab when a standard release APK is wanted.
   workflow_dispatch:
   workflow_call:
 
@@ -94,10 +93,15 @@ jobs:
           APK=$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | grep -F 'certificate SHA-256 digest: f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e'
+      - name: Name the APK
+        run: |
+          APK=$(find Android/app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
+          cp "$APK" "sohr-android-${{ github.run_number }}_armv64.apk"
+      # The artifact is a .zip (much smaller to download than the raw APK); the APK inside keeps the same name.
       - uses: actions/upload-artifact@v4
         with:
-          name: SOH-9.3.1-Android
-          path: Android/app/build/outputs/apk/release/*.apk
+          name: sohr-android-${{ github.run_number }}_armv64
+          path: sohr-android-${{ github.run_number }}_armv64.apk
           if-no-files-found: error
           retention-days: 14
       - name: Remove temporary signing key
