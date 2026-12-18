@@ -62,26 +62,15 @@ Known limits: furniture collision is the vanilla collision (visual 3D
 furniture from mods may not match), NPC placement was designed for fixed
 cameras, and runtime behaviour per scene still needs device testing.
 
-## Tier 1 portals: shell, living sky, door/window views
+## Door/window openings
 
-Branch `build-nojpeg-portal`, toggle **Portal: Doors & Windows** in the
-NoJPEG submenu (default on, requires NoJPEG Mode; presets do not change
-it). 3D backdrop mods only model what the vanilla fixed camera could
-see, so the wall behind that camera is missing. For the 22 interior/shop
-scenes the portal layer:
-
-- closes the room with a shell box fitted to the scene collision bounds
-  (real room geometry occludes it; it only shows through holes),
-- replaces the indoor outdoor-sky with a dark neutral backdrop,
-- draws a door portal panel on the entrance side showing a time-of-day
-  sky (dawn/day/dusk/night, stars and moon at night, sun travelling by
-  day) over a silhouette of the scene outside, plus a window panel in
-  houses,
-- makes door actors glow warm when seen from outside (Market, Kokiri
-  Forest, Kakariko), brighter at night.
-
-This is a backdrop, not seamless rendering: the neighbouring scene is
-not loaded (that is Tier 2, a separate experimental branch). The portal
-panel is anchored to the entrance spawn; loading a save mid-room can
-misplace it until the next scene change. Excluded scenes and the Link's
-House opening cutscene are untouched.
+There is no portal panel. An earlier Tier 1 experiment drew a guessed
+backdrop panel over door/window openings; it was removed after device
+testing showed it floating in the room instead of sitting in the
+opening. Openings now show whatever the 3D backdrop mod geometry and
+the normal skybox (see `Disable2DBackgrounds.cpp`, which replaces the
+pre-rendered interior skyboxes with `SKYBOX_NORMAL_SKY`) already
+provide, matching the upstream/Jameriquiah approach. The interior
+camera bounds above are the mitigation for the missing wall behind the
+vanilla fixed camera; a future opening treatment would need accurate
+per-scene opening data before drawing anything.

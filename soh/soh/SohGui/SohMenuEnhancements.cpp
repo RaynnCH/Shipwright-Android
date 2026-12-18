@@ -803,17 +803,14 @@ void SohMenu::AddMenuEnhancements() {
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 1);
                 CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), preset == 2 ? 0 : 1);
-                // Aman: smaller, dimmer opening fill. Penuh: full-size, brighter.
-                CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalSize"), preset == 2 ? 1.0f : 0.85f);
-                CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"), preset == 2 ? 1.05f : 0.9f);
             }
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         })
         .Options(ComboboxOptions()
                      .ComboMap(nojpegPresetMap)
                      .DefaultIndex(0)
-                     .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on, Normal camera bounds, smaller softer portal. "
-                              "Penuh: NoJPEG on, Lembut (looser) camera bounds, full-size opening light.\n"
+                     .Tooltip("Mati: NoJPEG off. Aman: NoJPEG on, Normal camera bounds. "
+                              "Penuh: NoJPEG on, Lembut (looser) camera bounds.\n"
                               "Only NoJPEG settings are changed; other Graphics settings are untouched."));
     AddWidget(path, "NoJPEG Mode (3D Interiors)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEG"))
@@ -852,26 +849,6 @@ void SohMenu::AddMenuEnhancements() {
         .Options(CheckboxOptions().Tooltip(
             "Shows minimaps in the Market, Back Alley and Temple of Time entrance, which have none in "
             "vanilla. Pairs with NoJPEG Mode."));
-    AddWidget(path, "Portal: Doors & Windows", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("NoJPEGPortal"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions()
-                     .DefaultValue(true)
-                     .Tooltip("Tier 1 portals: closes the missing wall behind the vanilla fixed camera, "
-                              "keeps the interior backdrop dark instead of outdoor sky, and shows a "
-                              "time-of-day view (dawn/day/dusk/night) through doors and windows. "
-                              "Doorways glow warm when seen from outside. Requires NoJPEG Mode. "
-                              "Presets do not change this toggle."));
-    AddWidget(path, "Portal Brightness: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"))
-        .RaceDisable(false)
-        .Options(FloatSliderOptions().Min(0.5f).Max(1.5f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
-            "Brightness of the soft light filling door/window openings and the interior shell."));
-    AddWidget(path, "Portal Size: %.2fx", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_ENHANCEMENT("NoJPEGPortalSize"))
-        .RaceDisable(false)
-        .Options(FloatSliderOptions().Min(0.6f).Max(1.4f).DefaultValue(1.0f).Format("%.2fx").Tooltip(
-            "Size of the soft light filling door/window openings. 1.00x matches the opening."));
     AddWidget(path, "NoJPEG Camera Bounds", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("NoJPEGCameraBounds"))
         .RaceDisable(false)
@@ -928,9 +905,6 @@ void SohMenu::AddMenuEnhancements() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("DisableFixedCamera"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MarketMinimap"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGCameraBounds"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("NoJPEGPortal"), 1);
-            CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalBrightness"), 1.0f);
-            CVarSetFloat(CVAR_ENHANCEMENT("NoJPEGPortalSize"), 1.0f);
             CVarSetString(CVAR_ENHANCEMENT("NoJPEGExcludedScenes"), "");
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         });

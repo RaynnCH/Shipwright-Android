@@ -24,7 +24,6 @@ extern "C" {
 #define CVAR_NOJPEG_EXCLUDED_NAME CVAR_ENHANCEMENT("NoJPEGExcludedScenes")
 #define CVAR_NOJPEG_PRESET_NAME CVAR_ENHANCEMENT("NoJPEGPreset")
 #define CVAR_NOJPEG_CAMERA_BOUNDS_NAME CVAR_ENHANCEMENT("NoJPEGCameraBounds")
-#define CVAR_NOJPEG_PORTAL_NAME CVAR_ENHANCEMENT("NoJPEGPortal")
 
 // Camera bounds strength: 0 = Lembut (loose), 1 = Normal (default,
 // shops 105 / small houses 125 / large interiors 150), 2 = Ketat (tight).
