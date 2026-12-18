@@ -31,6 +31,8 @@ extern PlayState* gPlayState;
 }
 
 #define CVAR_PORTAL_NAME CVAR_ENHANCEMENT("NoJPEGPortal")
+#define CVAR_PORTAL_BRIGHTNESS_NAME CVAR_ENHANCEMENT("NoJPEGPortalBrightness")
+#define CVAR_PORTAL_SIZE_NAME CVAR_ENHANCEMENT("NoJPEGPortalSize")
 #define CVAR_PORTAL_VALUE ((NoJPEG_MasterEnabled() && CVarGetInteger(CVAR_PORTAL_NAME, 1) != 0) ? 1 : 0)
 
 extern "C" void FrameInterpolation_RecordOpenChild(const void* a, int b);
@@ -145,6 +147,9 @@ void CaptureAnchor(PlayState* play) {
 
 std::vector<Gfx> sDl;
 std::vector<Vtx> sVtx;
+float sBrightness = 1.0f;
+float sPanelAlpha = 1.0f;
+uint32_t sFrames = 0;
 
 int16_t ClampS16(float v) {
     return static_cast<int16_t>(std::clamp(v, -32000.0f, 32000.0f));
@@ -160,9 +165,10 @@ Vtx MakeVtx(Vec3f p) {
 }
 
 void PushQuad(Vec3f a, Vec3f b, Vec3f c, Vec3f d, Rgb color, uint8_t alpha = 255) {
-    sDl.push_back(gsDPSetPrimColor(0, 0, static_cast<uint8_t>(std::clamp(color.r, 0.0f, 255.0f)),
-                                   static_cast<uint8_t>(std::clamp(color.g, 0.0f, 255.0f)),
-                                   static_cast<uint8_t>(std::clamp(color.b, 0.0f, 255.0f)), alpha));
+    sDl.push_back(gsDPSetPrimColor(0, 0, static_cast<uint8_t>(std::clamp(color.r * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(std::clamp(color.g * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(std::clamp(color.b * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(alpha * sPanelAlpha)));
     const Vec3f pts[4] = { a, b, c, d };
     for (const auto& p : pts) {
         sVtx.push_back(MakeVtx(p));
@@ -172,9 +178,10 @@ void PushQuad(Vec3f a, Vec3f b, Vec3f c, Vec3f d, Rgb color, uint8_t alpha = 255
 }
 
 void PushTriangle(Vec3f a, Vec3f b, Vec3f c, Rgb color) {
-    sDl.push_back(gsDPSetPrimColor(0, 0, static_cast<uint8_t>(std::clamp(color.r, 0.0f, 255.0f)),
-                                   static_cast<uint8_t>(std::clamp(color.g, 0.0f, 255.0f)),
-                                   static_cast<uint8_t>(std::clamp(color.b, 0.0f, 255.0f)), 255));
+    sDl.push_back(gsDPSetPrimColor(0, 0, static_cast<uint8_t>(std::clamp(color.r * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(std::clamp(color.g * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(std::clamp(color.b * sBrightness, 0.0f, 255.0f)),
+                                   static_cast<uint8_t>(255 * sPanelAlpha)));
     const Vec3f pts[3] = { a, b, c };
     for (const auto& p : pts) {
         sVtx.push_back(MakeVtx(p));
@@ -203,63 +210,103 @@ struct Panel {
     }
 };
 
-void DrawPortalPanel(const Panel& p, const PortalScene& scene, float f) {
+void DrawPortalPanel(const Panel& p, const PortalScene& scene, float f, float parallax) {
     const float hw = p.width / 2.0f, hh = p.height / 2.0f;
-    // Depth grows away from the viewer: sky at the back, silhouette in
-    // front of it, frame border strips closest. (v4 drew a solid frame
-    // quad in front of the sky, which hid the whole view.)
-    Rgb frame{ 52, 38, 26 };
-    // Sky gradient bands, horizon at the bottom
+    const bool night = IsNight(f);
+    const bool kokiri = std::strstr(scene.outside, "Kokiri") != nullptr;
+    // Soft drop shadow + wooden frame read as a real opening.
+    p.Quad(-hw - 6, hw + 6, -hh - 6, hh + 6, { 18, 12, 8 }, 0.6f, 150);
+    // Sky occupies the top 60%; horizon sits at 40% from the bottom.
+    const float horizonV = -hh + p.height * 0.40f;
     const int bands = 8;
     Rgb top = SkyTopColor(f), horizon = SkyHorizonColor(f);
     for (int i = 0; i < bands; i++) {
         float t0 = static_cast<float>(i) / bands;
         float t1 = static_cast<float>(i + 1) / bands;
-        float v0 = -hh + p.height * t0;
-        float v1 = -hh + p.height * t1;
+        float v0 = horizonV + (hh - horizonV) * t0;
+        float v1 = horizonV + (hh - horizonV) * t1;
         p.Quad(-hw, hw, v0, v1, LerpRgb(horizon, top, (t0 + t1) / 2.0f), 3.0f);
     }
-    if (IsNight(f)) {
-        // Deterministic stars
-        for (int i = 0; i < 26; i++) {
-            float u = -hw + p.width * ((i * 37 % 97) / 97.0f);
-            float v = hh * 0.15f + hh * 0.8f * ((i * 53 % 89) / 89.0f);
-            p.Quad(u, u + 1.4f, v, v + 1.4f, { 235, 240, 255 }, 2.6f);
-        }
-        // Moon
-        p.Quad(hw * 0.45f, hw * 0.45f + 11, hh * 0.45f, hh * 0.45f + 11, { 238, 240, 226 }, 2.6f);
-    } else {
-        // Sun travels across the panel through the day
-        float dayT = std::clamp((f - 0.25f) / 0.55f, 0.0f, 1.0f);
-        float u = -hw * 0.8f + p.width * 0.8f * dayT;
-        float v = hh * 0.1f + hh * 0.65f * sinf(dayT * 3.14159265f);
-        p.Quad(u - 7, u + 7, v - 7, v + 7, { 255, 238, 170 }, 2.6f);
+    // Ground base below the horizon.
+    float shade = night ? 0.32f : (f > 0.68f && f < 0.84f ? 0.72f : 1.0f);
+    Rgb groundFar{ 118 * shade, 152 * shade, 104 * shade };
+    Rgb groundMid{ 86 * shade, 124 * shade, 78 * shade };
+    Rgb groundNear{ 58 * shade, 92 * shade, 56 * shade };
+    if (f > 0.68f && f < 0.84f) { // dusk warms the greens
+        groundFar = LerpRgb(groundFar, { 150, 120, 72 }, 0.35f);
+        groundMid = LerpRgb(groundMid, { 120, 96, 58 }, 0.35f);
+        groundNear = LerpRgb(groundNear, { 88, 72, 46 }, 0.35f);
     }
-    // Silhouette of the outside: hills, trees, rooftops. Darker at night.
-    float shade = IsNight(f) ? 0.35f : 1.0f;
-    Rgb hill{ 52 * shade, 92 * shade, 52 * shade };
-    Rgb dark{ 34 * shade, 62 * shade, 38 * shade };
-    Rgb roof{ 96 * shade, 62 * shade, 44 * shade };
-    float ground = -hh + p.height * 0.30f;
-    p.Quad(-hw, hw, -hh, ground, hill, 2.2f);
-    p.Tri(-hw, ground, -hw * 0.1f, ground + p.height * 0.22f, hw * 0.5f, ground, dark, 2.2f);
-    p.Tri(hw * 0.1f, ground, hw * 0.75f, ground + p.height * 0.16f, hw, ground, dark, 2.2f);
-    // Tree / rooftop blocks
-    p.Quad(-hw * 0.82f, -hw * 0.62f, ground, ground + p.height * 0.20f, dark, 2.0f);
-    p.Tri(-hw * 0.88f, ground + p.height * 0.20f, -hw * 0.72f, ground + p.height * 0.34f, -hw * 0.56f,
-          ground + p.height * 0.20f, roof, 2.0f);
-    p.Quad(hw * 0.55f, hw * 0.78f, ground, ground + p.height * 0.16f, { 120 * shade, 96 * shade, 70 * shade }, 2.0f);
-    p.Tri(hw * 0.50f, ground + p.height * 0.16f, hw * 0.66f, ground + p.height * 0.28f, hw * 0.84f,
-          ground + p.height * 0.16f, roof, 2.0f);
-    // Frame border strips, closest to the viewer.
-    const float bw = 7.0f;
+    p.Quad(-hw, hw, -hh, horizonV, groundFar, 2.8f);
+    if (night) {
+        for (int i = 0; i < 18; i++) {
+            float u = std::clamp(-hw + p.width * ((i * 37 % 97) / 97.0f) + parallax * 0.3f, -hw + 1.0f, hw - 2.0f);
+            float v = horizonV + (hh - horizonV) * (0.25f + 0.7f * ((i * 53 % 89) / 89.0f));
+            float tw = 0.7f + 0.3f * sinf(sFrames * 0.08f + i * 1.7f);
+            p.Quad(u, u + 1.0f, v, v + 1.0f, { 235 * tw, 240 * tw, 255 * tw }, 2.6f, 220);
+        }
+        float mx = std::clamp(hw * 0.42f + parallax * 0.4f, -hw + 8.0f, hw - 8.0f), my = hh * 0.52f;
+        p.Quad(mx - 5, mx + 5, my - 5, my + 5, { 238, 240, 226 }, 2.6f);
+        p.Quad(mx - 7, mx + 7, my - 3, my + 3, { 238, 240, 226 }, 2.6f);
+        p.Quad(mx - 3, mx + 3, my - 7, my + 7, { 238, 240, 226 }, 2.6f);
+    } else {
+        float dayT = std::clamp((f - 0.25f) / 0.55f, 0.0f, 1.0f);
+        float u = std::clamp(-hw * 0.75f + p.width * 0.75f * dayT + parallax * 0.4f, -hw + 8.0f, hw - 8.0f);
+        float v = horizonV + (hh - horizonV) * (0.25f + 0.6f * sinf(dayT * 3.14159265f));
+        p.Quad(u - 5, u + 5, v - 5, v + 5, { 255, 240, 180 }, 2.6f);
+        p.Quad(u - 7, u + 7, v - 3, v + 3, { 255, 240, 180 }, 2.6f);
+        p.Quad(u - 3, u + 3, v - 7, v + 7, { 255, 240, 180 }, 2.6f);
+        // Thin drifting clouds.
+        for (int i = 0; i < 4; i++) {
+            float drift = fmodf(sFrames * 0.015f + i * 37.0f, p.width - 16.0f);
+            float cu = std::clamp(-hw + 8.0f + drift + parallax * 0.6f, -hw + 13.0f, hw - 13.0f);
+            float cv = horizonV + (hh - horizonV) * (0.55f + 0.11f * i);
+            Rgb cloud = LerpRgb({ 255, 255, 255 }, horizon, 0.35f);
+            p.Quad(cu - 12, cu + 12, cv - 2.5f, cv + 2.5f, cloud, 2.5f, 170);
+            p.Quad(cu - 7, cu + 7, cv + 2.0f, cv + 5.0f, cloud, 2.5f, 170);
+        }
+    }
+    // Three silhouette layers, pale far to dark near, parallax-scaled.
+    float pf = parallax * 0.5f, pm = parallax * 0.9f, pn = parallax * 1.4f;
+    p.Tri(-hw + pf, horizonV, -hw * 0.25f + pf, horizonV + p.height * 0.13f, hw * 0.45f + pf, horizonV, groundFar, 2.4f);
+    p.Tri(hw * 0.05f + pf, horizonV, hw * 0.7f + pf, horizonV + p.height * 0.10f, hw + pf, horizonV, groundFar, 2.4f);
+    p.Quad(-hw, hw, -hh, -hh + p.height * 0.30f, groundMid, 2.2f);
+    for (int i = 0; i < 5; i++) {
+        float tu = -hw * 0.85f + i * hw * 0.42f + pm;
+        float th = p.height * (0.16f + 0.03f * ((i * 29) % 3));
+        p.Tri(tu - hw * 0.13f, -hh + p.height * 0.28f, tu, -hh + p.height * 0.28f + th, tu + hw * 0.13f,
+              -hh + p.height * 0.28f, groundMid, 2.1f);
+    }
+    p.Quad(-hw, hw, -hh, -hh + p.height * 0.16f, groundNear, 1.9f);
+    Rgb roof{ 110 * shade, 76 * shade, 52 * shade };
+    Rgb hut{ 132 * shade, 106 * shade, 78 * shade };
+    p.Quad(-hw * 0.80f + pn, -hw * 0.52f + pn, -hh + p.height * 0.14f, -hh + p.height * 0.30f, hut, 1.8f);
+    p.Tri(-hw * 0.86f + pn, -hh + p.height * 0.30f, -hw * 0.66f + pn, -hh + p.height * 0.42f, -hw * 0.46f + pn,
+          -hh + p.height * 0.30f, roof, 1.8f);
+    p.Quad(hw * 0.55f + pn, hw * 0.82f + pn, -hh + p.height * 0.14f, -hh + p.height * 0.27f, hut, 1.8f);
+    p.Tri(hw * 0.49f + pn, -hh + p.height * 0.27f, hw * 0.68f + pn, -hh + p.height * 0.38f, hw * 0.88f + pn,
+          -hh + p.height * 0.27f, roof, 1.8f);
+    if (night && kokiri) {
+        for (int i = 0; i < 8; i++) {
+            float fu = std::clamp(-hw * 0.8f + p.width * 0.8f * ((i * 41 % 83) / 83.0f) + pn +
+                                      3.0f * sinf(sFrames * 0.05f + i * 2.3f),
+                                  -hw + 2.0f, hw - 2.0f);
+            float fv = -hh + p.height * (0.18f + 0.2f * ((i * 31 % 67) / 67.0f)) +
+                       2.0f * cosf(sFrames * 0.07f + i * 1.9f);
+            float glow = 0.6f + 0.4f * sinf(sFrames * 0.12f + i * 2.7f);
+            p.Quad(fu - 1.2f, fu + 1.2f, fv - 1.2f, fv + 1.2f, { 220 * glow, 255 * glow, 150 * glow }, 1.6f, 230);
+        }
+    }
+    // Frame border + cross bars, closest to the viewer.
+    Rgb frame{ 64, 46, 30 };
+    Rgb frameDark{ 44, 32, 22 };
+    const float bw = 4.5f;
     p.Quad(-hw - bw, hw + bw, hh, hh + bw, frame, 0.0f);
-    p.Quad(-hw - bw, hw + bw, -hh - bw, -hh, frame, 0.0f);
+    p.Quad(-hw - bw, hw + bw, -hh - bw, -hh, frameDark, 0.0f);
     p.Quad(-hw - bw, -hw, -hh, hh, frame, 0.0f);
-    p.Quad(hw, hw + bw, -hh, hh, frame, 0.0f);
-    // Window cross bars read as a real opening from a distance.
-    p.Quad(-2.0f, 2.0f, -hh, hh, frame, 0.0f);
-    (void)scene;
+    p.Quad(hw, hw + bw, -hh, hh, frameDark, 0.0f);
+    p.Quad(-1.6f, 1.6f, -hh, hh, frame, 0.0f);
+    p.Quad(-hw, hw, -1.6f, 1.6f, frameDark, 0.0f);
 }
 
 void DrawShell(PlayState* play, const PortalScene& scene) {
@@ -292,6 +339,15 @@ void DrawShell(PlayState* play, const PortalScene& scene) {
             shade *= 0.72f + 0.28f * (static_cast<float>(i) / bands);
             Rgb c{ base.r * shade, base.g * shade, base.b * shade };
             PushQuad({ a.x, y0, a.z }, { b.x, y0, b.z }, { b.x, y1, b.z }, { a.x, y1, a.z }, c);
+        }
+        // Vertical plank seams + grain strips: procedural wood texture.
+        Rgb seam = LerpRgb(base, { 0, 0, 0 }, 0.55f);
+        for (int i = 1; i < 7; i++) {
+            float t = static_cast<float>(i) / 7.0f;
+            float x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+            float dx = std::clamp((b.x - a.x) * 0.004f, -1.5f, 1.5f), dz = std::clamp((b.z - a.z) * 0.004f, -1.5f, 1.5f);
+            PushQuad({ x - dx, floorY, z - dz }, { x + dx, floorY, z + dz }, { x + dx, ceilY, z + dz },
+                     { x - dx, ceilY, z - dz }, seam);
         }
     };
     plankWall({ mn.x, 0, mn.z }, { mx.x, 0, mn.z }, wallDark);
@@ -361,6 +417,9 @@ void DrawPortal(PlayState* play) {
     }
     const PortalScene* scene = FindPortalScene(play->sceneNum);
     float f = DayFraction();
+    sBrightness = std::clamp(CVarGetFloat(CVAR_PORTAL_BRIGHTNESS_NAME, 1.0f), 0.5f, 1.5f);
+    sPanelAlpha = 1.0f;
+    sFrames = play->gameplayFrames;
 
     sDl.clear();
     sVtx.clear();
@@ -378,7 +437,17 @@ void DrawPortal(PlayState* play) {
 
     if (scene != nullptr) {
         DrawShell(play, *scene);
-        if (sAnchorValid) {
+        // Panels are drawn without depth testing, so suppress them
+        // while dialogue, aiming, first person, pause or a cutscene
+        // owns the camera; the shell stays so the room never holes.
+        const bool panelsSuppressed = play->pauseCtx.state != 0 || play->msgCtx.msgMode != MSGMODE_NONE ||
+                                      play->csCtx.state != CS_STATE_IDLE ||
+                                      play->mainCamera.mode == CAM_MODE_TALK ||
+                                      play->mainCamera.mode == CAM_MODE_FIRST_PERSON ||
+                                      play->mainCamera.mode == CAM_MODE_AIM_ADULT ||
+                                      play->mainCamera.mode == CAM_MODE_AIM_CHILD ||
+                                      play->mainCamera.mode == CAM_MODE_Z_AIM;
+        if (sAnchorValid && !panelsSuppressed) {
             // Door portal just inside the entrance, facing into the
             // room. v6 placed it 58 units behind the spawn, inside
             // the door wall/curtain geometry, where depth testing
@@ -388,18 +457,47 @@ void DrawPortal(PlayState* play) {
             // must read as the view through the opening, not as
             // geometry competing with the wall around it.
             float fx = sinf(sAnchorYaw), fz = cosf(sAnchorYaw);
-            PushRenderMode(false);
-            Panel door{ { sAnchorPos.x - fx * 24.0f, sAnchorPos.y + 90.0f, sAnchorPos.z - fz * 24.0f },
-                        sAnchorYaw + 3.14159265f, 124.0f, 184.0f };
-            DrawPortalPanel(door, *scene, f);
-            if (scene->windowPanel) {
-                // Window on the left wall relative to the entrance.
-                float rx = cosf(sAnchorYaw), rz = -sinf(sAnchorYaw);
-                Panel window{ { sAnchorPos.x - rx * 118.0f + fx * 60.0f, sAnchorPos.y + 108.0f,
-                                sAnchorPos.z - rz * 118.0f + fz * 60.0f },
-                              sAnchorYaw + 3.14159265f / 2.0f, 84.0f, 96.0f };
-                DrawPortalPanel(window, *scene, f);
+            float sizeScale = std::clamp(CVarGetFloat(CVAR_PORTAL_SIZE_NAME, 1.0f), 0.6f, 1.4f) * (scene->windowPanel ? 1.0f : 0.88f);
+            // Interior light spill on the floor from the doorway,
+            // following the time of day (bright day, warm night).
+            {
+                Rgb spill = IsNight(f) ? Rgb{ 120, 84, 44 } : LerpRgb(SkyHorizonColor(f), { 255, 240, 200 }, 0.4f);
+                Vec3f base{ sAnchorPos.x - fx * 30.0f, sAnchorPos.y + 2.0f, sAnchorPos.z - fz * 30.0f };
+                float rx0 = cosf(sAnchorYaw), rz0 = -sinf(sAnchorYaw);
+                PushQuad({ base.x - rx0 * 34, base.y, base.z - rz0 * 34 },
+                         { base.x + rx0 * 34, base.y, base.z + rz0 * 34 },
+                         { base.x + rx0 * 52 + fx * 90, base.y, base.z + rz0 * 52 + fz * 90 },
+                         { base.x - rx0 * 52 + fx * 90, base.y, base.z - rz0 * 52 + fz * 90 }, spill, 90);
             }
+            PushRenderMode(false);
+            // Door panel sized like the opening itself (~60% of the
+            // oversized v7 panel), seated against the entrance wall.
+            Panel door{ { sAnchorPos.x - fx * 36.0f, sAnchorPos.y + 56.0f * sizeScale,
+                          sAnchorPos.z - fz * 36.0f },
+                        sAnchorYaw + 3.14159265f, 74.0f * sizeScale, 112.0f * sizeScale };
+            auto panelFadeParallax = [&](const Panel& panel, float& fade, float& parallax) {
+                float dx = play->view.eye.x - panel.center.x;
+                float dz = play->view.eye.z - panel.center.z;
+                float dist = sqrtf(dx * dx + dz * dz);
+                fade = std::clamp((dist - 35.0f) / 60.0f, 0.18f, 1.0f);
+                float rx1 = cosf(panel.yaw), rz1 = -sinf(panel.yaw);
+                float maxParallax = std::min(7.0f, panel.width * 0.06f);
+                parallax = std::clamp(-(dx * rx1 + dz * rz1) * 0.045f, -maxParallax, maxParallax);
+            };
+            float fade = 1.0f, parallax = 0.0f;
+            panelFadeParallax(door, fade, parallax);
+            sPanelAlpha = fade;
+            DrawPortalPanel(door, *scene, f, parallax);
+            if (scene->windowPanel) {
+                float rx = cosf(sAnchorYaw), rz = -sinf(sAnchorYaw);
+                Panel window{ { sAnchorPos.x - rx * 118.0f + fx * 60.0f, sAnchorPos.y + 62.0f + 30.0f * sizeScale,
+                                sAnchorPos.z - rz * 118.0f + fz * 60.0f },
+                              sAnchorYaw + 3.14159265f / 2.0f, 52.0f * sizeScale, 60.0f * sizeScale };
+                panelFadeParallax(window, fade, parallax);
+                sPanelAlpha = fade;
+                DrawPortalPanel(window, *scene, f, parallax);
+            }
+            sPanelAlpha = 1.0f;
             PushRenderMode(true);
         }
     } else {
@@ -462,9 +560,8 @@ void RegisterNoJPEGPortal() {
     COND_HOOK(OnPlayDrawEnd, enabled, []() { DrawPortal(gPlayState); });
     COND_HOOK(OnSceneInit, enabled, [](int16_t sceneNum) {
         sSceneFrames = 0;
-        if (sceneNum != sAnchorScene) {
-            sAnchorValid = false;
-        }
+        (void)sceneNum;
+        sAnchorValid = false;
     });
 }
 
