@@ -4,6 +4,8 @@
 extern "C" {
 #endif
 int TouchHud_IsActive(void);
+int TouchHud_RegularHudVisible(void);
+void TouchHud_SetRegularHudVisible(int visible);
 int TouchHud_ItemHidden(int slot);
 int TouchHud_ItemRect(int slot, int16_t* x, int16_t* y, int16_t* size);
 void TouchHud_MarkContent(int slot);
@@ -15,12 +17,38 @@ void TouchHud_Stick(int8_t* x, int8_t* y);
 int TouchHud_SetRightStick(int x, int y);
 uint32_t TouchHud_RightStick(int8_t* x, int8_t* y);
 // Platform-neutral interface used by Android JNI and the native Apple overlay.
+// Semantic touch-button masks (not N64 buttons): TouchHud_SetButton translates
+// them to the real action. 0x10000 toggles the minimap, 0x20000 talks to Navi
+// (the pendingNavi latch alone, deliberately no C-up carrier: a plain C-up
+// press becomes first-person look whenever Navi is not calling). The ReDemake
+// bottom bar adds: first-person look (plain C-up / D-pad up, no Navi latch),
+// open the pause menu on the Map page, and open pause + Quest Journal.
+#define TOUCH_MASK_TOGGLE_MINIMAP 0x10000u
+#define TOUCH_MASK_NAVI 0x20000u
+#define TOUCH_MASK_FIRST_PERSON 0x40000u
+#define TOUCH_MASK_OPEN_JOURNAL 0x80000u
+#define TOUCH_MASK_OPEN_MAP 0x100000u
 int TouchHud_GetState(void);
 int TouchHud_GetBindings(int style, int32_t* bindings, int count);
 void TouchHud_SetButton(uint32_t mask, int down);
 void TouchHud_SetStick(int x, int y);
 void TouchHud_Reset(void);
 void TouchHud_SetLayout(const float* values, int count, int visible, int useNaviIcon);
+// Native touch menus: direct taps in the tabbed pause menu / save prompt / Quest Journal.
+// Pointer coordinates are normalized to 0..1 across the screen; phase is 0=down, 1=move, 2=up, 3=cancel.
+// TouchHud_GetState bits: 1<<19 pause touch active (Glass also covers the
+// opening/save-prompt/closing states), 1<<20 Quest Journal open, 1<<21 save
+// prompt, 1<<22 Glass pause (suppress Back/OK pills only, keep touch routing).
+#define TOUCH_MENU_ACTION_BACK 1
+#define TOUCH_MENU_ACTION_OK 2
+int TouchMenu_Enabled(void);
+int TouchMenu_PauseActive(void); // native touch pause is on screen (tabbed, state 6): hide gameplay HUD
+void TouchMenu_Pointer(float x, float y, int phase, int pointerId);
+int TouchMenu_PollPointer(float* x, float* y, int* phase, int* pointerId);
+void TouchMenu_ClearPointers(void);
+void TouchMenu_QueueAction(int action);
+int TouchMenu_PollAction(void);
+int TouchMenu_BackPressed(void);
 #ifdef __cplusplus
 }
 #endif

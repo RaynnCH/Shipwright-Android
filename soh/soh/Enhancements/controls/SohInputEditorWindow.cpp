@@ -1340,6 +1340,8 @@ void SohInputEditorWindow::DrawMapping(CustomButtonMap& mapping, float labelWidt
     }
 }
 
+extern "C" void RemakeOcarinaPreset_Draw();
+
 void SohInputEditorWindow::DrawOcarinaControlPanel() {
     ImVec2 cursor = ImGui::GetCursorPos();
     ImGui::SetCursorPos(ImVec2(cursor.x, cursor.y + 5));
@@ -1348,6 +1350,7 @@ void SohInputEditorWindow::DrawOcarinaControlPanel() {
     SohGui::mSohMenu->MenuDrawItem(dpadOcarina, THEME_COLOR);
     SohGui::mSohMenu->MenuDrawItem(rightStickOcarina, THEME_COLOR);
     CVarCheckbox("Customize Ocarina Controls", CVAR_SETTING("CustomOcarina.Enabled"), checkOpt);
+    RemakeOcarinaPreset_Draw();
 
     if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0)) {
         ImGui::BeginDisabled();
