@@ -65,12 +65,11 @@ static void RegisterSpeedModifiers() {
     // skip that clamp so the amplified running velocity carries into the jump.
     COND_VB_SHOULD(VB_PLAYER_LIMIT_JUMP_SPEED, speedModifierActive || bunnyHoodActive || sprintEnabled, {
         Player* player = va_arg(args, Player*);
-        // Sprinting carries its speed into the jump too (roll -> sprint -> jump chains without the
-        // vanilla clamp cutting Link back to normal run speed mid-air).
-        const f32 sprintFactor = Sprint_GetRunFactor(player);
-        if (ShouldAmplifyJump(player) || sprintFactor != 1.0f) {
-            f32 maxSpeed = (R_RUN_SPEED_LIMIT / 100.0f) * Ship_GetBunnyHoodJumpFactor(player) *
-                           GetSpeedModifierJumpFactor() * sprintFactor;
+        // Sprinting carries its stride x cadence speed into the jump too (roll -> sprint -> jump
+        // chains without the vanilla clamp cutting Link back to normal run speed mid-air).
+        const f32 sprintLimit = Sprint_GetJumpSpeedLimit(player, R_RUN_SPEED_LIMIT / 100.0f);
+        if (ShouldAmplifyJump(player) || sprintLimit != (R_RUN_SPEED_LIMIT / 100.0f)) {
+            f32 maxSpeed = sprintLimit * Ship_GetBunnyHoodJumpFactor(player) * GetSpeedModifierJumpFactor();
             player->linearVelocity = CLAMP(player->linearVelocity, -maxSpeed, maxSpeed);
             *should = false;
         }
@@ -94,8 +93,7 @@ static void RegisterSpeedModifiers() {
         f32* speedTarget = va_arg(args, f32*);
         s16* yawTarget = va_arg(args, s16*);
 
-        const f32 sprintFactor = Sprint_GetRunFactor(player);
-        const bool sprinting = sprintFactor != 1.0f;
+        const bool sprinting = Sprint_GetBlend(player) > 0.0f;
         // Sprint > "Works Together With": when stacking is off, the other bonus is ignored while sprinting.
         const f32 bunny = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackBunnyHood"), 1))
                               ? 1.0f
@@ -103,7 +101,10 @@ static void RegisterSpeedModifiers() {
         const f32 modifier = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackSpeedModifier"), 1))
                                  ? 1.0f
                                  : GetSpeedModifierFactor(true);
-        *speedTarget *= bunny * modifier * sprintFactor * Sprint_GetTiredFactor(player);
+        // Sprint replaces the target with its animation speed (stride x cadence); bunny hood and
+        // speed modifier still stack on top when their toggles allow it.
+        *speedTarget =
+            Sprint_GetTargetSpeed(player, *speedTarget) * bunny * modifier * Sprint_GetTiredFactor(player);
 
         func_8083DF68(player, *speedTarget, *yawTarget);
         func_8083DDC8(player, gPlayState);

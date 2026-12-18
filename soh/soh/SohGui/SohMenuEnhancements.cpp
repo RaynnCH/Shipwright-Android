@@ -2602,15 +2602,22 @@ void SohMenu::AddMenuReDemake() {
             "again mid-sprint to roll and chain straight back into the sprint.\n"
             "The Sprint button is set under Controls (right column)."));
 
-    AddWidget(path, "Speed", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
-    AddWidget(path, "Top Speed", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
+    AddWidget(path, "Stride And Cadence", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
+    AddWidget(path, "Stride Length", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintStrideLength"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(165).Format("%d%%").ShowButtons(true).Tooltip(
-            "Running speed at full sprint compared with a normal run (100% = no change, 150% = roll speed). "
-            "Above about 165% wall and "
-            "ledge collisions become less reliable."));
+        .Options(IntSliderOptions().Min(80).Max(160).DefaultValue(135).Format("%d%%").ShowButtons(true).Tooltip(
+            "How long each sprint step is, compared with a normal run stride. Sprint speed comes from the "
+            "animation itself: stride length x cadence (135% x 122% is about 165% of a run, faster than a "
+            "roll). The result is capped at 175% of a run for safe collisions."));
+    AddWidget(path, "Cadence", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintCadence"))
+        .RaceDisable(false)
+        .PreFunc(sprintOff)
+        .Options(IntSliderOptions().Min(80).Max(150).DefaultValue(122).Format("%d%%").ShowButtons(true).Tooltip(
+            "How fast the sprint steps cycle, compared with the run cadence. Together with Stride Length "
+            "this sets the sprint speed: longer strides and a faster cadence both make Link faster."));
     AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindUp"))
         .RaceDisable(false)
@@ -2732,18 +2739,38 @@ void SohMenu::AddMenuReDemake() {
     // Column 2: how it looks, when it is blocked, how it fits with other features
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Animation", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
-    AddWidget(path, "Sprint Pose", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Sprint Animation", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintPose"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Link leans forward and swings his arms and legs wider while sprinting."));
-    AddWidget(path, "Pose Strength", WIDGET_CVAR_SLIDER_INT)
-        .CVar(CVAR_ENHANCEMENT("SprintPoseIntensity"))
+            "Link runs with a real sprint cycle: high knees, heel kick, flight phase, pumping elbows and a "
+            "forward lean, blended in and out of the normal run. Off keeps the run animation at sprint speed."));
+    AddWidget(path, "Animation Strength", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintAnimStrength"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(115).Format("%d%%").ShowButtons(true).Tooltip(
-            "How strong the lean and the arm and leg swing are. 115% is the designed pose."));
+        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How exaggerated the whole sprint cycle is. 100% is the designed animation."));
+    AddWidget(path, "Lean", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintLean"))
+        .RaceDisable(false)
+        .PreFunc(poseOff)
+        .Options(IntSliderOptions().Min(0).Max(45).DefaultValue(30).Format("%d degrees").ShowButtons(true).Tooltip(
+            "How far the torso leans into the sprint. The head stays level against the lean."));
+    AddWidget(path, "Arm Pump", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintArmPump"))
+        .RaceDisable(false)
+        .PreFunc(poseOff)
+        .Options(IntSliderOptions().Min(0).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How hard the elbows pump, opposite the legs, held near a right angle close to the body."));
+    AddWidget(path, "Bob", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("SprintBob"))
+        .RaceDisable(false)
+        .PreFunc(poseOff)
+        .Options(IntSliderOptions().Min(0).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How much the body rises and falls through each step, including the brief flight phase between "
+            "footstrikes."));
 
     AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintWinded"))
@@ -2854,7 +2881,7 @@ void SohMenu::AddMenuReDemake() {
         .Options(
             ButtonOptions()
                 .Size(Sizes::Inline)
-                .Tooltip("Closest procedural match to the reference clip: 172% top speed, strong lean and arm pump, "
+                .Tooltip("Closest procedural match to the reference clip: long stride, fast cadence (about 172% of a run), "
                          "wide view, slow stamina drain and light surface-coloured dust."));
     AddWidget(path, "Restore Sprint To Default", WIDGET_BUTTON)
         .RaceDisable(false)

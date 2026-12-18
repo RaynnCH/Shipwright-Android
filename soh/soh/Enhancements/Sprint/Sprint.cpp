@@ -20,9 +20,14 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
 #define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll,
                                                         // 3 = tap A (roll) to start, hold A to keep sprinting
-// Settings (ReDemake > Sprint). Defaults are the remake sprint: clearly faster than a roll, with a
-// strong pose, wider view, heavy dust and heavy steps (see MigrateSprintRemakeV2 for existing configs).
-#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 165, above roll speed)
+// Settings (ReDemake > Sprint). Speed is not a setting: it falls out of stride length x cadence
+// (defaults 135% x 122% ~= 165% of a run, above roll speed). See MigrateSprintAnimV3 for old configs.
+#define CVAR_SPRINT_STRIDE CVAR_ENHANCEMENT("SprintStrideLength")           // stride length, percent of a run stride
+#define CVAR_SPRINT_CADENCE CVAR_ENHANCEMENT("SprintCadence")               // step cadence, percent of run cadence
+#define CVAR_SPRINT_LEAN CVAR_ENHANCEMENT("SprintLean")                     // torso lean at full sprint, degrees
+#define CVAR_SPRINT_ARM_PUMP CVAR_ENHANCEMENT("SprintArmPump")              // arm pump amplitude, percent
+#define CVAR_SPRINT_BOB CVAR_ENHANCEMENT("SprintBob")                       // root bob / flight lift, percent
+#define CVAR_SPRINT_ANIM_STRENGTH CVAR_ENHANCEMENT("SprintAnimStrength")    // procedural cycle strength, percent
 #define CVAR_SPRINT_SENSITIVITY CVAR_ENHANCEMENT("SprintSensitivity")       // stick push needed to start, percent
 #define CVAR_SPRINT_STAMINA CVAR_ENHANCEMENT("SprintStamina")               // sprint uses stamina
 #define CVAR_SPRINT_STAMINA_SEC CVAR_ENHANCEMENT("SprintStaminaSeconds")    // full stamina lasts this long
@@ -36,7 +41,6 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_WINDUP CVAR_ENHANCEMENT("SprintWindUp")                 // frames to reach top speed (default 6)
 #define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 8)
 #define CVAR_SPRINT_POSE CVAR_ENHANCEMENT("SprintPose")                     // lean + wider arm/leg swing
-#define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
 #define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
 #define CVAR_SPRINT_DUST_AMOUNT CVAR_ENHANCEMENT("SprintDustAmount")        // 0 light, 1 normal, 2 heavy
 #define CVAR_SPRINT_TIRED CVAR_ENHANCEMENT("SprintTired")                   // tired animation + slowdown when out of stamina
@@ -47,6 +51,9 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_BLOCK_CARRY CVAR_ENHANCEMENT("SprintBlockCarry")        // no sprint while carrying an object
 
 constexpr float kRunSpeedRef = 9.0f;       // reference top run speed used for the start threshold
+constexpr float kVanillaRunSpeed = 6.0f;   // full-run speed target (R_RUN_SPEED_LIMIT / 100)
+constexpr float kVanillaStride = 22.0f;    // world units per run step at full speed
+constexpr float kMaxSprintSpeed = 1.75f * kVanillaRunSpeed; // safety clamp for collision and jumps
 constexpr float kGameFps = 20.0f;          // the player update runs at the game's 20 Hz tick
 
 static bool sToggled = false;
@@ -64,10 +71,19 @@ constexpr int kTapLostFrames = 10;    // one tick without ground/movement must n
 constexpr float kRollChainMinSpeed = 4.5f; // roll entered while moving, not a standstill roll
 constexpr float kTapStartSpeed = 2.5f;     // mode 3 ignores the sensitivity slider: any real run can start it
 constexpr float kTapSustainSpeed = 2.0f;   // ...and any continued movement keeps it alive
+enum SprintState { SPRINT_STATE_RUN, SPRINT_STATE_ENTER, SPRINT_STATE_SPRINT, SPRINT_STATE_EXIT, SPRINT_STATE_TIRED };
+static SprintState sState = SPRINT_STATE_RUN;
 static bool sActive = false;
 static int sStillFrames = 0;
-static int sDustTimer = 0;
-static float sRamp = 0.0f; // 0..1 wind-up toward full sprint speed
+static float sBlend = 0.0f;      // 0..1 ENTER/EXIT blend between run and sprint animation
+static float sPhase = 0.0f;      // step cycle phase 0..1 (two steps: left strike at 0, right at 0.5)
+static float sPhasePrev = 0.0f;  // phase at the previous tick, for render interpolation
+static double sPhaseTickTime = 0.0;
+static float sPhaseRate = 0.0f;  // cycles per tick at the current speed and stride
+// Mean run-cycle joint rotations (z), learned while running so the sprint cycle can replace the run
+// pose around the skeleton's own reference instead of baked-in pose constants.
+static float sRefZ[PLAYER_LIMB_MAX] = {};
+static bool sRefValid = false;
 static float sTired = 0.0f; // 0..1, rises while out of stamina, falls once it has recovered
 static float sStamina = 1.0f; // 0..1
 static bool sExhausted = false; // ran out of stamina: sprint stays off until it has recovered a bit
@@ -80,6 +96,22 @@ static bool SprintEnabled() {
     return CVarGetInteger(CVAR_SPRINT, 0) != 0;
 }
 
+static float Smooth(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static float StrideUnits() {
+    return kVanillaStride * std::clamp(CVarGetInteger(CVAR_SPRINT_STRIDE, 135), 80, 160) / 100.0f;
+}
+
+// Full-sprint speed from the animation: stride length x cadence, slope-adjusted, safety-clamped.
+static float SprintSpeed() {
+    const float cadence = (kVanillaRunSpeed / kVanillaStride) *
+                          std::clamp(CVarGetInteger(CVAR_SPRINT_CADENCE, 122), 80, 150) / 100.0f; // steps per tick
+    return std::min(StrideUnits() * cadence * sSlope, kMaxSprintSpeed);
+}
+
 static void ClearSprint() {
     sToggled = false;
     sRolledHeld = false;
@@ -89,10 +121,14 @@ static void ClearSprint() {
     sTapGraceFrames = 0;
     sTapLostFrames = 0;
     sPoseBlend = 1.0f;
+    sState = SPRINT_STATE_RUN;
     sActive = false;
     sStillFrames = 0;
-    sDustTimer = 0;
-    sRamp = 0.0f;
+    sBlend = 0.0f;
+    sPhase = 0.0f;
+    sPhasePrev = 0.0f;
+    sPhaseRate = 0.0f;
+    sRefValid = false;
     sTired = 0.0f;
     sSlope = 1.0f;
     sAccel = 0.0f;
@@ -188,9 +224,9 @@ static void UpdateSprint() {
         // A stays the vanilla context/roll button - nothing is suppressed - so a press that turns into
         // talking/opening/climbing instead of a roll simply expires unarmed. Tapping A again mid-sprint
         // rolls again and re-arms, so roll and sprint chain into each other without a speed dip: the
-        // ramp pre-warms during the roll (pose is gated off while rolling, see Sprint_GetPose) and the
-        // default top speed (165%) sits above the roll's own speed target (1.5x run, see
-        // Player_Action_Roll), so Link visibly surges as he comes out of the roll.
+        // blend pre-warms during the roll (pose is gated off while rolling) and the default
+        // stride x cadence speed (~165%) sits above the roll's own speed target (1.5x run), so Link
+        // visibly surges as he comes out of the roll.
         const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
         const bool aPressed = CHECK_BTN_ALL(input->press.button, BTN_A);
         // Deliberately not gated on `moving`/`allowed`: the sensitivity slider can demand more speed
@@ -214,7 +250,7 @@ static void UpdateSprint() {
         if (rolling && sTapArmed) {
             sTapGraceFrames = kTapGraceFrames;
             sTapLostFrames = 0;
-            sActive = false; // speed/pose take over the frame the roll ends, ramp already warm
+            sActive = false; // speed/pose take over the frame the roll ends, blend already warm
         } else if (sTapArmed && player->linearVelocity > kTapSustainSpeed && allowed) {
             sTapLostFrames = 0;
             sActive = aHeld || sTapGraceFrames > 0;
@@ -294,25 +330,51 @@ static void UpdateSprint() {
         sTired = 0.0f;
     }
 
-    // Ease into the sprint instead of snapping to speed; ease back out when it ends.
+    // Learn the run cycle's mean joint pose while not sprinting; the sprint cycle replaces it around
+    // this reference, so no baked-in pose constants are needed for child/adult or custom models.
+    if (sBlend <= 0.0f && !rolling && allowed && player->linearVelocity > 3.0f &&
+        player->skelAnime.jointTable != nullptr) {
+        for (int limb = 0; limb < PLAYER_LIMB_MAX; limb++) {
+            const float z = player->skelAnime.jointTable[limb].z;
+            if (!sRefValid) {
+                sRefZ[limb] = z;
+            } else {
+                float diff = z - sRefZ[limb];
+                while (diff > 32768.0f) diff -= 65536.0f;
+                while (diff < -32768.0f) diff += 65536.0f;
+                sRefZ[limb] += diff * 0.04f;
+            }
+        }
+        sRefValid = true;
+    }
+
+    // State machine: RUN -> ENTER -> SPRINT -> EXIT -> RUN, TIRED while out of stamina. The blend is
+    // the ENTER/EXIT crossfade between the run animation and the sprint cycle.
     {
-        // 0 frames means "no easing": jump straight to the end value.
         int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 6), 0, 30);
         const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 8), 0, 30);
         if (sprintMode == 3) {
             upFrames = std::min(upFrames, 6); // the roll exit must surge, not wind up a second time
         }
-        // Mode 3: pre-warm the ramp during the armed roll so Link exits it at full sprint speed with no
-        // dip or second wind-up. The pose stays gated off until the roll ends (Sprint_GetPose).
+        // Mode 3: pre-warm the blend during the armed roll so Link exits it at full sprint with no
+        // dip or second wind-up. The pose stays gated off until the roll ends.
         const bool preWarming = sprintMode == 3 && sTapArmed && rolling;
+        if ((sActive || preWarming) && sBlend <= 0.0f && player->skelAnime.animLength > 0.0f) {
+            // Start the step phase where the run cycle already is, so ENTER has no foot jump.
+            sPhase = sPhasePrev = std::clamp(player->skelAnime.curFrame / player->skelAnime.animLength, 0.0f, 1.0f);
+        }
         if (sActive || preWarming) {
-            sRamp = upFrames == 0 ? 1.0f : std::min(1.0f, sRamp + 1.0f / upFrames);
+            sBlend = upFrames == 0 ? 1.0f : std::min(1.0f, sBlend + 1.0f / upFrames);
+            sState = sBlend >= 1.0f ? SPRINT_STATE_SPRINT : SPRINT_STATE_ENTER;
+        } else if (sBlend > 0.0f) {
+            sBlend = downFrames == 0 ? 0.0f : std::max(0.0f, sBlend - 1.0f / downFrames);
+            sState = sBlend > 0.0f ? SPRINT_STATE_EXIT : (sExhausted ? SPRINT_STATE_TIRED : SPRINT_STATE_RUN);
         } else {
-            sRamp = downFrames == 0 ? 0.0f : std::max(0.0f, sRamp - 1.0f / downFrames);
+            sState = sExhausted ? SPRINT_STATE_TIRED : SPRINT_STATE_RUN;
         }
     }
     sSlope += (SlopeTarget(player) - sSlope) * 0.2f;
-    sAccel += ((sActive && sRamp < 0.95f ? 1.0f : 0.0f) - sAccel) * 0.25f;
+    sAccel += ((sActive && sBlend < 0.95f ? 1.0f : 0.0f) - sAccel) * 0.25f;
 
     // Exertion: builds with the time spent sprinting, fades while resting. It drives panting after a long sprint,
     // whether or not the stamina limit is switched on.
@@ -331,51 +393,89 @@ static void UpdateSprint() {
         }
     }
 
-    if (sActive && CVarGetInteger(CVAR_SPRINT_DUST, 1)) {
-        // Kicked-up dust at the feet, a few frames apart, like the run-dust used when stopping.
-        if (--sDustTimer <= 0) {
-            static const int kDustInterval[] = { 5, 3, 1 }; // light, normal, heavy
-            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 2), 0, 2)];
-            // Kicked backwards off both feet, big enough to read as a trail behind Link.
+    // Step phase advances from the distance actually travelled, so the feet stay planted on the
+    // ground at any speed (acceleration, slopes, stacking) instead of skating.
+    sPhasePrev = sPhase;
+    sPhaseRate = 0.0f;
+    if (sBlend > 0.0f && !rolling) {
+        sPhaseRate = std::fabs(player->linearVelocity) / (2.0f * StrideUnits());
+        const float prevStep = std::floor(sPhase * 2.0f);
+        sPhase += sPhaseRate;
+        if (sPhase >= 1.0f) {
+            sPhase -= std::floor(sPhase);
+        }
+        sPhaseTickTime = ImGui::GetTime();
+        // Dust kicked up by the striking foot, on the footstrike of the phase.
+        if (std::floor((sPhasePrev + sPhaseRate) * 2.0f) > prevStep && sBlend > 0.3f &&
+            CVarGetInteger(CVAR_SPRINT_DUST, 1)) {
+            static const int kDustCount[] = { 3, 5, 9 }; // light, normal, heavy
+            const int count = kDustCount[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 2), 0, 2)];
+            const bool leftFoot = ((int)std::floor((sPhasePrev + sPhaseRate) * 2.0f) % 2) == 0;
             const s16 yaw = player->actor.world.rot.y;
             Vec3f vel = { -Math_SinS(yaw) * 1.6f, 0.7f, -Math_CosS(yaw) * 1.6f };
             Vec3f accel = { 0.0f, 0.12f, 0.0f };
             Color_RGBA8 prim, env;
             DustColors(player, &prim, &env);
-            for (int foot = 0; foot < 2; foot++) {
-                Vec3f pos = player->actor.shape.feetPos[foot == 0 ? FOOT_LEFT : FOOT_RIGHT];
-                EffectSsDust_Spawn(gPlayState, 5, &pos, &vel, &accel, &prim, &env, 95, 42, 16, 0);
-            }
+            Vec3f pos = player->actor.shape.feetPos[leftFoot ? FOOT_LEFT : FOOT_RIGHT];
+            EffectSsDust_Spawn(gPlayState, count, &pos, &vel, &accel, &prim, &env, 95, 42, 16, 0);
         }
-    } else {
-        sDustTimer = 0;
     }
 }
 
-extern "C" float Sprint_GetRunFactor(Player* player) {
-    if (sRamp <= 0.0f || player != GET_PLAYER(gPlayState)) {
-        return 1.0f;
-    }
-    const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp); // smoothstep
-    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 165), 100, 200) / 100.0f; // 165%: above roll speed, so the roll exit surges
-    return (1.0f + (top - 1.0f) * t) * (1.0f + (sSlope - 1.0f) * t);
-}
-
-// Field of view added to the main camera while sprinting (eases in and out with the sprint pose).
-extern "C" float Sprint_GetFovBoost(void) {
-    if (!CVarGetInteger(CVAR_SPRINT_CAMERA, 1) || sRamp <= 0.0f) {
+extern "C" float Sprint_GetBlend(Player* player) {
+    if (sBlend <= 0.0f || sState == SPRINT_STATE_RUN || sState == SPRINT_STATE_TIRED || gPlayState == nullptr ||
+        player != GET_PLAYER(gPlayState)) {
         return 0.0f;
     }
-    const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp);
-    return t * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 11), 0, 15);
+    return Smooth(sBlend);
+}
+
+// Absolute speed target from the animation (stride x cadence), blended from the vanilla target
+// through ENTER/EXIT and scaled by how far the stick is pushed (vanillaTarget share of a full run).
+extern "C" float Sprint_GetTargetSpeed(Player* player, float vanillaTarget) {
+    const float blend = Sprint_GetBlend(player);
+    if (blend <= 0.0f) {
+        return vanillaTarget;
+    }
+    const float stickShare = std::clamp(vanillaTarget / kVanillaRunSpeed, 0.0f, 1.0f);
+    return vanillaTarget + (SprintSpeed() * stickShare - vanillaTarget) * blend;
+}
+
+extern "C" float Sprint_GetJumpSpeedLimit(Player* player, float vanillaLimit) {
+    const float blend = Sprint_GetBlend(player);
+    if (blend <= 0.0f) {
+        return vanillaLimit;
+    }
+    return vanillaLimit + (std::max(vanillaLimit, SprintSpeed()) - vanillaLimit) * blend;
+}
+
+// Run playback follows the sprint step phase: scale the vanilla playback by the ratio between the
+// phase rate (distance / stride) and the run cycle's own rate at this speed, blended in and out.
+extern "C" float Sprint_AnimPlaySpeed(Player* player, float vanillaPlaySpeed) {
+    const float blend = Sprint_GetBlend(player);
+    if (blend <= 0.0f || sPhaseRate <= 0.0f || player->linearVelocity == 0.0f) {
+        return vanillaPlaySpeed;
+    }
+    const float runPhaseRate = std::fabs(player->linearVelocity) / (2.0f * kVanillaStride);
+    const float ratio = std::clamp(sPhaseRate / runPhaseRate, 0.5f, 2.0f);
+    return vanillaPlaySpeed * (1.0f + (ratio - 1.0f) * blend);
+}
+
+// Field of view added to the main camera while sprinting (eases in and out with the sprint blend).
+extern "C" float Sprint_GetFovBoost(void) {
+    if (!CVarGetInteger(CVAR_SPRINT_CAMERA, 1) || sBlend <= 0.0f) {
+        return 0.0f;
+    }
+    return Smooth(sBlend) * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 11), 0, 15);
 }
 
 // Multiplier for the footstep sound's speed input: sprinting steps sound faster and heavier.
 extern "C" float Sprint_GetStepFactor(Player* player) {
-    if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
+    const float blend = Sprint_GetBlend(player);
+    if (blend <= 0.0f) {
         return 1.0f;
     }
-    return 1.0f + (std::clamp(CVarGetInteger(CVAR_SPRINT_STEPS, 50), 0, 80) / 100.0f) * sRamp;
+    return 1.0f + (std::clamp(CVarGetInteger(CVAR_SPRINT_STEPS, 50), 0, 80) / 100.0f) * blend;
 }
 
 // ---- Stamina display -------------------------------------------------------------------------------------------
@@ -569,47 +669,8 @@ static float Winded(Player* player) {
         sExertion <= 0.25f) {
         return 0.0f;
     }
-    const float t = std::clamp((sExertion - 0.25f) / 0.6f, 0.0f, 1.0f) * (1.0f - sRamp);
+    const float t = std::clamp((sExertion - 0.25f) / 0.6f, 0.0f, 1.0f) * (1.0f - Smooth(sBlend));
     return t * t * (3.0f - 2.0f * t);
-}
-
-// Forward lean of the torso in radians, from every source: sprint (stronger while speeding up and uphill),
-// being winded afterwards and being out of stamina. The head follows through Sprint_GetHeadPitch.
-extern "C" float Sprint_GetTorsoLean(Player* player) {
-    constexpr float kDeg = 3.14159265f / 180.0f;
-    const float pose = Sprint_GetPose(player);
-    const float tired = Sprint_GetTired(player);
-    const float winded = Winded(player) * (1.0f - tired);
-    const float breath = std::sin(sBreathPhase);
-    float lean = 0.0f;
-    if (pose > 0.0f) {
-        const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 1.2f; // up to +30% on a steep rise
-        lean += pose * SPRINT_LEAN_RAD * (1.0f + 0.3f * sAccel + uphill);
-    }
-    lean += winded * (6.0f + 3.0f * breath) * kDeg;
-    lean += tired * (14.0f + 3.5f * breath) * kDeg;
-    return lean;
-}
-
-// Extra head pitch (binang, positive = down): the head stays level during the sprint lean, hangs when winded or tired.
-extern "C" float Sprint_GetHeadPitch(Player* player) {
-    const float pose = Sprint_GetPose(player);
-    const float tired = Sprint_GetTired(player);
-    const float winded = Winded(player) * (1.0f - tired);
-    const float breath = std::sin(sBreathPhase);
-    return -pose * SPRINT_HEAD_PITCH * (1.0f + 0.3f * sAccel) + winded * (900.0f + 250.0f * breath) +
-           tired * (2400.0f + 300.0f * breath);
-}
-
-extern "C" float Sprint_GetPose(Player* player) {
-    // No sprint pose during a roll: the ramp pre-warms there (mode 3 chain), but leaning/widening the
-    // limbs would distort the roll animation. The pose eases in with the ramp once the roll ends.
-    if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState) ||
-        player->actionFunc == Player_Action_Roll || !CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
-        return 0.0f;
-    }
-    return sRamp * sRamp * (3.0f - 2.0f * sRamp) * sPoseBlend *
-           (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 115), 25, 150) / 100.0f);
 }
 
 // Tiredness 0..1 (out of stamina): used for the slumped, panting pose.
@@ -617,7 +678,7 @@ extern "C" float Sprint_GetTired(Player* player) {
     if (sTired <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
         return 0.0f;
     }
-    return sTired * sTired * (3.0f - 2.0f * sTired);
+    return Smooth(sTired);
 }
 
 // Speed multiplier while tired (1.0 normally); applied on top of the normal run speed.
@@ -629,21 +690,174 @@ extern "C" float Sprint_GetTiredFactor(Player* player) {
     return 1.0f - t * std::clamp(CVarGetInteger(CVAR_SPRINT_TIRED_SLOW, 30), 0, 60) / 100.0f;
 }
 
-extern "C" float Sprint_GetAnimFactor(Player* player) {
-    if (sRamp <= 0.0f || player != GET_PLAYER(gPlayState)) {
-        return 1.0f;
+// ---- Procedural sprint cycle ---------------------------------------------------------------------
+// One cycle is two steps (left footstrike at phase 0, right at 0.5). Per leg, u is its own step
+// phase: 0 footstrike, ~0.4 toe-off, then swing with a flight phase before the next strike.
+// Joint z is the sagittal pitch axis: negative swings a limb forward, positive bends the knee
+// (heel kick) and pitches the head/foot down. Offsets are degrees around the learned run reference.
+
+constexpr float kPi = 3.14159265f;
+constexpr float kDegToBinang = 65536.0f / 360.0f;
+
+static float Pulse(float u, float start, float end) {
+    if (u <= start || u >= end) {
+        return 0.0f;
     }
-    // Run playback already scales with velocity. Play the cycle at only 35% of the speed bonus
-    // (165% movement -> ~123% cadence) and let the widened stride (SPRINT_STRIDE) cover the ground:
-    // cadence x stride ~= 1.23 x 1.42 ~= 1.75, close to the 1.65x ground speed, so the feet neither
-    // skate nor look sped up; divide out the velocity scaling already in the playback speed.
-    float run = Sprint_GetRunFactor(player);
-    return (1.0f + (run - 1.0f) * 0.35f) / run;
+    const float t = (u - start) / (end - start);
+    const float v = std::sin(kPi * t);
+    return v * v;
+}
+
+static float Frac(float v) {
+    return v - std::floor(v);
+}
+
+// Phase interpolated between game ticks so the pose does not step at render rates above 20 Hz.
+static float PhaseForDraw() {
+    if (sPhaseRate <= 0.0f) {
+        return sPhase;
+    }
+    const float t = std::clamp((float)((ImGui::GetTime() - sPhaseTickTime) * kGameFps), 0.0f, 1.0f);
+    float diff = sPhase - sPhasePrev;
+    if (diff < -0.5f) {
+        diff += 1.0f;
+    }
+    return Frac(sPhasePrev + diff * t);
+}
+
+// Blends a joint rotation toward reference + cycle offset along the shortest arc.
+static s16 BlendJointZ(s32 limbIndex, s16 current, float offsetDeg, float blend) {
+    if (!sRefValid) {
+        return (s16)(current + offsetDeg * kDegToBinang * blend * 0.7f);
+    }
+    const float target = sRefZ[limbIndex] + offsetDeg * kDegToBinang;
+    float diff = target - current;
+    while (diff > 32768.0f) diff -= 65536.0f;
+    while (diff < -32768.0f) diff += 65536.0f;
+    return (s16)(current + diff * blend);
+}
+
+extern "C" void Sprint_ApplyLimbPose(Player* player, s32 limbIndex, Vec3f* pos, Vec3s* rot) {
+    if (gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
+        return;
+    }
+    const float tired = Sprint_GetTired(player);
+    const float winded = Winded(player) * (1.0f - tired);
+    const float breath = std::sin(sBreathPhase);
+    // No sprint pose during a roll: the blend pre-warms there (mode 3 chain), but posing the limbs
+    // would distort the roll animation. The pose eases in once the roll ends.
+    float blend = 0.0f;
+    if (player->actionFunc != Player_Action_Roll && CVarGetInteger(CVAR_SPRINT_POSE, 1)) {
+        blend = Sprint_GetBlend(player) * sPoseBlend;
+    }
+    const float strength = std::clamp(CVarGetInteger(CVAR_SPRINT_ANIM_STRENGTH, 100), 25, 150) / 100.0f;
+    const float phase = PhaseForDraw();
+    const float stridePct = std::clamp(CVarGetInteger(CVAR_SPRINT_STRIDE, 135), 80, 160);
+    const float leanDeg = std::clamp(CVarGetInteger(CVAR_SPRINT_LEAN, 30), 0, 45);
+
+    switch (limbIndex) {
+        case PLAYER_LIMB_ROOT: {
+            if (blend > 0.0f) {
+                // Root bob with a flight lift: highest mid-flight, lowest mid-stance, twice per cycle.
+                const float bob = std::clamp(CVarGetInteger(CVAR_SPRINT_BOB, 100), 0, 150) / 100.0f;
+                const float amp = 2.4f * bob * strength * (LINK_IS_ADULT ? 1.0f : 0.7f);
+                pos->y += amp * std::sin(4.0f * kPi * phase - 0.9f * kPi) * blend;
+            }
+            break;
+        }
+        case PLAYER_LIMB_WAIST:
+        case PLAYER_LIMB_LOWER: {
+            if (blend > 0.0f) {
+                // Hips twist against the shoulders and pitch through each step.
+                const float sign = limbIndex == PLAYER_LIMB_WAIST ? 1.0f : 0.6f;
+                rot->y += (s16)(7.0f * sign * strength * std::sin(2.0f * kPi * phase) * kDegToBinang * blend);
+                rot->z += (s16)(4.0f * sign * strength * std::sin(4.0f * kPi * phase) * kDegToBinang * blend);
+            }
+            break;
+        }
+        case PLAYER_LIMB_L_THIGH:
+        case PLAYER_LIMB_R_THIGH:
+        case PLAYER_LIMB_L_SHIN:
+        case PLAYER_LIMB_R_SHIN:
+        case PLAYER_LIMB_L_FOOT:
+        case PLAYER_LIMB_R_FOOT: {
+            if (blend <= 0.0f) {
+                break;
+            }
+            const bool left = limbIndex == PLAYER_LIMB_L_THIGH || limbIndex == PLAYER_LIMB_L_SHIN ||
+                              limbIndex == PLAYER_LIMB_L_FOOT;
+            const float u = Frac(phase + (left ? 0.0f : 0.5f));
+            float offset = 0.0f;
+            if (limbIndex == PLAYER_LIMB_L_THIGH || limbIndex == PLAYER_LIMB_R_THIGH) {
+                // Big thigh swing, biased forward; amplitude follows the stride length setting.
+                const float amp = (34.0f + 0.17f * stridePct) * strength;
+                offset = -8.0f * strength - amp * std::cos(2.0f * kPi * u) +
+                         6.0f * strength * std::sin(4.0f * kPi * u);
+            } else if (limbIndex == PLAYER_LIMB_L_SHIN || limbIndex == PLAYER_LIMB_R_SHIN) {
+                // Knee: soft landing, near-straight stance, deep fold with heel kick through swing
+                // so the knee drives up toward hip height.
+                offset = strength * (16.0f - 9.0f * Pulse(u, 0.05f, 0.35f) + 98.0f * Pulse(u, 0.38f, 0.98f));
+            } else {
+                // Foot: dorsiflexed strike, flat stance, plantarflex toe-off, toes up in swing.
+                offset = strength * (-12.0f + 52.0f * Pulse(u, 0.30f, 0.58f) - 9.0f * Pulse(u, 0.58f, 0.96f));
+            }
+            rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
+            break;
+        }
+        case PLAYER_LIMB_UPPER: {
+            // Torso lean (stronger while speeding up and uphill) plus phase twist and sway; winded
+            // and tired breathing heave share the same lean.
+            const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 1.2f;
+            float lean = blend * leanDeg * strength * (1.0f + 0.3f * sAccel + uphill);
+            lean += winded * (6.0f + 3.0f * breath) + tired * (14.0f + 3.5f * breath);
+            if (lean != 0.0f) {
+                Matrix_RotateX(lean * kPi / 180.0f, MTXMODE_APPLY);
+            }
+            if (blend > 0.0f) {
+                Matrix_RotateY(-11.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend,
+                               MTXMODE_APPLY);
+                Matrix_RotateZ(4.0f * strength * std::sin(2.0f * kPi * phase) * kPi / 180.0f * blend, MTXMODE_APPLY);
+            }
+            break;
+        }
+        case PLAYER_LIMB_HEAD: {
+            // Head stays level against the lean and bob; hangs when winded or tired.
+            float pitch = -blend * leanDeg * strength * 0.72f * (1.0f + 0.3f * sAccel);
+            pitch += -blend * 3.0f * strength * std::sin(4.0f * kPi * phase - 0.9f * kPi);
+            pitch += winded * (5.0f + 1.4f * breath) + tired * (13.0f + 1.7f * breath);
+            rot->z += (s16)(pitch * kDegToBinang);
+            break;
+        }
+        case PLAYER_LIMB_L_SHOULDER:
+        case PLAYER_LIMB_R_SHOULDER:
+        case PLAYER_LIMB_L_FOREARM:
+        case PLAYER_LIMB_R_FOREARM: {
+            if (blend <= 0.0f) {
+                break;
+            }
+            const bool left = limbIndex == PLAYER_LIMB_L_SHOULDER || limbIndex == PLAYER_LIMB_L_FOREARM;
+            // Arms pump opposite the leg on the same side.
+            const float u = Frac(phase + (left ? 0.5f : 0.0f));
+            const float pump = std::clamp(CVarGetInteger(CVAR_SPRINT_ARM_PUMP, 100), 0, 150) / 100.0f;
+            if (limbIndex == PLAYER_LIMB_L_SHOULDER || limbIndex == PLAYER_LIMB_R_SHOULDER) {
+                const float offset = strength * pump * (-6.0f - 44.0f * std::cos(2.0f * kPi * u));
+                rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
+                rot->y += (s16)((left ? -4.0f : 4.0f) * strength * kDegToBinang * blend); // elbows close
+            } else {
+                // Elbow held near 90 degrees, flexing deeper as the hand drives up to chest height.
+                const float offset = strength * pump * (-52.0f - 20.0f * std::cos(2.0f * kPi * u));
+                rot->z = BlendJointZ(limbIndex, rot->z, offset, blend);
+            }
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 // One-time upgrade for configs that already applied the ReDemake profile before the tap-A sprint
-// existed: their stored SprintMode=2 / SprintSpeed=130 (and the old subtle FOV/dust/step/pose
-// values) survive an APK update, so the new sprint never triggers and nothing looks different.
+// existed: their stored SprintMode=2 and old subtle FOV/dust/step values survive an APK update,
+// so the new sprint never triggers and nothing looks different.
 // Runs once (marker CVar), only for profile users, and never overrides later manual choices.
 static void MigrateSprintRemakeV2() {
     const bool remakeUser = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) ||
@@ -654,20 +868,41 @@ static void MigrateSprintRemakeV2() {
     CVarSetInteger(CVAR_ENHANCEMENT("SprintRemakeV2"), 1);
     CVarSetInteger(CVAR_SPRINT, 1);
     CVarSetInteger(CVAR_SPRINT_MODE, 3);
-    CVarSetInteger(CVAR_SPRINT_SPEED, 165);
+    CVarSetInteger(CVAR_SPRINT_STRIDE, 135);
+    CVarSetInteger(CVAR_SPRINT_CADENCE, 122);
     CVarSetInteger(CVAR_SPRINT_WINDUP, 6);
     CVarSetInteger(CVAR_SPRINT_WINDDOWN, 8);
     CVarSetInteger(CVAR_SPRINT_FOV, 11);
     CVarSetInteger(CVAR_SPRINT_STEPS, 50);
     CVarSetInteger(CVAR_SPRINT_DUST_AMOUNT, 2);
-    CVarSetInteger(CVAR_SPRINT_POSE_STRENGTH, 115);
+    CVarSetInteger(CVAR_SPRINT_ANIM_STRENGTH, 100);
     CVarSetInteger(CVAR_SPRINT_POSE, 1);
     CVarSetInteger(CVAR_SPRINT_CAMERA, 1);
     CVarSetInteger(CVAR_SPRINT_DUST, 1);
 }
 
+// One-time migration from the multiplier sprint: the old SprintSpeed top-speed percent becomes a
+// stride length at the default cadence (same resulting speed), and SprintPoseIntensity becomes the
+// animation strength. The old CVars are left orphaned; nothing reads them any more.
+static void MigrateSprintAnimV3() {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("SprintAnimV3"), 0)) {
+        return;
+    }
+    CVarSetInteger(CVAR_ENHANCEMENT("SprintAnimV3"), 1);
+    const int oldSpeed = CVarGetInteger(CVAR_ENHANCEMENT("SprintSpeed"), -1);
+    if (oldSpeed > 0 && CVarGetInteger(CVAR_SPRINT_STRIDE, -1) < 0) {
+        CVarSetInteger(CVAR_SPRINT_CADENCE, 122);
+        CVarSetInteger(CVAR_SPRINT_STRIDE, std::clamp(oldSpeed * 100 / 122, 80, 160));
+    }
+    const int oldPose = CVarGetInteger(CVAR_ENHANCEMENT("SprintPoseIntensity"), -1);
+    if (oldPose > 0 && CVarGetInteger(CVAR_SPRINT_ANIM_STRENGTH, -1) < 0) {
+        CVarSetInteger(CVAR_SPRINT_ANIM_STRENGTH, std::clamp(oldPose * 100 / 115, 25, 150));
+    }
+}
+
 static void RegisterSprint() {
     MigrateSprintRemakeV2();
+    MigrateSprintAnimV3();
     ClearSprint();
     COND_HOOK(OnPlayerUpdate, SprintEnabled(), UpdateSprint);
     COND_HOOK(OnPlayDestroy, true, ClearSprint);
