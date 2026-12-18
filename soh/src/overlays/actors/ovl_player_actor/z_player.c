@@ -8823,7 +8823,7 @@ void Player_Action_80840DE4(Player* this, PlayState* play) {
         direction = -1;
     }
 
-    this->skelAnime.playSpeed = direction * (this->linearVelocity * coeff * Sprint_GetAnimFactor(this));
+    this->skelAnime.playSpeed = Sprint_AnimPlaySpeed(this, direction * (this->linearVelocity * coeff));
 
     LinkAnimation_Update(play, &this->skelAnime);
 
