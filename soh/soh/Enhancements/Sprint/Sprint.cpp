@@ -136,32 +136,33 @@ static float SlopeTarget(Player* player) {
     return std::clamp(1.0f - grade * 0.5f, 0.75f, 1.15f);
 }
 
-// Dust colour from the floor's sound type (the same value the footsteps use).
+// Dust colour from the floor surface id. floorSfxOffset is an SFX offset, not
+// a surface id; reading it as one produced pink/green dust on plain dirt.
 static void DustColors(Player* player, Color_RGBA8* prim, Color_RGBA8* env) {
-    *prim = { 255, 255, 255, 255 };
-    *env = { 170, 130, 90, 255 }; // dirt (default, same as the game's own dust)
-    if (!CVarGetInteger(CVAR_SPRINT_SURFACE, 1)) {
+    *prim = { 215, 190, 155, 255 };
+    *env = { 150, 118, 84, 255 }; // dirt, same family as the game's own dust
+    if (!CVarGetInteger(CVAR_SPRINT_SURFACE, 1) || gPlayState == nullptr || player->actor.floorPoly == nullptr) {
         return;
     }
-    switch (player->floorSfxOffset) {
+    switch (func_80041F10(&gPlayState->colCtx, player->actor.floorPoly, player->actor.floorBgId)) {
         case 1: // sand
-            *prim = { 255, 245, 210, 255 };
-            *env = { 215, 190, 120, 255 };
+            *prim = { 232, 214, 170, 255 };
+            *env = { 198, 172, 118, 255 };
             break;
-        case 2: // stone
-            *prim = { 235, 235, 235, 255 };
-            *env = { 140, 140, 150, 255 };
+        case 2: // concrete
+        case 13: // iron
+            *prim = { 205, 205, 208, 255 };
+            *env = { 132, 132, 140, 255 };
             break;
-        case 6: // tall grass
-        case 8: // grass
-            *prim = { 225, 255, 200, 255 };
-            *env = { 90, 140, 70, 255 };
+        case 8: // grass: muted green-brown, never saturated
+            *prim = { 196, 205, 160, 255 };
+            *env = { 112, 132, 88, 255 };
             break;
-        case 12: // ice / snow
-            *prim = { 255, 255, 255, 255 };
-            *env = { 190, 215, 240, 255 };
+        case 12: // ice
+            *prim = { 225, 238, 248, 255 };
+            *env = { 170, 198, 224, 255 };
             break;
-        default:
+        default: // ground / dirt / everything else stays neutral brown
             break;
     }
 }

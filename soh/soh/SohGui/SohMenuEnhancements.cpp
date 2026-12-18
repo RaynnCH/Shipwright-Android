@@ -2754,7 +2754,7 @@ void SohMenu::AddMenuReDemake() {
             "While sprinting he also leans in harder as he speeds up and when running uphill."));
 
     AddWidget(path, "Effects", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
-    AddWidget(path, "Kicked-Up Dust", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Sprint Dust On/Off", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintDust"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
@@ -2844,6 +2844,58 @@ void SohMenu::AddMenuReDemake() {
             "the Sprint button."));
     AddWidget(path, "Touch screen: choose the Sprint button under Settings > Touch Controls.", WIDGET_TEXT)
         .PreFunc(sprintOff);
+
+    AddWidget(path, "Sprint Presets", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Apply Clip Sprint Tuning", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("Sprint"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintMode"), 3);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 172);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindUp"), 6);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindDown"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStamina"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaSeconds"), 14);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 4);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 125);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintCamera"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 13);
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Closest procedural match to the reference clip: 172% top speed, strong lean and arm pump, "
+            "wide view, slow stamina drain and light surface-coloured dust."));
+    AddWidget(path, "Restore Sprint To Default", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("Sprint"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintMode"), 3);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 160);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindUp"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindDown"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSensitivity"), 35);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSlope"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStamina"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaSeconds"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 5);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintTired"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintTiredSlowdown"), 30);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaBar"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 110);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWinded"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintCamera"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 9);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStepSound"), 35);
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Restores every sprint setting above to the default values. Other settings are untouched."));
 }
 
 } // namespace SohGui
