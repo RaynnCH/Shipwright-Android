@@ -532,10 +532,14 @@ static void DrawActionLabel(PlayState* play, void* texture, int slot, int alpha)
 }
 
 extern "C" void ControllerHud_DrawAction(PlayState* play, void* texture) {
+    if (HudRemake_HideAB())
+        return;
     DrawActionLabel(play, texture, 9, play->interfaceCtx.aAlpha);
 }
 
 extern "C" void ControllerHud_DrawBAction(PlayState* play, void* texture) {
+    if (HudRemake_HideAB())
+        return;
     DrawActionLabel(play, texture, 0, play->interfaceCtx.bAlpha);
 }
 

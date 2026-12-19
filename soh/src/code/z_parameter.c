@@ -4268,8 +4268,10 @@ void Interface_DrawItemButtons(PlayState* play) {
     // HUD button style: where the B (attack) circle is, so the overlay can draw the controller symbol on it
     if (RemakeHud_Style() != 0 && PosX_BtnB > -1000) {
         RemakeHud_SetB(PosX_BtnB + BBtnScaled / 2, PosY_BtnB + BBtnScaled / 2, BBtnScaled / 2,
-                       (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive()
-                           ? 0 : interfaceCtx->bAlpha);
+                       (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ||
+                               HudRemake_HideAB()
+                           ? 0
+                           : interfaceCtx->bAlpha);
     }
 
     if (!hideCButtons) {
@@ -6004,15 +6006,15 @@ void Interface_Draw(PlayState* play) {
         }
         gSPClearGeometryMode(OVERLAY_DISP++, G_CULL_BOTH);
         gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
-        // HUD Remake: A stays hidden until an interaction action is available (climb, open, speak, ...).
-        u16 hudRemakeAction = ((interfaceCtx->unk_1EC < 2) || (interfaceCtx->unk_1EC == 3))
-                                  ? interfaceCtx->unk_1EE
-                                  : interfaceCtx->unk_1F0;
-        bool hudRemakePrompt = HudRemake_ShowContextPrompt(hudRemakeAction) && play->pauseCtx.state == 0;
-        bool hudRemakeHideA = HudRemake_HideAB() && !hudRemakePrompt;
+        // HUD Remake: the vanilla A circle and DoAction label never draw; the
+        // bottom-centre prompt pill is the only interaction prompt.
+        bool hudRemakeHideA = HudRemake_HideAB() && play->pauseCtx.state == 0;
+        if (hudRemakeHideA) {
+            RemakeHud_SetA(0, 0, 0, 0);
+        }
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
                         hudRemakeHideA || RemakeHud_Style() != 0 ? 0 : interfaceCtx->aAlpha);
-        if (fullUi && !hudRemakeHideA && (hudRemakePrompt || (!TouchHud_IsActive() && !ControllerHud_IsActive()))) {
+        if (fullUi && !hudRemakeHideA && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
             // HUD button style: the circle is centred at (x + 23, y + 23) in HUD units, radius about 15
             if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {

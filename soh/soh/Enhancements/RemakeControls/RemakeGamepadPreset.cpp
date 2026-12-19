@@ -32,8 +32,8 @@ struct AxisBind {
 const ButtonBind kButtons[] = {
     { BTN_CLEFT, SDL_CONTROLLER_BUTTON_LEFTSHOULDER },   // LB: item carousel / previous item
     { BTN_CRIGHT, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER }, // RB: item carousel / next item
-    { BTN_B, SDL_CONTROLLER_BUTTON_Y },                  // Y: attack
-    { BTN_CDOWN, SDL_CONTROLLER_BUTTON_X },              // X: jump
+    { BTN_B, SDL_CONTROLLER_BUTTON_X },                  // X: attack (ReDemake pair is A/X, never A/Y)
+    { BTN_CDOWN, SDL_CONTROLLER_BUTTON_Y },              // Y: jump
     { BTN_A, SDL_CONTROLLER_BUTTON_A },                  // A: actions
     { BTN_L, SDL_CONTROLLER_BUTTON_B },                  // B: put away
     { BTN_R, SDL_CONTROLLER_BUTTON_BACK },               // View (Back): shield (the original function of R)

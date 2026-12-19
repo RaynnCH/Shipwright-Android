@@ -165,13 +165,10 @@ void Init() {
         if (RemakeControls_IsEnabled()) {
             next |= 1 << 17;
         }
-        // Bits 23/24: HUD Remake hides the touch A/B visuals; A returns
-        // only while an interaction prompt is available.
+        // Bits 23/24/28: HUD Remake hides every ABXY touch visual, prompt
+        // or not; the prompt pill is the only prompt. Touch areas stay.
         if (HudRemake_HideAB() && gPlayState != nullptr && gPlayState->pauseCtx.state == 0) {
-            const auto& interface = gPlayState->interfaceCtx;
-            const int action = ((interface.unk_1EC < 2) || (interface.unk_1EC == 3)) ? interface.unk_1EE : interface.unk_1F0;
-            next |= 1 << 24;
-            if (!HudRemake_ShowContextPrompt(action)) next |= 1 << 23;
+            next |= (1 << 23) | (1 << 24) | (1 << 28);
         }
         // Bits 25-27: HUD glyph family for touch labels (0 original,
         // 1 Xbox, 2 PlayStation, 3 Switch, 4 ReDemake light keys).

@@ -1068,9 +1068,9 @@ void SohMenu::AddMenuSettings() {
             // a, b, cl, cd, cr, cu, z, l, r, du, dd, dl, dr, start, fairy, map
             static const int xbox[TouchHud::BindingCount] = {
                 TouchHud::ActionA,    // a      A: actions, tap to roll into a sprint, hold to keep sprinting
-                TouchHud::ItemDown,   // b      X: jump (like the original ReDemake gamepad layout)
+                TouchHud::SwordB,     // b      B: attack (non-ReDemake pair is A/B, never A/X or A/Y)
                 TouchHud::ItemLeft,   // cl     LB: hold for quick select items
-                TouchHud::SwordB,     // cd     Y: attack
+                TouchHud::ItemDown,   // cd     Y: item / jump button choice
                 TouchHud::ItemRight,  // cr     picks the next item while quick select is open
                 TouchHud::FirstPerson,// cu     RT: use the selected item
                 TouchHud::Target,     // z      LT: target
@@ -1095,7 +1095,7 @@ void SohMenu::AddMenuSettings() {
         })
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
             "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
-            "(D-pad left/right or the left stick picks), RT uses the item, Y attacks, X jumps, B puts away, A "
+            "(D-pad left/right or the left stick picks), RT uses the item, B attacks, Y is the item/jump button, A "
             "acts and rolls (tap A to roll into a sprint, hold A to keep sprinting). Also turns on Modern Item "
             "Switching, Sprint and Free Look."));
     AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)

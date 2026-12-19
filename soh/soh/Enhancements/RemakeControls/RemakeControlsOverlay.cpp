@@ -450,10 +450,11 @@ bool RemakeControlsOverlay_IsMenuOpen() {
 }
 
 
-// HUD Remake: context prompt pill bottom-centre only. D-pad keeps its original
-// gameplay-overhaul position and drawing; no hexagon cluster, no D-pad move.
+// HUD Remake: small context prompt pill near Link, lower-right of centre, like
+// the OoT remake reference. D-pad keeps its original position and drawing.
 const char* DoActionName(int a) {
     switch (a) {
+        case DO_ACTION_ATTACK: return "Attack";
         case DO_ACTION_CHECK: return "Check";
         case DO_ACTION_ENTER: return "Enter";
         case DO_ACTION_RETURN: return "Return";
@@ -464,7 +465,7 @@ const char* DoActionName(int a) {
         case DO_ACTION_THROW: return "Throw";
         case DO_ACTION_CLIMB: return "Climb";
         case DO_ACTION_DROP: return "Drop";
-        case DO_ACTION_DOWN: return "Down";
+        case DO_ACTION_DOWN: return "Climb Down";
         case DO_ACTION_SPEAK: return "Speak";
         case DO_ACTION_GRAB: return "Grab";
         case DO_ACTION_STOP: return "Stop";
@@ -472,16 +473,51 @@ const char* DoActionName(int a) {
         default: return nullptr;
     }
 }
-void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label, float H, float alpha) {
-    float fs = H * 0.034f;
-    float w = H * 0.075f + TextWidth(label, fs);
-    float h = H * 0.058f;
-    ImVec2 mn(c.x - w * 0.5f, c.y - h * 0.5f), mx(c.x + w * 0.5f, c.y + h * 0.5f);
-    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(205.0f * alpha)), h * 0.5f);
-    ImVec2 bc(mn.x + h * 0.62f, c.y);
-    dl->AddCircleFilled(bc, h * 0.38f, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
+// Each action label sits beside its own button in the diamond: the A label
+// (Open, Climb Down, ...) right of the A circle on the bottom row, and the
+// Attack label beside the attack button -- X on the left in ReDemake, B on
+// the right in every other preset. Attack only accompanies an A interaction
+// prompt; on its own it never raises a prompt while walking.
+void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label, float H, float alpha,
+                    bool faintDiamond = false, const char* attackLabel = nullptr, bool attackLeft = false) {
+    // Small translucent pill behind the button circle and its label only,
+    // like the remake reference; the faint diamond and the Attack label
+    // sit outside it with no dark background of their own.
+    float fs = H * 0.020f;
+    const float d = H * 0.015f;
+    const float gap = H * 0.009f;
+    const float attackW = attackLabel != nullptr ? TextWidth(attackLabel, fs) : 0.0f;
+    const float h = H * 0.034f;
+    const float btnR = H * 0.016f;
+    const float labelW = TextWidth(label, fs);
+    ImVec2 bc(c.x - labelW * 0.5f, c.y + (faintDiamond ? d : 0.0f));
+    ImVec2 dc(bc.x, bc.y - d);
+    const ImVec2 mn(bc.x - btnR - H * 0.004f, bc.y - h * 0.5f);
+    const ImVec2 mx(bc.x + btnR + gap + labelW + H * 0.012f, bc.y + h * 0.5f);
+    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(105.0f * alpha)), h * 0.5f);
+    if (faintDiamond) {
+        const float ffs = H * 0.014f;
+        const ImU32 faint = IM_COL32(255, 255, 255, (int)(36.0f * alpha));
+        const ImU32 lit = IM_COL32(255, 255, 255, (int)(210.0f * alpha));
+        DrawTextCentered(dl, "Y", ImVec2(dc.x, dc.y - d), ffs, faint);
+        DrawTextCentered(dl, "X", ImVec2(dc.x - d, dc.y), ffs,
+                         attackLabel != nullptr && attackLeft ? lit : faint);
+        DrawTextCentered(dl, "B", ImVec2(dc.x + d, dc.y), ffs,
+                         attackLabel != nullptr && !attackLeft ? lit : faint);
+        if (attackLabel != nullptr) {
+            const float ax = attackLeft ? dc.x - d - gap - attackW * 0.5f
+                                        : dc.x + d + gap + attackW * 0.5f;
+            DrawTextCentered(dl, attackLabel, ImVec2(ax + H * 0.0015f, dc.y + H * 0.0015f), fs,
+                             IM_COL32(0, 0, 0, (int)(160.0f * alpha)));
+            DrawTextCentered(dl, attackLabel, ImVec2(ax, dc.y), fs,
+                             IM_COL32(255, 255, 255, (int)(235.0f * alpha)));
+        }
+    }
+    dl->AddCircleFilled(bc, btnR, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
     DrawTextCentered(dl, btn, bc, fs, IM_COL32(20, 20, 20, (int)(255.0f * alpha)));
-    DrawTextCentered(dl, label, ImVec2(bc.x + h * 0.55f + TextWidth(label, fs) * 0.5f, c.y), fs,
+    // A label beside the A circle itself (bottom row), not the diamond centre.
+    const float labelX = bc.x + btnR + gap;
+    DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, faintDiamond ? bc.y : c.y), fs,
                      IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
 }
 // Ocarina prompt, bottom-right like the reference: D-pad notes hint plus B Back.
@@ -502,6 +538,9 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     const char* notes = "Notes: D-pad / Right stick";
     const char* back = "Back";
     const char* btnB = BindingLabel(BTN_B, ButtonFamily(), "B");
+    if (btnB[0] == 'X' || btnB[0] == 'Y') {
+        btnB = "B"; // Back is B in every preset; X is only ReDemake attack
+    }
     const float fs = H * 0.032f;
     const float h = H * 0.058f;
     const float r = h * 0.38f;
@@ -533,6 +572,36 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     x += r + gap + TextWidth(back, fs) * 0.5f;
     DrawTextCentered(dl, back, ImVec2(x, cy), fs, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
 }
+// Bottom-centre context hint bar, as in the remake reference: a translucent
+// dark strip with two "label (button)" pairs, e.g. Move L / Change View R
+// while exploring, Let Go B / Jump Y while climbing.
+void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, const char* label1,
+                    const char* btn1, const char* label2, const char* btn2) {
+    const float fs = H * 0.024f;
+    const float h = H * 0.044f;
+    const float r = h * 0.36f;
+    const float pad = H * 0.026f;
+    const float gap = H * 0.010f;
+    const float pairGap = H * 0.040f;
+    const float w = pad * 2.0f + TextWidth(label1, fs) + gap + r * 2.0f + pairGap + TextWidth(label2, fs) + gap +
+                    r * 2.0f;
+    const float cx = vp->Pos.x + W * 0.5f;
+    const float cy = vp->Pos.y + H * 0.945f;
+    const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
+    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(130.0f * alpha)), h * 0.28f);
+    const ImU32 white = IM_COL32(255, 255, 255, (int)(235.0f * alpha));
+    const ImU32 ink = IM_COL32(20, 20, 20, (int)(255.0f * alpha));
+    float x = mn.x + pad + TextWidth(label1, fs) * 0.5f;
+    DrawTextCentered(dl, label1, ImVec2(x, cy), fs, white);
+    x += TextWidth(label1, fs) * 0.5f + gap + r;
+    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 24);
+    DrawTextCentered(dl, btn1, ImVec2(x, cy), fs * 0.82f, ink);
+    x += r + pairGap + TextWidth(label2, fs) * 0.5f;
+    DrawTextCentered(dl, label2, ImVec2(x, cy), fs, white);
+    x += TextWidth(label2, fs) * 0.5f + gap + r;
+    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 24);
+    DrawTextCentered(dl, btn2, ImVec2(x, cy), fs * 0.82f, ink);
+}
 void DrawHudRemakeLayout() {
     if (!HudRemake_IsEnabled() || gPlayState == nullptr || sMenuOpen) return;
     if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) return;
@@ -545,21 +614,53 @@ void DrawHudRemakeLayout() {
         DrawOcarinaPrompt(dl, vp, W, H, alpha);
         return; // no A/B context pills on top of the ocarina prompt
     }
-    // Context prompt pill bottom-centre.
+    // Context prompt pill near Link, lower-right of centre, interaction only.
     int actionA = gPlayState->interfaceCtx.unk_1F0;
     int actionB = gPlayState->interfaceCtx.unk_1FC;
     const char* nameA = HudRemake_ShowContextPrompt(actionA) ? DoActionName(actionA) : nullptr;
     // B prompt only for a real Return/Back context (aiming, climbing). Put Away is
     // not an interaction, so it never raises a permanent prompt while walking.
     const char* nameB = (actionB == DO_ACTION_RETURN) ? DoActionName(actionB) : nullptr;
-    float cy = vp->Pos.y + H * 0.90f;
+    const float cx = vp->Pos.x + W * 0.605f;
+    const float cy = vp->Pos.y + H * 0.815f;
+    // Attack label beside its own button (X left in ReDemake, B right in
+    // other presets), only while the B action really is Attack and an A
+    // interaction prompt is up. Walking with sword out shows nothing.
+    const bool attack = nameA != nullptr && actionB == DO_ACTION_ATTACK;
+    const char* attackLabel = attack ? DoActionName(actionB) : nullptr;
+    const bool attackLeft = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4;
     if (nameA && nameB) {
-        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f - H * 0.11f, cy), "A", nameA, H, alpha);
-        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f + H * 0.11f, cy), "B", nameB, H, alpha);
+        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true, attackLabel, attackLeft);
+        DrawPromptPill(dl, ImVec2(cx, cy + H * 0.062f), "B", nameB, H, alpha);
     } else if (nameA) {
-        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f, cy), "A", nameA, H, alpha);
+        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true, attackLabel, attackLeft);
     } else if (nameB) {
-        DrawPromptPill(dl, ImVec2(vp->Pos.x + W * 0.5f, cy), "B", nameB, H, alpha);
+        DrawPromptPill(dl, ImVec2(cx, cy), "B", nameB, H, alpha);
+    }
+    // Bottom context hint: Let Go / Jump while climbing, otherwise the
+    // Move / Change View tutorial hint for the first seconds of a scene,
+    // fading out like the reference instead of staying on screen.
+    Player* player = GET_PLAYER(gPlayState);
+    const bool climbing =
+        player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE));
+    if (climbing) {
+        DrawBottomHint(dl, vp, W, H, alpha, "Let Go", "B", "Jump", "Y");
+    } else if (player != nullptr &&
+               !(player->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE))) {
+        static int sHintScene = -1;
+        static std::chrono::steady_clock::time_point sHintStart;
+        if (gPlayState->sceneNum != sHintScene) {
+            sHintScene = gPlayState->sceneNum;
+            sHintStart = std::chrono::steady_clock::now();
+        }
+        const float elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sHintStart)
+                .count() /
+            1000.0f;
+        if (elapsed < 8.0f) {
+            const float fade = elapsed > 6.5f ? (8.0f - elapsed) / 1.5f : 1.0f;
+            DrawBottomHint(dl, vp, W, H, alpha * fade, "Move", "L", "Change View", "R");
+        }
     }
 }
 
@@ -1081,31 +1182,8 @@ HudSlot sHudStart;
 HudSlot sHudC[3];
 int sHudFrame = 0;
 
-// Face index: 0 bottom, 1 right, 2 left, 3 top. Glyph always follows the physical binding;
-// the preset only chooses the symbol family (Xbox / PlayStation / Switch / light keys).
-
-int LiveFace(CONTROLLERBUTTONS_T bitmask, int fallback) {
-    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
-    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
-    auto button = controller ? controller->GetButton(bitmask) : nullptr;
-    if (!button) {
-        return fallback;
-    }
-    for (const auto& entry : button->GetAllButtonMappings()) {
-        if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) {
-            continue;
-        }
-        int port = 0;
-        int bit = 0;
-        int sdlButton = 0;
-        if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdlButton) == 3 && sdlButton >= 0 &&
-            sdlButton <= 3) {
-            return sdlButton; // glyph = physical button actually bound; preset only picks the symbol family
-        }
-    }
-    return fallback;
-}
-
+// Face index: 0 bottom, 1 right, 2 left, 3 top. C-item glyphs follow the physical
+// binding; the A/B pair follows the preset rule in HudFace below.
 
 // SDL button index of the first gamepad binding of an N64 button (SDL2 numbering: 9 LB, 10 RB, 11-14 D-pad
 // up / down / left / right), or -1 when there is none.
@@ -1296,7 +1374,12 @@ void ResolveLook(int style, int& look, bool& lightKeys) {
 }
 
 int HudFace(int which) {
-    return which == 0 ? LiveFace(BTN_B, 1) : LiveFace(BTN_A, 0);
+    // Pair rule: ReDemake is A/X, every other preset is A/B. Never A/Y, and
+    // never A/X outside ReDemake, whatever a stale saved binding says.
+    if (which != 0) {
+        return 0; // A
+    }
+    return CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4 ? 2 : 1; // X in ReDemake, B elsewhere
 }
 
 struct FaceLook {
@@ -1422,6 +1505,8 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     if (ocarina && (kind == IK_CUP || kind == IK_CDOWN || kind == IK_CLEFT || kind == IK_CRIGHT) &&
         CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
         glyph.dpad = kind == IK_CUP ? 0 : (kind == IK_CDOWN ? 1 : (kind == IK_CLEFT ? 2 : 3));
+    } else if (kind == IK_A || kind == IK_B) {
+        glyph.face = HudFace(kind == IK_B ? 0 : 1);
     } else if (kMask[kind] != 0) {
         glyph = ResolveGlyph(kMask[kind]);
     }
@@ -1484,8 +1569,10 @@ void DrawHudButtons() {
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
-    DrawHudSlot(sHudB, 0, style, paused);
-    DrawHudSlot(sHudA, 1, style, paused);
+    if (paused || !HudRemake_HideAB()) {
+        DrawHudSlot(sHudB, 0, style, paused);
+        DrawHudSlot(sHudA, 1, style, paused);
+    }
     if (!paused) {
         // C item slots keep their item icon; the bound glyph sits inside the
         // same slot (top centre), never as a separate button outside it.

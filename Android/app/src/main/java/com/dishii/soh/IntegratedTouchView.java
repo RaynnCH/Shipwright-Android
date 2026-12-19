@@ -803,11 +803,14 @@ final class IntegratedTouchView extends View {
             if (modern() && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
             if (!editing && !visible) continue;
-            // HUD Remake: native bits 23/24 hide touch A (until an
-            // interaction prompt) and B visuals. Input areas stay in the
-            // layout; only drawing is suppressed.
+            // HUD Remake: native bits 23/24/28 hide every ABXY touch
+            // visual, prompt or not; only the prompt pill shows. Input
+            // areas stay in the layout; only drawing is suppressed.
+            // Ocarina note buttons stay visible while playing.
             if (!editing && ((state & (1 << 23)) != 0 && c.key.equals("a"))) continue;
             if (!editing && ((state & (1 << 24)) != 0 && (c.key.equals("b") || (mode == 4 && c.key.equals("l"))))) continue;
+            if (!editing && !ocarinaNotes() && (state & (1 << 28)) != 0 &&
+                    c.label.length() == 1 && "ABXY".contains(c.label)) continue;
             // The N64 layout keeps its original C-buttons; free camera is a
             // touch-only right-side region with no circle or knob drawn in play.
             if (!editing && mode == 1 && c.stick == 1) continue;
