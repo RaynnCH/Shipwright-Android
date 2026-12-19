@@ -40,7 +40,7 @@ constexpr Uint32 kIdleTimeoutMs = 3000;
 //    Quanto MAIOR, mais tolerante a desvios (mas a troca de nota demora um pouco mais).
 //    Desvios de até (kHist - kSwitch) quadros são ignorados.
 constexpr int kHist = 8;
-constexpr int kAttackSkip = 2;
+constexpr int kAttackSkip = 1;
 constexpr int kAcquire = 5;
 constexpr int kSwitch = 6;
 
@@ -72,6 +72,7 @@ std::atomic<float> gDebugHz{ 0.0f };
 std::atomic<float> gDebugMidi{ 0.0f };
 std::atomic<float> gLevel{ 0.0f }; // 0 = silêncio; 0.25..1 = som acima do limiar (indicador visual)
 std::atomic<int> gState{ 0 };      // 0 off, 1 waiting, 2 denied, 3 open failed, 4 listening, 5 hearing
+std::atomic<int> gRegisterOffset{ 0 }; // auto-octave transposition in semitones (0, +-12, +-24)
 std::atomic<Uint32> gLastCapture{ 0 };
 
 void SDLCALL CaptureCb(void*, Uint8* stream, int len) {
@@ -152,36 +153,86 @@ int FreqToNote(float hz, int held, float* outCents = nullptr, int* outRaw = null
     if (hz <= 0.0f) {
         return -1;
     }
-    float midi = 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
-                 12.0f * static_cast<float>(gOctaveShift.load());
-    // Register-aware targets (midi): D4 F4 A4 B4 D5. Pitch-class-only
-    // matching made a low B3 hum appear as B4 near the top of the staff
-    // and a high F5 wrap down to F4, which read as swapped. A note now
-    // only counts in its real register (Mic Octave Shift moves the
-    // register for voices that hum an octave lower).
+    const float midiRaw = 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
+                          12.0f * static_cast<float>(gOctaveShift.load());
+    // Auto-octave with a session register lock. Strict D4-D5 register
+    // matching rejected normal humming (most voices hum B3 D4 A3, below
+    // D4), so the mic heard sound but no note ever appeared. Pitch-class
+    // folding alone read as swapped (B3->B4 high, D4 low, A3->A4). The
+    // first near-target pitch locks one transposition for the phrase, so
+    // B3 locks +12 and the following D4/A3 read D5/A4 consistently. The
+    // lock expires after 2.5 s without a near-target pitch.
     static const float kTargetMidi[5] = { 62.0f, 65.0f, 69.0f, 71.0f, 74.0f };
+    static int sLockOffset = 0;
+    static bool sLockActive = false;
+    static Uint32 sLockSeen = 0;
+    const Uint32 nowTicks = SDL_GetTicks();
+    if (sLockActive && nowTicks - sLockSeen > 2500) {
+        sLockActive = false;
+        sLockOffset = 0;
+    }
+    auto nearest = [&](float midi, int& idx, float& dist) {
+        idx = -1;
+        dist = 1e9f;
+        for (int i = 0; i < 5; i++) {
+            const float d = std::fabs(midi - kTargetMidi[i]);
+            if (d < dist) {
+                dist = d;
+                idx = i;
+            }
+        }
+    };
     int bestIdx = -1;
     float bestDist = 1e9f;
-    for (int i = 0; i < 5; i++) {
-        float dist = std::fabs(midi - kTargetMidi[i]);
-        if (dist < bestDist) {
-            bestDist = dist;
-            bestIdx = i;
+    int bestOffset = 0;
+    if (midiRaw < 45.0f || midiRaw > 84.0f) {
+        gRegisterOffset.store(0);
+        return -1; // rumble / whistle far outside any hum register
+    }
+    if (sLockActive) {
+        nearest(midiRaw + static_cast<float>(sLockOffset), bestIdx, bestDist);
+        bestOffset = sLockOffset;
+        if (bestDist > 1.5f) {
+            // Phrase clearly moved register: re-lock below.
+            sLockActive = false;
+            bestDist = 1e9f;
         }
     }
+    if (!sLockActive) {
+        for (int offset = -24; offset <= 24; offset += 12) {
+            int idx;
+            float dist;
+            nearest(midiRaw + static_cast<float>(offset), idx, dist);
+            // Prefer the exact register on ties (D4 stays D4 unless a
+            // previous low note already locked +12 for this phrase).
+            if (dist < bestDist - 0.001f || (dist <= bestDist + 0.001f && offset == 0)) {
+                bestDist = dist;
+                bestIdx = idx;
+                bestOffset = offset;
+            }
+        }
+        if (bestDist <= 1.5f) {
+            sLockActive = true;
+            sLockOffset = bestOffset;
+        }
+    }
+    if (bestDist <= 1.5f) {
+        sLockSeen = nowTicks;
+    }
+    gRegisterOffset.store(bestDist <= 1.5f ? bestOffset : 0);
+    const float midi = midiRaw + static_cast<float>(bestOffset);
     if (outCents != nullptr) {
         *outCents = (midi - kTargetMidi[bestIdx]) * 100.0f;
     }
-    // Raw candidate for the UI only near a real target; far-register
-    // humming shows no disc instead of a misleading swapped one.
     if (outRaw != nullptr) {
-        *outRaw = bestDist <= 1.5f ? bestIdx : -1;
+        // Always report the nearest note for feedback: "debug mic shows
+        // sound but no note" must read as e.g. F4 off pitch, not silence.
+        *outRaw = bestIdx;
     }
-    // Hysteresis: holding a note tolerates a little more drift.
-    if (held >= 0 && held <= 4 && std::fabs(midi - kTargetMidi[held]) <= 0.75f) {
+    if (held >= 0 && held <= 4 && std::fabs(midi - kTargetMidi[held]) <= 0.9f) {
         return held;
     }
-    if (bestDist > 0.7f && !(gTolerant.load() && bestDist <= 1.5f)) {
+    if (bestDist > 0.85f && !(gTolerant.load() && bestDist <= 1.5f)) {
         return -1;
     }
     return bestIdx;
@@ -262,18 +313,19 @@ void Worker() {
         if (!stale && rms > userThr * 0.5f) {
             hz = DetectPitch(window, static_cast<float>(kSampleRate), &confidence);
             now = FreqToNote(hz, stable, &cents, &raw);
-            // Confidence gate follows stability: Balanced 0.62 (was a flat
-            // 0.68 that rejected soft humming), Relaxed 0.55, Strict 0.70.
+            // Confidence gate follows stability. Balanced 0.55: 0.62
+            // rejected normal humming with vibrato/room echo, so the
+            // debug level moved but no note ever entered.
             const int mode = gStability.load();
-            const float confThr = mode == 0 ? 0.55f : mode == 2 ? 0.70f : 0.62f;
+            const float confThr = mode == 0 ? 0.50f : mode == 2 ? 0.68f : 0.55f;
             if (rms <= thr) {
                 reject = rms <= userThr ? 1 : 2; // too quiet / noise gate
                 now = -1;
-            } else if (hz <= 0.0f || raw < 0) {
+            } else if (hz <= 0.0f) {
                 reject = 5; // no clear pitch
                 now = -1;
             } else if (now < 0) {
-                reject = 4; // off pitch (>70 cents, tolerant mode off)
+                reject = 4; // off pitch (>85 cents, tolerant mode off)
             } else if (confidence < confThr) {
                 // Breath/speech/speaker bleed: shown raw, never voted in.
                 reject = 3; // low confidence
@@ -319,8 +371,8 @@ void Worker() {
                 }
                 const int last = hist[(hpos + kHist - 1) % kHist];
                 const int mode = gStability.load();
-                const int acquire = mode == 0 ? 4 : mode == 2 ? 6 : kAcquire;
-                const int switchVotes = mode == 0 ? 5 : mode == 2 ? 7 : kSwitch;
+                const int acquire = mode == 0 ? 3 : mode == 2 ? 6 : 4;
+                const int switchVotes = mode == 0 ? 4 : mode == 2 ? 7 : 5;
                 if (stable < 0) {
                     if (counts[best] >= acquire && last == best) {
                         stable = best;
@@ -483,6 +535,7 @@ extern "C" float MicOcarina_GetDebugMidi(void) {
 extern "C" float MicOcarina_GetLevel(void) {
     return gLevel.load();
 }
+extern "C" int MicOcarina_GetRegisterOffset(void) { return gRegisterOffset.load() / 12; }
 extern "C" int MicOcarina_GetState(void) {
     return gState.load();
 }

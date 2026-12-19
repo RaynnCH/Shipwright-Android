@@ -293,15 +293,15 @@ void MicCalibrationWidget(WidgetInfo& info) {
     const int raw = MicOcarina_GetRawCandidateNote();
     const int reject = MicOcarina_GetRejectReason();
     if (hz > 0.0f && raw >= 0 && raw <= 4) {
-        ImGui::Text("Heard: %.1f Hz -> %s  %+d cents  confidence %d%%", hz, kPitches[raw],
-                    (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f));
+        ImGui::Text("Heard: %.1f Hz -> %s  %+d cents  confidence %d%%  auto-octave %+d", hz, kPitches[raw],
+                    (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
+                    MicOcarina_GetRegisterOffset());
         ImGui::TextDisabled("%s", note >= 0 ? "Stable note accepted."
                                             : (reject >= 0 && reject <= 5 ? kReject[reject] : "candidate only"));
     } else {
         ImGui::TextDisabled("Hum B4 D5 A4 to test (Zelda's Lullaby). Status: %s.",
                             (reject >= 0 && reject <= 5) ? kReject[reject] : "listening");
-        ImGui::TextDisabled("Humming an octave low (B3 D4 A3) reads B4 D4 A4: set Mic Octave Shift +1, "
-                            "or hum B4 D5 A4.");
+        ImGui::TextDisabled("Auto-octave is on: humming low (B3 D4 A3) reads B4 D5 A4.");
     }
     if (CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0)) {
         ImGui::TextDisabled("Practice mode is on: notes are shown, never entered.");

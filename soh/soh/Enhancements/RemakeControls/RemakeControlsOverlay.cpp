@@ -1123,6 +1123,9 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         if (candAccepted && count > 0 && cand == notes[count - 1]) {
             cand = -1;
         }
+        if (MicOcarina_GetRejectReason() == 4) {
+            cand = -1; // off pitch: guide text names it, no misleading disc
+        }
     }
     const int slots = count + (cand >= 0 && cand <= 4 ? 1 : 0);
     const float noteStartX =
@@ -1160,12 +1163,17 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
             const int raw = MicOcarina_GetRawCandidateNote();
             if (st == 2) snprintf(hint, sizeof(hint), "Mic denied  |  %s", songsHint);
             else if (st == 3) snprintf(hint, sizeof(hint), "Mic failed  |  %s", songsHint);
+            else if (MicPracticeOn())
+                snprintf(hint, sizeof(hint), "Practice: notes not entered  |  %s", songsHint);
             else if (raw >= 0 && raw <= 4 && MicOcarina_GetRejectReason() == 0)
                 snprintf(hint, sizeof(hint), "Mic %s %+dc %d%%  |  %s", kPitchName[raw],
                          (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
                          songsHint);
             else if (raw >= 0 && raw <= 4)
                 snprintf(hint, sizeof(hint), "Mic %s %s  |  %s", kPitchName[raw],
+                         MicRejectText(MicOcarina_GetRejectReason()), songsHint);
+            else if (MicOcarina_GetDebugHz() > 0.0f)
+                snprintf(hint, sizeof(hint), "Mic %dHz %s  |  %s", (int)MicOcarina_GetDebugHz(),
                          MicRejectText(MicOcarina_GetRejectReason()), songsHint);
             else
                 snprintf(hint, sizeof(hint), "Mic: hum a note  |  %s", songsHint);
@@ -1220,6 +1228,10 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
             main = mainBuf;
         } else if (raw >= 0 && raw <= 4) {
             snprintf(mainBuf, sizeof(mainBuf), "Mic %s %s", kPitchName[raw],
+                     MicRejectText(MicOcarina_GetRejectReason()));
+            main = mainBuf;
+        } else if (MicOcarina_GetDebugHz() > 0.0f) {
+            snprintf(mainBuf, sizeof(mainBuf), "Mic %dHz %s", (int)MicOcarina_GetDebugHz(),
                      MicRejectText(MicOcarina_GetRejectReason()));
             main = mainBuf;
         } else {
@@ -1400,7 +1412,10 @@ void DrawHudRemakeLayout() {
         int probe[8];
         const bool staffAfterFirst =
             CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1) != 0;
-        if (!OcarinaSongPlayedMode() && staffAfterFirst && !MicPracticeOn() && TrackOcarinaNotes(probe) == 0) {
+        const bool micCandidate = CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 &&
+                                  MicOcarina_GetRawCandidateNote() >= 0;
+        if (!OcarinaSongPlayedMode() && staffAfterFirst && !MicPracticeOn() && !micCandidate &&
+            TrackOcarinaNotes(probe) == 0) {
             DrawOcarinaIdleHint(dl, vp, W, H, alpha);
         } else {
             DrawOcarinaStaff(dl, vp, W, H, alpha);
@@ -2203,6 +2218,18 @@ Glyph ResolveLiveGlyph(CONTROLLERBUTTONS_T mask) {
     }
     if (TouchHud_IsActive()) {
         const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+        // Manual Jump touch assignment is dynamic (JumpButton choice), not
+        // a BindingCvar slot, so the loop below never found it and Jump
+        // read "?" in the preview/strip even while touch jump worked.
+        if (mask == BTN_CUSTOM_JUMP && CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) != 0 &&
+            touchStyle >= 1 && touchStyle <= 4) {
+            const int jumpIndex =
+                TouchHud::JumpIndex(touchStyle, CVarGetInteger(TouchHud::JumpCvar(touchStyle), 0));
+            if (jumpIndex >= 0) {
+                Glyph g = TouchSlotGlyph(touchStyle, jumpIndex);
+                if (g.face >= 0 || g.dpad >= 0 || g.text[0] != nullptr) return g;
+            }
+        }
         for (int i = 0; i < TouchHud::BindingCount; i++) {
             const int action = CVarGetInteger(TouchHud::BindingCvar(touchStyle, i),
                                               TouchHud::DefaultAction(touchStyle, i));
@@ -2800,16 +2827,14 @@ extern "C" void RemakeHud_BeginFrame(void) {
     sIconPublished = std::chrono::steady_clock::now();
 }
 
-// Live preview for Settings > Controls > Button Icons: the diamond as the
-// HUD will draw it, what B and C-Left resolve to right now (live binding
-// with Auto on, static preset with Auto off, "not bound" when nothing is
-// bound), the Auto state, and any binding conflict between important
-// actions sharing one physical button. Changing style/layout/theme/Auto
-// or rebinding is visible here immediately, before closing the menu.
+// Live preview for Settings > Controls > Button Icons. Deliberately
+// short: diamond + three readable lines (style/theme, B and C-Left as
+// they resolve now, Auto state/conflicts). The old preview stacked
+// every button in fixed-pixel rows that overlapped at menu font scale.
+// Full detail lives in the collapsed "All buttons" section below.
 void RemakeHud_DrawIconPreview() {
     const int family = ButtonFamily();
     const bool follow = HudIconsFollowBinding();
-    // Conflicts first, so the reserved height fits the lines drawn.
     struct ConflictLine { char text[96]; };
     ConflictLine conflicts[8];
     int conflictCount = 0;
@@ -2845,18 +2870,18 @@ void RemakeHud_DrawIconPreview() {
             }
         }
     }
-    const int shownConflicts = conflictCount > 4 ? 4 : conflictCount;
-    const float conflictH = (float)(shownConflicts + (conflictCount > 4 ? 1 : 0)) * 18.0f;
-    const float h = 174.0f + (conflictCount > 0 ? conflictH : 18.0f);
+    const float lineH = ImGui::GetTextLineHeightWithSpacing();
+    float avail = ImGui::GetContentRegionAvail().x;
+    if (avail < 220.0f) avail = 220.0f;
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(ImVec2(400.0f, h));
+    ImGui::Dummy(ImVec2(avail, lineH * 3.0f));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 textCol = ImGui::GetColorU32(ImGuiCol_Text);
     const ImU32 dimCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     // Diamond with the point A really resolves to highlighted.
-    const ImVec2 dc(origin.x + 44.0f, origin.y + 36.0f);
-    const float d = 19.0f;
-    const float r = 10.5f;
+    const float d = fminf(19.0f, lineH * 0.82f);
+    const float r = d * 0.55f;
+    const ImVec2 dc(origin.x + d + r + 4.0f, origin.y + lineH * 1.5f);
     const ImVec2 offs[4] = { ImVec2(0.0f, d), ImVec2(d, 0.0f), ImVec2(-d, 0.0f), ImVec2(0.0f, -d) };
     const int aFace = LiveFaceButton(BTN_A);
     const int active = (aFace >= 0 && aFace <= 3) ? aFace : 0;
@@ -2870,94 +2895,55 @@ void RemakeHud_DrawIconPreview() {
     const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
     const char* name = style == 0   ? "Original (N64)"
-                       : style == 1 ? "Xbox colours"
-                       : style == 2 ? "PlayStation shapes"
-                       : style == 3 ? "Switch letters"
-                       : layout == 0 ? "ReDemake light keys"
-                       : layout == 1 ? "ReDemake + Xbox colours"
-                       : layout == 2 ? "ReDemake + PlayStation shapes"
-                                     : "ReDemake + Switch letters";
-    const ImVec2 tp(origin.x + 132.0f, origin.y + 4.0f);
-    dl->AddText(tp, textCol, name);
-    dl->AddText(ImVec2(tp.x, tp.y + 19.0f), dimCol,
-                GlyphThemeWhite() ? "White theme - applies immediately" : "Black theme - applies immediately");
-    dl->AddText(ImVec2(tp.x, tp.y + 38.0f), textCol,
-                follow ? "Auto: ON - follows live binding"
-                       : "Auto: OFF - static preset icons");
-    // B and C-Left rows: the glyph the HUD shows, plus the honest source.
-    const struct { int mask; const char* action; const char* fallback; } kRows[2] = {
-        { BTN_B, "B", "B" },
-        { BTN_CLEFT, "C-Left", "X" },
-    };
-    for (int i = 0; i < 2; i++) {
-        const float cy = origin.y + 84.0f + (float)i * 28.0f;
-        const Glyph shown = ResolveGlyph((CONTROLLERBUTTONS_T)kRows[i].mask);
-        const bool bound = GlyphIsBound(ResolveLiveGlyph((CONTROLLERBUTTONS_T)kRows[i].mask));
-        char actionLabel[16];
-        snprintf(actionLabel, sizeof(actionLabel), "%s ->", kRows[i].action);
-        dl->AddText(ImVec2(origin.x + 4.0f, cy - 7.0f), textCol, actionLabel);
-        const ImVec2 gc(origin.x + 62.0f, cy);
-        if (!follow || bound) {
-            if (shown.face >= 0) {
-                DrawFaceGlyph(dl, gc, 11.0f, shown.face, 1.0f);
-            } else if (shown.dpad >= 0) {
-                DrawDpadSymbol(dl, gc, 11.0f, shown.dpad, 1.0f, false);
-            } else {
-                const char* label = GlyphLabel(shown, family, kRows[i].fallback);
-                DrawElegantPill(dl, ImVec2(gc.x - 16.0f, gc.y - 11.0f), ImVec2(gc.x + 16.0f, gc.y + 11.0f), 11.0f,
-                                1.0f, GlyphThemeWhite() ? 225 : 205);
-                DrawTextCentered(dl, label, gc, strlen(label) > 2 ? 10.0f : 12.0f, ThemeInk(1.0f));
-            }
-        } else {
-            dl->AddCircle(gc, 11.0f, dimCol, 24, 1.5f);
-            DrawTextCentered(dl, "?", gc, 13.0f, dimCol);
-        }
-        char line[128];
-        if (follow && !bound) {
-            snprintf(line, sizeof(line), "not bound - bind %s in Controller Bindings", kRows[i].action);
-        } else if (follow) {
-            snprintf(line, sizeof(line), "%s (live binding)", LiveBindingLabel(kRows[i].mask, family, "not bound"));
-        } else {
-            snprintf(line, sizeof(line), "%s (static preset; live binding: %s)",
-                     BindingLabel(kRows[i].mask, family, kRows[i].fallback),
-                     LiveBindingLabel(kRows[i].mask, family, "not bound"));
-        }
-        dl->AddText(ImVec2(origin.x + 84.0f, cy - 7.0f), follow && !bound ? dimCol : textCol, line);
-    }
-    // Every button as it resolves now ("?" = unbound with Auto on), so the
-    // preview is honest for all of them, not only B and C-Left. Only the
-    // first gamepad binding is shown; touch/keyboard fill in when absent.
-    {
-        char line1[160], line2[160];
-        char a[24], cu[24], cd[24], cr[24], l[24], r[24], z[24], st[24], sg[24], jm[24];
-        snprintf(a, sizeof(a), "%s", BindingLabel(BTN_A, family, "A"));
-        snprintf(cu, sizeof(cu), "%s", BindingLabel(BTN_CUP, family, "RT"));
-        snprintf(cd, sizeof(cd), "%s", BindingLabel(BTN_CDOWN, family, "Y"));
-        snprintf(cr, sizeof(cr), "%s", BindingLabel(BTN_CRIGHT, family, "RB"));
-        snprintf(l, sizeof(l), "%s", BindingLabel(BTN_L, family, "LB"));
-        snprintf(r, sizeof(r), "%s", BindingLabel(BTN_R, family, "RB"));
-        snprintf(z, sizeof(z), "%s", BindingLabel(BTN_Z, family, "LT"));
-        snprintf(st, sizeof(st), "%s", BindingLabel(BTN_START, family, "Menu"));
-        snprintf(sg, sizeof(sg), "%s", BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, family, "L3"));
-        snprintf(jm, sizeof(jm), "%s", BindingLabel(BTN_CUSTOM_JUMP, family, "Y"));
-        snprintf(line1, sizeof(line1), "A %s   C-Up %s   C-Down %s   C-Right %s", a, cu, cd, cr);
-        snprintf(line2, sizeof(line2), "L %s   R %s   Z %s   Start %s   Songs %s   Jump %s", l, r, z, st, sg, jm);
-        dl->AddText(ImVec2(origin.x + 4.0f, origin.y + 126.0f), textCol, line1);
-        dl->AddText(ImVec2(origin.x + 4.0f, origin.y + 144.0f), textCol, line2);
-    }
-    float ly = origin.y + 162.0f;
+                       : style == 1 ? "Xbox"
+                       : style == 2 ? "PlayStation"
+                       : style == 3 ? "Switch"
+                       : layout == 0 ? "ReDemake"
+                       : layout == 1 ? "ReDemake Xbox"
+                       : layout == 2 ? "ReDemake PlayStation"
+                                     : "ReDemake Switch";
+    char line1[96], line2[96], line3[96];
+    snprintf(line1, sizeof(line1), "%s | %s theme", name, GlyphThemeWhite() ? "White" : "Black");
+    char bLab[24], cLab[24];
+    snprintf(bLab, sizeof(bLab), "%s",
+             follow ? LiveBindingLabel(BTN_B, family, "not bound") : BindingLabel(BTN_B, family, "B"));
+    snprintf(cLab, sizeof(cLab), "%s",
+             follow ? LiveBindingLabel(BTN_CLEFT, family, "not bound") : BindingLabel(BTN_CLEFT, family, "X"));
+    snprintf(line2, sizeof(line2), "B -> %s  |  C-Left -> %s", bLab, cLab);
     if (conflictCount == 0) {
-        dl->AddText(ImVec2(origin.x + 4.0f, ly), dimCol,
-                    "No binding conflicts among A/B/C/L/R/Z/Start/D-pad/Show Songs/Jump.");
+        snprintf(line3, sizeof(line3), "Auto %s | No conflicts", follow ? "ON" : "OFF");
     } else {
-        for (int i = 0; i < shownConflicts; i++) {
-            dl->AddText(ImVec2(origin.x + 4.0f, ly), IM_COL32(255, 170, 60, 255), conflicts[i].text);
-            ly += 18.0f;
+        snprintf(line3, sizeof(line3), "Auto %s | %d conflict%s (see All buttons)", follow ? "ON" : "OFF",
+                 conflictCount, conflictCount == 1 ? "" : "s");
+    }
+    const float tx = origin.x + d * 2.0f + r * 2.0f + 64.0f;
+    dl->AddText(ImVec2(tx, origin.y), textCol, line1);
+    dl->AddText(ImVec2(tx, origin.y + lineH), textCol, line2);
+    dl->AddText(ImVec2(tx, origin.y + lineH * 2.0f),
+                conflictCount == 0 ? dimCol : IM_COL32(255, 170, 60, 255), line3);
+    if (ImGui::CollapsingHeader("All buttons")) {
+        // Copy each label first: GlyphLabel reuses a static buffer for
+        // D-pad/custom names, so passing calls straight into snprintf
+        // would repeat the last one.
+        char lab[16][24];
+        const int masks[16] = { BTN_A, BTN_B, BTN_CUP, BTN_CDOWN, BTN_CLEFT, BTN_CRIGHT, BTN_L, BTN_R,
+                                BTN_Z, BTN_START, BTN_CUSTOM_SHOW_OCARINA_SONGS, BTN_CUSTOM_JUMP,
+                                BTN_DUP, BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT };
+        const char* fallbacks[16] = { "A", "B", "RT", "Y", "X", "RB", "LB", "RB",
+                                      "LT", "Menu", "L3", "Y", "D-Up", "D-Down", "D-Left", "D-Right" };
+        for (int i = 0; i < 16; i++) {
+            snprintf(lab[i], sizeof(lab[i]), "%s", BindingLabel(masks[i], family, fallbacks[i]));
         }
-        if (conflictCount > 4) {
-            char more[48];
-            snprintf(more, sizeof(more), "+%d more conflicts", conflictCount - 4);
-            dl->AddText(ImVec2(origin.x + 4.0f, ly), IM_COL32(255, 170, 60, 255), more);
+        char detail[320];
+        snprintf(detail, sizeof(detail),
+                 "A %s | B %s | C-Up %s | C-Down %s | C-Left %s | C-Right %s\n"
+                 "L %s | R %s | Z %s | Start %s | Songs %s | Jump %s\n"
+                 "D-Up %s | D-Down %s | D-Left %s | D-Right %s",
+                 lab[0], lab[1], lab[2], lab[3], lab[4], lab[5], lab[6], lab[7], lab[8], lab[9], lab[10],
+                 lab[11], lab[12], lab[13], lab[14], lab[15]);
+        ImGui::TextWrapped("%s", detail);
+        for (int i = 0; i < conflictCount; i++) {
+            ImGui::TextColored(ImVec4(1.0f, 0.67f, 0.24f, 1.0f), "%s", conflicts[i].text);
         }
     }
 }

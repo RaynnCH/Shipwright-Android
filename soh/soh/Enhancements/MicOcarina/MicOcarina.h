@@ -43,9 +43,8 @@ float MicOcarina_GetNoiseFloor(void);
 
 // Raw nearest pitch before the level/confidence/off-pitch gates reject it
 // (-1 = no pitch detected). Cents/confidence/Hz describe this raw pitch, so
-// the UI can show what was heard even when it is not voted in. Note the
-// octave rule: humming B3 D4 A3 reads as B4 D4 A4; use octave shift +1 for
-// that register, or hum B4 D5 A4 directly (Zelda's Lullaby).
+// the UI can show what was heard even when it is not voted in. Auto-octave
+// locks one transposition per phrase: humming B3 D4 A3 reads B4 D5 A4.
 int MicOcarina_GetRawCandidateNote(void);
 
 // Why the raw pitch is not (yet) a voted note:
@@ -60,6 +59,9 @@ void MicOcarina_Stop(void);
 // 0 off, 1 waiting for permission, 2 permission denied, 3 device failed to
 // open, 4 listening (quiet), 5 hearing sound.
 int MicOcarina_GetState(void);
+
+// Auto-octave transposition currently applied, in octaves (0, +-1, +-2).
+int MicOcarina_GetRegisterOffset(void);
 
 #ifdef __cplusplus
 }
