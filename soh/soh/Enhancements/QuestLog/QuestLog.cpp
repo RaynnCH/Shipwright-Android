@@ -471,27 +471,28 @@ int BuildRows(Row* rows) {
                 // sings these); N64 buttons are the secondary second line.
                 // Zelda's Lullaby reads "B4    D5    A4    B4    D5    A4".
                 const char* pitches[20];
+                char buttonBufs[20][16];
                 const char* buttons[20];
                 int count = 0;
                 for (int note = 0; note < 20; note++) {
                     const int pitch = sOcarinaSongNotes[kSongRows[i].songId][note].pitch;
                     const char* pitchName = nullptr;
-                    const char* button = nullptr;
+                    int noteIndex = -1;
                     if (pitch == OCARINA_PITCH_D4) {
                         pitchName = "D4";
-                        button = "A";
+                        noteIndex = 0;
                     } else if (pitch == OCARINA_PITCH_F4) {
                         pitchName = "F4";
-                        button = "C-Down";
+                        noteIndex = 1;
                     } else if (pitch == OCARINA_PITCH_A4) {
                         pitchName = "A4";
-                        button = "C-Right";
+                        noteIndex = 2;
                     } else if (pitch == OCARINA_PITCH_B4) {
                         pitchName = "B4";
-                        button = "C-Left";
+                        noteIndex = 3;
                     } else if (pitch == OCARINA_PITCH_D5) {
                         pitchName = "D5";
-                        button = "C-Up";
+                        noteIndex = 4;
                     }
                     if (pitchName == nullptr) {
                         if (note > 0 && pitch == OCARINA_PITCH_NONE &&
@@ -501,7 +502,11 @@ int BuildRows(Row* rows) {
                         continue;
                     }
                     pitches[count] = pitchName;
-                    buttons[count] = button;
+                    // Second line: the button really bound to this note in
+                    // the active ocarina preset (Auto HUD), not A/C names.
+                    snprintf(buttonBufs[count], sizeof(buttonBufs[count]), "%s",
+                             RemakeHud_NoteLabel(noteIndex, ""));
+                    buttons[count] = buttonBufs[count];
                     count++;
                 }
                 char* out = sSongHints[i];

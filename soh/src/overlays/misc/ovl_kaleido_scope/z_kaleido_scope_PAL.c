@@ -35,7 +35,9 @@
 
 // Controller icon style (RemakeControlsOverlay.cpp)
 int RemakeHud_Style(void);
+int RemakeHud_IconsActive(void);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
+const char* RemakeHud_BindingLabel(int mask, const char* fallback);
 
 // Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
@@ -2491,7 +2493,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     if (!KaleidoScope_HidePageArrowIcons(pauseCtx)) {
         gSPDisplayList(POLY_OPA_DISP++, gLButtonIconDL);
         // Controller icon style: the Z key on the left page arrow (vertices 8..11, centre in pause units)
-        if (RemakeHud_Style() != 0) {
+        if (RemakeHud_IconsActive()) {
             RemakeHud_Icon(0x100 + 5, 160 + (pauseCtx->infoPanelVtx[8].v.ob[0] + pauseCtx->infoPanelVtx[9].v.ob[0]) / 2 - 7,
                            120 - (pauseCtx->infoPanelVtx[8].v.ob[1] + pauseCtx->infoPanelVtx[10].v.ob[1]) / 2 - 7, 14,
                            pauseCtx->alpha);
@@ -2513,7 +2515,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     if (!KaleidoScope_HidePageArrowIcons(pauseCtx)) {
         gSPDisplayList(POLY_OPA_DISP++, gRButtonIconDL);
         // Controller icon style: the R key on the right page arrow (vertices 12..15)
-        if (RemakeHud_Style() != 0) {
+        if (RemakeHud_IconsActive()) {
             RemakeHud_Icon(0x100 + 4, 160 + (pauseCtx->infoPanelVtx[12].v.ob[0] + pauseCtx->infoPanelVtx[13].v.ob[0]) / 2 - 7,
                            120 - (pauseCtx->infoPanelVtx[12].v.ob[1] + pauseCtx->infoPanelVtx[14].v.ob[1]) / 2 - 7, 14,
                            pauseCtx->alpha);
@@ -4239,10 +4241,23 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
                                       active ? 255 : 190, active ? 244 : 176, active ? 214 : 146, alpha);
     }
 
-    KaleidoScope_TabBarText(play, sTabTexBtnL, 24, 26 + (14 - 24 / 4) / 2, 5 + (12 - TAB_TEX_H / 4) / 2 + 1, 236, 226,
-                            196, alpha);
-    KaleidoScope_TabBarText(play, sTabTexBtnR, 24, TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 8 + (14 - 24 / 4) / 2,
-                            5 + (12 - TAB_TEX_H / 4) / 2 + 1, 236, 226, 196, alpha);
+    // Tab-switch chips follow the L/R binding (Auto on), static preset
+    // with Auto off, "?" when unbound; no baked L/R texture any more.
+    {
+        char labelL[16], labelR[16];
+        s32 scL = 72, scR = 72;
+        snprintf(labelL, sizeof(labelL), "%s", RemakeHud_BindingLabel(BTN_L, "L"));
+        snprintf(labelR, sizeof(labelR), "%s", RemakeHud_BindingLabel(BTN_R, "R"));
+        while (scL > 45 && KaleidoScope_FontWidthQ(labelL, -1, scL) > 12 * 4) {
+            scL -= 6;
+        }
+        while (scR > 45 && KaleidoScope_FontWidthQ(labelR, -1, scR) > 12 * 4) {
+            scR -= 6;
+        }
+        KaleidoScope_FontDrawCentered(play, labelL, 33 * 4, 8, scL, 236, 226, 196, alpha);
+        KaleidoScope_FontDrawCentered(play, labelR, (TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 15) * 4, 8, scR, 236,
+                                      226, 196, alpha);
+    }
 
     CLOSE_DISPS(play->state.gfxCtx);
 }
@@ -5065,10 +5080,23 @@ static void KaleidoScope_DrawFooterHints(PlayState* play) {
     KaleidoScope_FontDraw(play, selectLabel, -1, x1 * 4, textY, FOOTER_SC, 236, 226, 196, alpha);
     KaleidoScope_FontDraw(play, backLabel, -1, x2 * 4, textY, FOOTER_SC, 236, 226, 196, alpha);
 
-    hintW = KaleidoScope_FontWidthQ("A", -1, 70);
-    KaleidoScope_FontDraw(play, "A", -1, badgeAx * 4 - hintW / 2, cy - 4, 70, 255, 244, 214, alpha);
-    hintW = KaleidoScope_FontWidthQ("B", -1, 70);
-    KaleidoScope_FontDraw(play, "B", -1, badgeBx * 4 - hintW / 2, cy - 4, 70, 255, 244, 214, alpha);
+    // Footer badges follow the A/B binding (Auto on), static with Auto off.
+    {
+        char labelA[16], labelB[16];
+        s32 scA = 70, scB = 70;
+        snprintf(labelA, sizeof(labelA), "%s", RemakeHud_BindingLabel(BTN_A, "A"));
+        snprintf(labelB, sizeof(labelB), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
+        while (scA > 42 && KaleidoScope_FontWidthQ(labelA, -1, scA) > 10 * 4) {
+            scA -= 6;
+        }
+        while (scB > 42 && KaleidoScope_FontWidthQ(labelB, -1, scB) > 10 * 4) {
+            scB -= 6;
+        }
+        hintW = KaleidoScope_FontWidthQ(labelA, -1, scA);
+        KaleidoScope_FontDraw(play, labelA, -1, badgeAx * 4 - hintW / 2, cy - 4, scA, 255, 244, 214, alpha);
+        hintW = KaleidoScope_FontWidthQ(labelB, -1, scB);
+        KaleidoScope_FontDraw(play, labelB, -1, badgeBx * 4 - hintW / 2, cy - 4, scB, 255, 244, 214, alpha);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

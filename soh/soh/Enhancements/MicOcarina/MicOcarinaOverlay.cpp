@@ -117,7 +117,11 @@ void DrawMicIcon(ImDrawList* dl, ImVec2 c, float r, bool on) {
 void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
     // Leitura ao vivo para calibrar: nota detectada, desvio em cents e o botão do ocarina que ela vira.
     static const char* kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    static const char* kButtons[5] = { "A", "C-Down", "C-Right", "C-Left", "C-Up" };
+    // Bound button for the detected note, active preset (Auto HUD).
+    char buttonLabel[16] = "-";
+    if (MicOcarina_GetNote() >= 0 && MicOcarina_GetNote() <= 4) {
+        snprintf(buttonLabel, sizeof(buttonLabel), "%s", RemakeHud_NoteLabel(MicOcarina_GetNote(), "-"));
+    }
     char live[64];
     const float midi = MicOcarina_GetDebugMidi();
     if (micEnabled && level > 0.0f && midi > 0.0f) {
@@ -125,7 +129,7 @@ void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
         const int cents = static_cast<int>(std::lround((midi - static_cast<float>(n)) * 100.0f));
         const int note = MicOcarina_GetNote();
         snprintf(live, sizeof(live), "%s%d %+dc  ->  %s  %d%%", kNoteNames[((n % 12) + 12) % 12], n / 12 - 1,
-                 cents, (note >= 0 && note <= 4) ? kButtons[note] : "-",
+                 cents, (note >= 0 && note <= 4) ? buttonLabel : "-",
                  (int)(MicOcarina_GetConfidence() * 100.0f));
     } else {
         snprintf(live, sizeof(live), "Listening to sound...");

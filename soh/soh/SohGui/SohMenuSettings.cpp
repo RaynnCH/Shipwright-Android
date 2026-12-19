@@ -849,10 +849,14 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "On (default): every HUD/UI icon shows the physical button really bound to the action, everywhere "
-            "at once - diamond prompt, bottom strip, dialog, pause, corner item, C slots and ocarina discs. "
+            "at once - diamond prompt, bottom strip, dialog, pause (Glass and tabbed chips/footers, assign "
+            "chips), song menu, corner item, C slots, ocarina discs and Restoration/WindWaker labels. "
             "Example: bind B to X and the HUD shows X; bind C-Left to the right shoulder and it shows RB / R1 / "
-            "R in the chosen Button Icon Style. Off: static preset icons instead (A/X pair in ReDemake, A/B "
-            "elsewhere), whatever the binding says. The preview below shows B and C-Left as they resolve now "
+            "R in the chosen Button Icon Style. Original (N64) keeps its discs and follows the binding too; "
+            "Original with Auto off stays fully vanilla. An unbound action reads ?. Only the first gamepad "
+            "binding is shown (touch/keyboard fill in when there is none); Move/Change View are the sticks "
+            "(LS/RS) and cannot be renamed. Off: static preset icons instead (A/X pair in ReDemake, A/B "
+            "elsewhere), whatever the binding says. The preview below shows every button as it resolves now "
             "and warns about binding conflicts. Applies immediately, no restart."));
     AddWidget(path, "Button Icon Preview", WIDGET_CUSTOM)
         .RaceDisable(false)
