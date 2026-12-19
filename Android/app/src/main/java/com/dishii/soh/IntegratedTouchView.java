@@ -61,6 +61,7 @@ final class IntegratedTouchView extends View {
     private final RectF chromeBack = new RectF(), chromeOk = new RectF();
     private int chromePointer = -1, chromeAction; // owner finger; action 1=Back, 2=OK, 0=forwarded pointer
     private int chromePointer2 = -1; // second forwarded finger (map pinch); never a chrome action
+    private int songsPointer = -1; // finger owned by the L3 Songs capsule / song menu
     private boolean chromeForwarded;
     private float chromeLastX, chromeLastY;
     private int[] bindings;
@@ -225,7 +226,7 @@ final class IntegratedTouchView extends View {
     }
     private boolean stripMoved;       // the drag moved far enough to count as a slide, not a tap
     private int stripTapOffset;        // slot that was pressed; picked on release if the finger did not slide
-    private boolean stripRing;        // true while the drag is on the ring (not the slide strip)
+    private boolean stripRing; private int stripRingStart; private boolean stripRingMoved;        // true while the drag is on the ring (not the slide strip)
     /** Item index under (x,y) on the quick-select ring (centre = screen centre, radius .30*H at 100%
      *  size, scaled by the HUD size slider and capped at .34*H), or -1. Keep in sync with
      *  QuickRingRadius in RemakeControlsOverlay. */
@@ -248,7 +249,7 @@ final class IntegratedTouchView extends View {
         if (info.length >= 3 && info[2] == 1) {
             int hit = ringIndexAt(x, y, stripCount);
             if (hit < 0) return false;
-            stripRing = true; host.integratedRingSelect(hit);
+            stripRing = true; stripRingStart = hit; stripRingMoved = false; host.integratedRingSelect(hit);
             return true;
         }
         stripRing = false;
@@ -263,7 +264,7 @@ final class IntegratedTouchView extends View {
     private void stripDrag(float x, float y) {
         if (stripRing) {
             int hit = ringIndexAt(x, y, stripCount);
-            if (hit >= 0) host.integratedRingSelect(hit);
+            if (hit >= 0) { if (hit != stripRingStart) stripRingMoved = true; host.integratedRingSelect(hit); }
             return;
         }
         // Dragging left slides the strip left, i.e. towards the next item (like the original R button).
@@ -1109,6 +1110,51 @@ final class IntegratedTouchView extends View {
         announceForAccessibility((visible?"Shown ":"Hidden ")+controlName(c));
     }
     private Control find(String key){for(Control c:controls)if(c.key.equals(key))return c;return null;}
+    // L3 Songs capsule + song menu: both are drawn by the native overlay,
+    // but this view sits above the SDL surface and owns every finger, so
+    // native ImGui clicks never arrive on touch layouts (the capsule looked
+    // tappable and did nothing). Native publishes the capsule hit rect
+    // (normalized) and whether the menu is open; a tap inside the rect, and
+    // every tap while the menu is open, forwards to native as a pointer.
+    // This runs before gameplay controls and swipe-look in every layout
+    // (N64, GameCube, Modern, ReDemake), so the capsule can never be eaten
+    // by a stick, a face button or the camera swipe underneath it.
+    private boolean songsTouch(MotionEvent e) {
+        int action = e.getActionMasked(), index = e.getActionIndex(), id = e.getPointerId(index);
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (songsPointer >= 0) return true; // modal: swallow extra fingers
+            float[] rect;
+            try { rect = host.integratedSongsTouch(); }
+            catch (UnsatisfiedLinkError notYetImplemented) { return false; }
+            if (rect == null || rect.length < 6) return false;
+            boolean capsuleVisible = rect[0] > .5f;
+            boolean menuOpen = rect[5] > .5f;
+            if (!capsuleVisible && !menuOpen) return false;
+            float x = e.getX(index), y = e.getY(index);
+            float pad = 12f * getResources().getDisplayMetrics().density;
+            boolean onCapsule = capsuleVisible
+                    && x >= rect[1] * getWidth() - pad && x <= (rect[1] + rect[3]) * getWidth() + pad
+                    && y >= rect[2] * getHeight() - pad && y <= (rect[2] + rect[4]) * getHeight() + pad;
+            if (!onCapsule && !menuOpen) return false;
+            songsPointer = id;
+            sendChromePointer(x, y, 0, id);
+            return true;
+        }
+        if (songsPointer < 0) return false;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
+            if (id == songsPointer) {
+                sendChromePointer(e.getX(index), e.getY(index), 2, id);
+                songsPointer = -1;
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            sendChromePointer(e.getX(index), e.getY(index), 3, songsPointer);
+            songsPointer = -1;
+            return true;
+        }
+        return true; // moves while the songs finger is down stay modal
+    }
     @Override public boolean onTouchEvent(MotionEvent e) {
         if(!enabled||suspended)return false;
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&chromePointer>=0){
@@ -1118,6 +1164,7 @@ final class IntegratedTouchView extends View {
         }
         if(editing)return editorTouch(e);
         if(menuTouchActive()||chromePointer>=0)return chromeTouch(e);
+        if(songsTouch(e))return true;
         int action=e.getActionMasked(),index=e.getActionIndex(),id=e.getPointerId(index);
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN) {
             float x=e.getX(index),y=e.getY(index);Control chosen=null;
@@ -1173,6 +1220,7 @@ final class IntegratedTouchView extends View {
         if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP)&&id==ringPointer){
             if(stripSlider){sliderApply(e.getX(index),true,false);stripSlider=false;} // release: save the size
             else if(!stripRing&&!stripMoved&&stripTapOffset!=0)stripSelect(stripBase+stripTapOffset);
+            else if((!stripRing&&!stripMoved&&stripTapOffset==0)||(stripRing&&!stripRingMoved))host.integratedRingUse();
             ringPointer=-1;return true;
         }
         if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){Control c=fingers.get(id);if(c!=null){host.integratedMenuButton(c.mask,false);release(c);fingers.remove(id);invalidate();return true;}}

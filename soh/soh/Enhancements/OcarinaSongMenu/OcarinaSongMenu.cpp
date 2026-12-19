@@ -15,6 +15,7 @@
 #include "soh/Enhancements/RemakeControls/RemakeControls.h"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/MicOcarina/MicOcarina.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 #include "soh/cvar_prefixes.h"
 #include "textures/parameter_static/parameter_static.h"
 
@@ -30,6 +31,9 @@ void AudioOcarina_EnableInput(u8 inputEnabled);
 // Acessores adicionados em code_800EC960.c
 u8 AudioOcarina_IsActive(void);
 u8 AudioOcarina_IsInputEnabled(void);
+u8 AudioOcarina_MenuPerformSong(s8 songId);
+void AudioOcarina_MenuCancelPerform(void);
+u8 AudioOcarina_MenuPerformState(s8* songId, u8* notePos, u8* noteCount);
 void SohGui_ToggleMenuFromPause(void);
 }
 
@@ -44,7 +48,7 @@ namespace {
 constexpr int kBtnToggle = BTN_DUP; // legacy only; never used to open (it can sound a note)
 constexpr int kBtnPrev = BTN_DLEFT;
 constexpr int kBtnNext = BTN_DRIGHT;
-constexpr int kBtnListen = BTN_Z; // ouvir a melodia
+constexpr int kBtnPlay = BTN_Z; // select = perform the song for real
 
 constexpr float kPi = 3.14159265f;
 
@@ -127,8 +131,13 @@ std::vector<BtnNote> GetSongButtons(int songId) {
 // ---- Estado do menu ----
 bool sOpen = false;
 bool sSavedInputEnabled = false;
-bool sMelodyStarted = false;
 int sSel = 0;
+int sDeniedFrames = 0;
+int sOpenedFrame = -1;
+// Tap forwarded from the Android touch view (normalized coords), consumed
+// by DrawMenu row hit-testing. ImGui mouse alone never sees those fingers.
+bool sTapPending = false;
+float sTapX = 0.0f, sTapY = 0.0f;
 int sPrevButtons = 0;
 int sPrevStickDir = 0;
 
@@ -141,9 +150,11 @@ bool IsGameplayReady() {
 }
 
 
-// Default once: L3/LS click, only when the action is unbound and L3 is not
-// already used by a known action. R3 is left alone (camera/fairy habits),
-// sprint is its own custom action. D-Pad Up never opens it (note sound).
+// Default once: L3/LS click, only when the action is unbound. When L3
+// already does something else, R3/RS click is the alternative (also only
+// when free); when both are taken the action stays unbound for the player
+// to place. D-Pad Up never opens it (it can sound a note). The Auto HUD
+// glyph follows whichever binding really exists (L3, R3, LS, RS, ...).
 void SeedShowSongsBindingOnce() {
     if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 0) != 0) return;
     auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
@@ -160,29 +171,60 @@ void SeedShowSongsBindingOnce() {
         BTN_CUSTOM_OCARINA_NOTE_D4, BTN_CUSTOM_OCARINA_NOTE_F4, BTN_CUSTOM_OCARINA_NOTE_A4,
         BTN_CUSTOM_OCARINA_NOTE_B4, BTN_CUSTOM_OCARINA_NOTE_D5,
     };
-    for (CONTROLLERBUTTONS_T mask : kKnown) {
-        auto other = controller->GetButton(mask);
-        if (!other) continue;
-        for (const auto& e : other->GetAllButtonMappings()) {
-            int port = 0, bit = 0, sdl = -1;
-            if (e.second != nullptr && e.second->GetMappingType() == MAPPING_TYPE_GAMEPAD &&
-                sscanf(e.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3 &&
-                sdl == SDL_CONTROLLER_BUTTON_LEFTSTICK) {
-                return; // L3 already does something else: stay unbound, no D-Pad fallback
+    auto sdlButtonTaken = [&](int wanted) {
+        for (CONTROLLERBUTTONS_T mask : kKnown) {
+            auto other = controller->GetButton(mask);
+            if (!other) continue;
+            for (const auto& e : other->GetAllButtonMappings()) {
+                int port = 0, bit = 0, sdl = -1;
+                if (e.second != nullptr && e.second->GetMappingType() == MAPPING_TYPE_GAMEPAD &&
+                    sscanf(e.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3 && sdl == wanted) {
+                    return true;
+                }
             }
         }
-    }
-    auto mapping = std::make_shared<Ship::SDLButtonToButtonMapping>(
-        0, BTN_CUSTOM_SHOW_OCARINA_SONGS, static_cast<int32_t>(SDL_CONTROLLER_BUTTON_LEFTSTICK));
+        return false;
+    };
+    const int chosen = !sdlButtonTaken(SDL_CONTROLLER_BUTTON_LEFTSTICK)  ? SDL_CONTROLLER_BUTTON_LEFTSTICK
+                       : !sdlButtonTaken(SDL_CONTROLLER_BUTTON_RIGHTSTICK) ? SDL_CONTROLLER_BUTTON_RIGHTSTICK
+                                                                           : -1;
+    if (chosen < 0) return;
+    auto mapping = std::make_shared<Ship::SDLButtonToButtonMapping>(0, BTN_CUSTOM_SHOW_OCARINA_SONGS,
+                                                                    static_cast<int32_t>(chosen));
     button->AddButtonMapping(mapping);
     mapping->SaveToConfig();
     button->SaveButtonMappingIdsToConfig();
 }
 
+bool IsPerforming() {
+    return AudioOcarina_MenuPerformState(nullptr, nullptr, nullptr) != 0;
+}
+
+// Contexts where performing a chosen song is the same act as playing it by
+// hand: free play (Zora's waterfall, warps, Epona, ...), a song check
+// prompt, and the no-warp check. Teaching, recording, the memory game and
+// the frogs keep their own rules and never accept a menu performance.
+bool CanPerformHere() {
+    if (gPlayState == nullptr) return false;
+    const int action = gPlayState->msgCtx.ocarinaAction;
+    return action == OCARINA_ACTION_FREE_PLAY || action == OCARINA_ACTION_CHECK_NOWARP ||
+           (action >= OCARINA_ACTION_CHECK_MINUET && action <= OCARINA_ACTION_CHECK_STORMS) ||
+           (action >= OCARINA_ACTION_PLAYBACK_MINUET && action <= OCARINA_ACTION_PLAYBACK_STORMS);
+}
+
 void OpenMenu() {
     sOpen = true;
+    sOpenedFrame = ImGui::GetFrameCount();
+    sDeniedFrames = 0;
     sSavedInputEnabled = AudioOcarina_IsInputEnabled() != 0;
-    AudioOcarina_EnableInput(false); // impede A/C de tocar notas enquanto o menu está aberto
+    AudioOcarina_EnableInput(false); // note buttons, touch notes and mic pause while open
+}
+
+// Cancel a performance and stay in the menu, ready to pick another song.
+// The checker is reset by the audio layer, so no partial song remains.
+void CancelPerformStayOpen() {
+    AudioOcarina_MenuCancelPerform();
+    AudioOcarina_EnableInput(false);
 }
 
 void CloseMenu() {
@@ -190,19 +232,29 @@ void CloseMenu() {
         return;
     }
     sOpen = false;
-    if (sMelodyStarted) {
-        AudioOcarina_SetPlaybackSong(0, 0);
-        sMelodyStarted = false;
+    sTapPending = false;
+    if (IsPerforming()) {
+        AudioOcarina_MenuCancelPerform();
     }
     if (AudioOcarina_IsActive()) {
         AudioOcarina_EnableInput(sSavedInputEnabled);
     }
 }
 
-void PlaySelectedMelody() {
-    // O playback recebe "índice da música + 1" (0 = parar)
-    AudioOcarina_SetPlaybackSong((s8)(kSongs[sSel].songId + 1), 1);
-    sMelodyStarted = true;
+// Selecting a learned song performs it: notes sound one by one into the
+// game's own checker, then the staff, "You played", fanfare and the scene
+// trigger (waterfall, warp, horse, door, ...) follow as with manual play.
+bool PerformSelected() {
+    if (IsPerforming()) return false;
+    const bool warpHere = gPlayState != nullptr &&
+                          gPlayState->msgCtx.ocarinaAction == OCARINA_ACTION_CHECK_NOWARP &&
+                          kSongs[sSel].songId < OCARINA_SONG_SARIAS;
+    if (!IsSongLearned(kSongs[sSel]) || !CanPerformHere() || warpHere ||
+        AudioOcarina_MenuPerformSong((s8)kSongs[sSel].songId) == 0) {
+        sDeniedFrames = 90;
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -458,10 +510,18 @@ void DrawMenu() {
     const ImU32 ink = white ? IM_COL32(52, 42, 26, 255) : IM_COL32(246, 240, 220, 255);
     const ImU32 inkDim = white ? IM_COL32(110, 96, 70, 255) : IM_COL32(196, 186, 158, 255);
     const bool clicked = ImGui::IsMouseClicked(0);
+    const bool tapped = sTapPending;
+    const ImVec2 tapPos(vp->Pos.x + sTapX * W, vp->Pos.y + sTapY * H);
     auto hitRect = [&](ImVec2 a, ImVec2 b) {
-        return clicked && io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y &&
-               io.MousePos.y <= b.y;
+        const bool mouse = clicked && io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y &&
+                           io.MousePos.y <= b.y;
+        const bool touch = tapped && tapPos.x >= a.x && tapPos.x <= b.x && tapPos.y >= a.y && tapPos.y <= b.y;
+        return mouse || touch;
     };
+    s8 performSong = -1;
+    u8 performPos = 0, performCount = 0;
+    const bool performing =
+        AudioOcarina_MenuPerformState(&performSong, &performPos, &performCount) != 0;
     auto textAt = [&](const char* t, ImVec2 pos, float fs, ImU32 col) {
         dl->AddText(ImGui::GetFont(), fs, pos, col, t);
     };
@@ -488,7 +548,16 @@ void DrawMenu() {
     textAt(title, ImVec2((pMin.x + pMax.x - textW(title, titleFs)) * 0.5f, pMin.y + H * 0.022f), titleFs, gold);
     const SongInfo& sel = kSongs[sSel];
     const bool selLearned = IsSongLearned(sel);
+    if (sDeniedFrames > 0) sDeniedFrames--;
+    char playingSub[96];
     const char* sub = selLearned ? sel.desc : "Not learned yet";
+    if (performing) {
+        snprintf(playingSub, sizeof(playingSub), "Playing %s...  (%d/%d)", sel.name, (int)performPos,
+                 (int)performCount);
+        sub = playingSub;
+    } else if (sDeniedFrames > 0) {
+        sub = selLearned ? "That song cannot be played here" : "Not learned yet";
+    }
     const float subFs = H * 0.021f;
     textAt(sub, ImVec2((pMin.x + pMax.x - textW(sub, subFs)) * 0.5f, pMin.y + H * 0.066f), subFs, inkDim);
 
@@ -521,31 +590,55 @@ void DrawMenu() {
             float nx = b.x - W * 0.012f - nr - (float)(notes.size() - 1) * nr * 2.25f;
             for (size_t n = 0; n < notes.size(); n++) {
                 ImVec2 c(nx + (float)n * nr * 2.25f, ic.y);
-                dl->AddCircleFilled(c, nr, white ? IM_COL32(246, 240, 224, 235) : IM_COL32(16, 18, 20, 235), 24);
-                dl->AddCircle(c, nr, goldDim, 24, 1.2f);
+                // While performing, discs fill gold as each note sounds and
+                // the sounding note gets a bright ring: the same sequence
+                // the staff below is receiving.
+                const bool sounded = performing && i == sSel && (int)n < (int)performPos;
+                const bool sounding = performing && i == sSel && (int)n == (int)performPos - 1;
+                dl->AddCircleFilled(c, nr,
+                                    sounded ? IM_COL32(216, 184, 110, 245)
+                                            : (white ? IM_COL32(246, 240, 224, 235) : IM_COL32(16, 18, 20, 235)),
+                                    24);
+                dl->AddCircle(c, sounding ? nr * 1.22f : nr, sounding ? gold : goldDim, 24,
+                              sounding ? 2.6f : 1.2f);
                 DrawNoteBlock(dl, c, notes[n], nr / 20.0f);
             }
         }
-        if (hitRect(a, b)) {
+        if (!performing && hitRect(a, b)) {
             sSel = i;
-            if (learned) {
-                PlaySelectedMelody();
-            }
+            PerformSelected(); // tap/click = perform; unlearned only flashes the hint
         }
     }
 
-    // Footer: how to move, listen and close, with the bound buttons
-    // (D-pad directions, Z, B, Show Songs). Mic state stays a small cue.
+    // Footer: choose, play for real, cancel/close, with the bound buttons
+    // (Auto HUD glyphs). Mic state stays a small cue: it pauses while the
+    // panel is open and while a song performs, so humming cannot clash.
     const float footFs = H * 0.021f;
     char foot[224];
-    char zLabel[16], bLabel[16], songsLabel[16];
+    char aLabel[16], zLabel[16], bLabel[16], songsLabel[16];
+    snprintf(aLabel, sizeof(aLabel), "%s", RemakeHud_BindingLabel(BTN_A, "A"));
     snprintf(zLabel, sizeof(zLabel), "%s", RemakeHud_BindingLabel(BTN_Z, "LT"));
     snprintf(bLabel, sizeof(bLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
     snprintf(songsLabel, sizeof(songsLabel), "%s",
              RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
-    snprintf(foot, sizeof(foot), "D-pad choose  |  %s listen  |  %s/%s close%s", zLabel, bLabel, songsLabel,
-             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
+    if (performing) {
+        snprintf(foot, sizeof(foot), "Playing...  |  %s cancel  |  %s close%s", songsLabel, bLabel,
+                 CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
+    } else {
+        snprintf(foot, sizeof(foot), "D-pad choose  |  %s/%s or tap: play  |  %s/%s close%s", aLabel, zLabel,
+                 bLabel, songsLabel,
+                 CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
+    }
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
+    // Tap/click outside the panel closes (the capsule tap is handled before
+    // this and never reaches here). The opening click itself is ignored.
+    if (!performing && ImGui::GetFrameCount() > sOpenedFrame + 1 &&
+        ((clicked && (io.MousePos.x < pMin.x || io.MousePos.x > pMax.x || io.MousePos.y < pMin.y ||
+                      io.MousePos.y > pMax.y)) ||
+         (tapped && (tapPos.x < pMin.x || tapPos.x > pMax.x || tapPos.y < pMin.y || tapPos.y > pMax.y)))) {
+        CloseMenu();
+    }
+    sTapPending = false;
 }
 
 } // namespace
@@ -604,31 +697,74 @@ void OcarinaSongMenuWindow::DrawElement() {
 #endif
 
     if (!ocarinaActive) {
+        if (sOpen) {
+            // Recognition clears the ocarina flags at the last note: the
+            // panel closes and the staff/"You played" takes over. Drain
+            // any queued songs tap so it cannot leak into the next context.
+            float nx, ny;
+            int phase, id;
+            while (TouchMenu_PollPointer(&nx, &ny, &phase, &id)) {
+            }
+        }
         CloseMenu();
         return;
     }
 
-    // ESC abre o menu do Ship of Harkinian: fecha o menu de músicas para não ficar por cima dele
-    // Menu do SoH aberto (qualquer forma, inclusive toque): também fecha
     if (sOpen && (RemakeControlsOverlay_IsMenuOpen() || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
         CloseMenu();
         return;
     }
 
-    // Dedicated Show Ocarina Songs binding (default L3/LS click, or the
-    // touch button / touch slot) toggles and never plays a note.
+    // Taps forwarded by the Android touch view, which owns every finger
+    // above the SDL surface: without this bridge the drawn capsule and
+    // the song rows could never be tapped on touch layouts. A tap on the
+    // published capsule rect toggles (or cancels a performance, staying
+    // open); any other tap while open goes to the panel hit-testing.
+    {
+        float nx, ny;
+        int phase, id;
+        while (TouchMenu_PollPointer(&nx, &ny, &phase, &id)) {
+            if (phase != 0) continue; // tap acts on finger down
+            float rect[6] = {0, 0, 0, 0, 0, 0};
+            TouchHud_SongsTouchRect(rect);
+            const float pad = 0.012f;
+            const bool onCapsule = rect[0] > 0.5f && nx >= rect[1] - pad && nx <= rect[1] + rect[3] + pad &&
+                                   ny >= rect[2] - pad && ny <= rect[2] + rect[4] + pad;
+            if (onCapsule) {
+                if (IsPerforming()) {
+                    CancelPerformStayOpen();
+                } else if (sOpen) {
+                    CloseMenu();
+                    return;
+                } else {
+                    OpenMenu();
+                }
+            } else if (sOpen) {
+                sTapPending = true;
+                sTapX = nx;
+                sTapY = ny;
+            }
+        }
+    }
+
+    // Dedicated Show Ocarina Songs binding (default L3/LS click, R3/RS
+    // alternative, touch capsule/slot) toggles and never plays a note.
+    // While a song performs it cancels and stays open to pick another.
     const bool showSongsPressed = (pressed & BTN_CUSTOM_SHOW_OCARINA_SONGS) != 0;
     // No D-Pad Up fallback: it can be a D5 note / extra item and must
-    // never make a sound just to open this menu. L3/touch only.
+    // never make a sound just to open this menu. L3/R3/touch only.
     if (showSongsPressed) {
-        if (sOpen) {
+        if (IsPerforming()) {
+            CancelPerformStayOpen();
+        } else if (sOpen) {
             CloseMenu();
+            return;
         } else {
             OpenMenu();
         }
     }
     if (sOpen && (pressed & BTN_B)) {
-        CloseMenu(); // B always exits the song menu, no song required
+        CloseMenu(); // B cancels any performance and exits, no song required
         return;
     }
     if (!sOpen) {
@@ -639,18 +775,22 @@ void OcarinaSongMenuWindow::DrawElement() {
         }
         return;
     }
-    if (pressed & BTN_DDOWN) {
-        sSel = (sSel + 2) % kSongCount; // next row in the two-column list
-    }
-
-    if ((pressed & kBtnNext) || stickPressed > 0) {
-        sSel = (sSel + 1) % kSongCount;
-    }
-    if ((pressed & kBtnPrev) || stickPressed < 0) {
-        sSel = (sSel + kSongCount - 1) % kSongCount;
-    }
-    if ((pressed & kBtnListen) && IsSongLearned(kSongs[sSel])) {
-        PlaySelectedMelody();
+    if (!IsPerforming()) {
+        if (pressed & BTN_DDOWN) {
+            sSel = (sSel + 2) % kSongCount; // next row in the two-column list
+        }
+        if (pressed & BTN_DUP) {
+            sSel = (sSel + kSongCount - 2) % kSongCount; // input is paused: no D5 note sounds
+        }
+        if ((pressed & kBtnNext) || stickPressed > 0) {
+            sSel = (sSel + 1) % kSongCount;
+        }
+        if ((pressed & kBtnPrev) || stickPressed < 0) {
+            sSel = (sSel + kSongCount - 1) % kSongCount;
+        }
+        if (pressed & (BTN_A | kBtnPlay)) {
+            PerformSelected();
+        }
     }
 
     DrawMenu();
@@ -658,6 +798,10 @@ void OcarinaSongMenuWindow::DrawElement() {
 
 extern "C" int OcarinaSongMenu_IsOpen(void) {
     return sOpen ? 1 : 0;
+}
+
+extern "C" int OcarinaSongMenu_IsPerforming(void) {
+    return IsPerforming() ? 1 : 0;
 }
 
 extern "C" void OcarinaSongMenu_Close(void) {
@@ -668,5 +812,7 @@ extern "C" void OcarinaSongMenu_Toggle(void) {
     if (!AudioOcarina_IsActive() || !IsGameplayReady()) return;
     if (CVarGetInteger(CVAR_OCA_MENU_NAME, 1) == 0 ||
         CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) == 0) return;
-    if (sOpen) CloseMenu(); else OpenMenu();
+    if (IsPerforming()) CancelPerformStayOpen();
+    else if (sOpen) CloseMenu();
+    else OpenMenu();
 }

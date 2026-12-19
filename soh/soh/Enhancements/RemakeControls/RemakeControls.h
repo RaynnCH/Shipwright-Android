@@ -13,6 +13,21 @@ int HudRemake_IsEnabled(void);
 int HudRemake_HideAB(void);
 int HudRemake_ZrTag(void);
 int HudRemake_MinimapAlways(void);
+// Map Remake (OoT remake map package): master + per-feature toggles, all
+// default on under HUD Remake / ReDemake style; off anywhere = vanilla map.
+int MapRemake_IsEnabled(void);
+int MapRemake_MinimapOn(void);
+int MapRemake_LocationNameOn(void);
+int MapRemake_PauseIconsOn(void);
+int MapRemake_UnexploredDarkOn(void);
+int MapRemake_NaviMarkerOn(void);
+// Minimap draw alpha (0-255) scaled by the Map Remake opacity setting.
+int MapRemake_MinimapAlpha(int baseAlpha);
+// 1 when the player toggled the minimap off (R_MINIMAP_DISABLED): no frame.
+int MapRemake_MinimapDisabled(void);
+// Story objective as a worldMapArea index for the Navi marker, -1 = none
+// (randomizer saves never get a story marker).
+int MapRemake_NaviTargetArea(void);
 // 1 when the A context prompt should show for this DoAction value (interaction only, not Attack).
 int HudRemake_ShowContextPrompt(int action);
 // Called by Interface_Draw every frame: is the HUD hiding the C buttons right now (Quest/Map tab)?
@@ -29,6 +44,11 @@ int RemakeHud_Style(void);
 int RemakeHud_IconsActive(void);
 // Binding label through the one resolver (copy at once; shared buffer).
 const char* RemakeHud_BindingLabel(int mask, const char* fallback);
+// Short Auto HUD conflict summary for pause; returns the conflict count.
+int RemakeHud_BindingConflictSummary(char* buf, int bufSize);
+// Quick item sort shared with pause: 1 = by type, toggle returns new state.
+int RemakeControls_SortByType(void);
+int RemakeControls_ToggleSortByType(void);
 // Ocarina note label (0 D4 .. 4 D5) for the active preset.
 const char* RemakeHud_NoteLabel(int note, const char* fallback);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
@@ -52,6 +72,7 @@ bool RemakeControls_IsCarouselOpen();
 // RemakeControls_TouchSelect is applied on the next carousel update while it is open.
 void RemakeControls_GetRingInfo(int* count, int* sel);
 void RemakeControls_TouchSelect(int index);
+void RemakeControls_TouchUseFocused();
 // Is the touch ring (Android ReDemake touch style) replacing the item strip?
 bool RemakeControls_TouchRingActive();
 // Quick-select size slider (drawn on the HUD while the quick select is open, touch style only):

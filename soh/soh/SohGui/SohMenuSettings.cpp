@@ -1156,7 +1156,7 @@ void SohMenu::AddMenuSettings() {
             const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95) / 100.0f;
             const bool white = CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
             const ImVec2 pos = ImGui::GetCursorScreenPos();
-            const float bh = 44.0f * scale, bw = 104.0f * scale;
+            const float bh = 44.0f * scale, bw = 132.0f * scale;
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const int a = (int)(235.0f * opacity);
             dl->AddRectFilled(pos, ImVec2(pos.x + bw, pos.y + bh),
@@ -1164,7 +1164,7 @@ void SohMenu::AddMenuSettings() {
             dl->AddRect(pos, ImVec2(pos.x + bw, pos.y + bh), IM_COL32(216, 184, 110, a), bh * 0.5f, 0, 1.6f);
             dl->AddCircleFilled(ImVec2(pos.x + bh * 0.52f, pos.y + bh * 0.5f), bh * 0.30f,
                                 white ? IM_COL32(52, 42, 26, a) : IM_COL32(246, 240, 220, a), 24);
-            const char* label = "Songs";
+            const char* label = "L3 Songs";
             const float fs = bh * 0.42f;
             ImVec2 ts = ImGui::CalcTextSize(label);
             ts.x *= fs / ImGui::GetFontSize();
@@ -1173,17 +1173,20 @@ void SohMenu::AddMenuSettings() {
                         ImVec2(pos.x + bh * 1.02f, pos.y + (bh - ts.y) * 0.5f),
                         white ? IM_COL32(52, 42, 26, a) : IM_COL32(246, 240, 220, a), label);
             ImGui::Dummy(ImVec2(bw, bh + 6.0f));
-            ImGui::TextWrapped("In game it sits at the right middle while the ocarina is out. Tap it to "
-                               "open/close the song list; it never plays a note.");
+            ImGui::TextWrapped("In game it sits at the right middle while the ocarina is out, in every "
+                               "touch layout. Tap it to open/close the song list; selecting a learned song "
+                               "performs it for real.");
         })
         .HideInSearch(true);
     AddWidget(path, "Show Ocarina Songs Touch Button", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Labelled Songs capsule that opens/closes the song menu while the ocarina is out. "
-            "It never plays a note. You can also assign any touch slot to Show Ocarina Songs in Touch "
-            "Button Assignments, or bind L3/LS click in Controller Bindings."));
+            "Labelled L3 Songs capsule that opens/closes the song menu while the ocarina is out, in "
+            "every touch layout (Classic, N64, GameCube, Modern, ReDemake) and with an external "
+            "gamepad. Opening it never plays a note; selecting a learned song performs it. You can "
+            "also assign any touch slot to Show Ocarina Songs, or bind L3/LS (R3/RS alternative) in "
+            "Controller Bindings."));
     AddWidget(path, "Show Ocarina Songs Button Always", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"))
         .RaceDisable(false)

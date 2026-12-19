@@ -102,7 +102,7 @@ extern "C" void RemakeGamepadPreset_Draw() {
             "  LT (ZL)  ->  Z (target)\n  RT (ZR)  ->  C-Up (use the focused item)\n"
             "  LB (L)  ->  C-Left (item carousel / previous item)\n  RB (R)  ->  C-Right (item carousel / next item)\n"
             "  X  ->  B (attack)\n  Y  ->  C-Down (jump)\n  A  ->  A (actions)\n  B  ->  L (put away)\n"
-            "  Menu (Start)  ->  Start\n\n"
+            "  Menu (Start)  ->  Start\n  L3 (LS click)  ->  Show Ocarina Songs\n\n"
             "While the carousel is open, D-Pad left / right also pick the previous / next item.\n"
             "To undo, use Set Defaults in the controller editor.");
         ImGui::Spacing();
@@ -184,18 +184,25 @@ bool ApplyOcarina() {
 void RemakeHud_DrawOcarinaPreview();
 
 
-extern "C" int RemakeShowOcarinaSongs_ApplyL3() {
+namespace {
+int ApplyShowOcarinaSongsStick(SDL_GameControllerButton stick) {
     const auto context = Ship::Context::GetRawInstance();
     if (!context || !context->GetControlDeck()) return 0;
     auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
     auto button = controller ? controller->GetButton(BTN_CUSTOM_SHOW_OCARINA_SONGS) : nullptr;
     if (!button) return 0;
     button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
-    Bind(button, std::make_shared<Ship::SDLButtonToButtonMapping>(
-                     kPort, BTN_CUSTOM_SHOW_OCARINA_SONGS,
-                     static_cast<int32_t>(SDL_CONTROLLER_BUTTON_LEFTSTICK)));
+    Bind(button, std::make_shared<Ship::SDLButtonToButtonMapping>(kPort, BTN_CUSTOM_SHOW_OCARINA_SONGS,
+                                                                  static_cast<int32_t>(stick)));
     CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 1);
     return 1;
+}
+} // namespace
+extern "C" int RemakeShowOcarinaSongs_ApplyL3() {
+    return ApplyShowOcarinaSongsStick(SDL_CONTROLLER_BUTTON_LEFTSTICK);
+}
+extern "C" int RemakeShowOcarinaSongs_ApplyR3() {
+    return ApplyShowOcarinaSongsStick(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
 }
 extern "C" int RemakeShowOcarinaSongs_Clear() {
     const auto context = Ship::Context::GetRawInstance();

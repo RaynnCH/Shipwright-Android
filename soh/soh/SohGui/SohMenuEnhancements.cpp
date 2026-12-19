@@ -262,6 +262,7 @@ namespace {
 // Live microphone calibration: level meter + detected note while this page is
 // open, so sensitivity can be set without taking the ocarina out in game.
 extern "C" int RemakeShowOcarinaSongs_ApplyL3();
+extern "C" int RemakeShowOcarinaSongs_ApplyR3();
 extern "C" int RemakeShowOcarinaSongs_Clear();
 void MicCalibrationWidget(WidgetInfo& info) {
     (void)info;
@@ -2338,10 +2339,11 @@ void SohMenu::AddMenuReDemake() {
         .Options(ComboboxOptions()
                      .ComboMap(pauseMenuStyleValues)
                      .DefaultIndex(0)
-                     .Tooltip("Tabbed is the current remake-style tab bar on top. ReDemake Glass is the dark "
-                              "glass layout: vertical tab rail on the left (Collection, Equipment, Items, Map, "
-                              "Journal), gold-ring chips matching the ReDemake touch buttons, and a glass bottom "
-                              "bar with Save, Load and Settings. Takes effect the next time you pause."));
+                     .Tooltip("Tabbed is the remake-style tab bar on top. ReDemake Glass is the standalone "
+                              "glass layout: top tabs (Equipment, Items, Map, Collection, Journal, Settings), "
+                              "item grid with assignment badges, song cards and a contextual guide. Both follow "
+                              "the HUD glyph theme (Black/White, gold border) and Auto HUD labels. Takes effect "
+                              "the next time you pause."));
 
     AddWidget(path, "Glass Pause Background Blur", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("PauseGlassBlur"))
@@ -2474,6 +2476,102 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Keeps the minimap on screen during gameplay instead of letting it toggle off."));
+    AddWidget(path, "Map Remake (OoT)", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Map Remake Mode", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeMode"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "OoT remake map package: cyan minimap in a gold hairline frame with a gold north marker and Link "
+            "triangle, cinematic location name on entering an area, dungeon and warp icons plus dark unexplored "
+            "areas on the pause map, a small sun/moon clock compass, and a Navi marker toward the story "
+            "objective. Every part has its own toggle below; turning this off returns the whole map to vanilla. "
+            "Follows the Black/White glyph theme and never moves the touch layout or the D-pad."));
+    AddWidget(path, "Minimap Frame + Gold Markers", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeMinimap"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Translucent panel with a gold hairline frame around the native cyan minimap, gold north triangle "
+            "and gold Link triangle. Interiors without a minimap get no empty frame. Off keeps the plain "
+            "vanilla minimap (and its cosmetic colours)."));
+    AddWidget(path, "Minimap Opacity: %d%%", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeMinimapOpacity"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+        })
+        .Options(IntSliderOptions().Min(20).Max(100).DefaultValue(85).Format("%d%%").ShowButtons(true).Tooltip(
+            "Opacity of the whole minimap: cyan map, arrows, frame, clock compass and Navi marker fade together."));
+    AddWidget(path, "Minimap Panel Size: %d%%", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeMinimapSize"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+        })
+        .Options(IntSliderOptions().Min(80).Max(130).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "Size of the minimap panel and its markers around the native map. The cyan map itself keeps its "
+            "native size so its compass arrows and chest marks stay aligned; a bigger panel grows as glass "
+            "around it."));
+    AddWidget(path, "Cinematic Location Name", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeLocationName"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Letter-spaced location title with gold rules fades in and out when you enter a new area, replacing "
+            "the vanilla place title card. Boss name cards are unchanged. Off restores the vanilla title card."));
+    AddWidget(path, "Pause Map Dungeon + Warp Icons", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakePauseIcons"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Gold dungeon doorway icons and cyan warp-pad icons on the pause world map. Dungeons only appear "
+            "for areas you have visited and warps only for songs you have learned, so nothing is spoiled."));
+    AddWidget(path, "Dark Unexplored Areas (Pause Map)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeUnexploredDark"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Areas you have not visited yet are veiled dark on the pause world map, over the vanilla clouds. "
+            "Visited areas keep their full colour."));
+    AddWidget(path, "Sun/Moon Clock Compass", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeClockCompass"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Small compass on the minimap frame corner: north tick, a hand that turns once per day, sun by day "
+            "and crescent moon by night, with the time under it."));
+    AddWidget(path, "Navi Story Marker", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("MapRemakeNaviMarker"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0) ||
+                            !CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+        })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Navi glows on the minimap frame edge in the direction of the current story objective, and pulses "
+            "over that area on the pause map. It is a direction hint, not a route. Randomizer saves never show "
+            "it. Turn it off for a clean map."));
     AddWidget(path, "Ocarina Staff After First Note", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"))
         .RaceDisable(false)
@@ -2486,11 +2584,13 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "While the ocarina is out, the Show Ocarina Songs binding (default L3 / LS click, rebind it in "
-            "Settings > Controls > Controller Bindings > Ocarina Controls, or assign a touch slot to Show "
-            "Ocarina Songs) opens the song panel: learned songs with their notes, unlearned songs as ???. "
-            "Press it again or B to close; note input pauses while the panel is open and the button never "
-            "plays a note. D-Pad Up never opens it, so opening the menu can never sound a note."));
+            "While the ocarina is out, the Show Ocarina Songs binding (default L3 / LS click, R3 / RS as "
+            "the alternative, or the L3 Songs touch capsule in every touch layout) opens the song panel: "
+            "learned songs with their notes, unlearned songs as ???. Selecting a learned song performs it "
+            "for real: the notes play one by one and the game reacts as if you played them by hand (for "
+            "example Zelda's Lullaby opens Zora's waterfall). Press L3 again while it plays to cancel, B "
+            "to close; note input and the microphone pause while the panel is open. D-Pad Up never opens "
+            "it, so opening the menu can never sound a note."));
     AddWidget(path, "Apply Show Ocarina Songs On L3 (Recommended)", WIDGET_BUTTON)
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
@@ -2498,6 +2598,13 @@ void SohMenu::AddMenuReDemake() {
         .Options(ButtonOptions().Tooltip(
             "Binds Show Ocarina Songs to L3 / LS click on port 1. L3 is not a note, item, sprint or camera "
             "button, so it never disturbs playing. R3 / RS click can be bound instead in Controller Bindings."));
+    AddWidget(path, "Apply Show Ocarina Songs On R3 (Alternative)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Callback([](WidgetInfo&) { RemakeShowOcarinaSongs_ApplyR3(); })
+        .Options(ButtonOptions().Tooltip(
+            "Binds Show Ocarina Songs to R3 / RS click on port 1 instead of L3. The HUD guide and the "
+            "touch capsule then read R3 Songs (Auto HUD follows the live binding)."));
     AddWidget(path, "Restore Show Ocarina Songs Binding", WIDGET_BUTTON)
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
@@ -2594,6 +2701,15 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimapOpacity"), 85);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimapSize"), 100);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeLocationName"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakePauseIcons"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeUnexploredDark"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeClockCompass"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeNaviMarker"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("RemakeHudStyle"), 4);
@@ -2610,6 +2726,15 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMode"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimapOpacity"), 85);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeMinimapSize"), 100);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeLocationName"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakePauseIcons"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeUnexploredDark"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeClockCompass"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("MapRemakeNaviMarker"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1);
         })

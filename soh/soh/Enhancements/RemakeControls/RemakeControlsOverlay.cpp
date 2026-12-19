@@ -31,6 +31,7 @@ extern "C" {
 #include "functions.h"
 extern PlayState* gPlayState;
 int OcarinaSongMenu_IsOpen(void);
+int OcarinaSongMenu_IsPerforming(void);
 void OcarinaSongMenu_Toggle(void);
 }
 
@@ -413,6 +414,10 @@ void SongsHint(char* out, size_t size) {
                             : BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, ButtonFamily(), "");
     if (label != nullptr && label[0] != '\0') {
         snprintf(out, size, "Songs %s", label);
+    } else if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1) != 0) {
+        // The touch capsule is the L3 Songs button itself; naming the
+        // pause Quest tab here was wrong while the capsule is on screen.
+        snprintf(out, size, "Songs L3");
     } else {
         snprintf(out, size, "Songs: Quest");
     }
@@ -1012,7 +1017,10 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     }
     const float bw = fminf(W * 0.52f, H * 1.05f);
     const float bh = H * 0.255f;
-    const ImVec2 mn(vp->Pos.x + (W - bw) * 0.5f, vp->Pos.y + H * 0.985f - bh);
+    // Touch layouts own the bottom bar (Back/Start): the parchment lifts
+    // clear of it instead of stacking its guide line over those buttons.
+    const float staffBottom = TouchHud_IsActive() ? 0.905f : 0.985f;
+    const ImVec2 mn(vp->Pos.x + (W - bw) * 0.5f, vp->Pos.y + H * staffBottom - bh);
     const ImVec2 mx(mn.x + bw, mn.y + bh);
     const int a = (int)(255.0f * alpha);
     // Parchment: warm gradient, double border and corner flourishes.
@@ -1116,7 +1124,8 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     int cand = -1;
     float candConf = 0.0f;
     bool candAccepted = false;
-    if (!played && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 && count < 8) {
+    if (!played && !OcarinaSongMenu_IsOpen() && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 &&
+        count < 8) {
         cand = MicOcarina_GetRawCandidateNote();
         candConf = MicOcarina_GetConfidence();
         candAccepted = MicOcarina_GetRejectReason() == 0;
@@ -1158,7 +1167,9 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         char hint[96];
         char songsHint[40];
         SongsHint(songsHint, sizeof(songsHint));
-        if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
+        if (OcarinaSongMenu_IsPerforming()) {
+            snprintf(hint, sizeof(hint), "Playing...  |  %s", songsHint);
+        } else if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
             const int st = MicOcarina_GetState();
             const int raw = MicOcarina_GetRawCandidateNote();
             if (st == 2) snprintf(hint, sizeof(hint), "Mic denied  |  %s", songsHint);
@@ -1249,7 +1260,8 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     const float w = pad * 2.0f + r * 2.0f + gap + TextWidth(main, fs) + gap * 1.6f + TextWidth(sub, fs * 0.86f) +
                     gap * 1.6f + r * 2.0f + gap + TextWidth("Back", fs);
     const float cx = vp->Pos.x + W * 0.5f;
-    const float cy = vp->Pos.y + H * 0.93f;
+    // Above the touch Back/Start bar, never stacked over it.
+    const float cy = vp->Pos.y + H * (TouchHud_IsActive() ? 0.852f : 0.93f);
     const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
     DrawElegantPill(dl, mn, mx, h * 0.5f, alpha, GlyphThemeWhite() ? 225 : 200);
     const ImU32 ink = ThemeInk(alpha);
@@ -1276,7 +1288,7 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     const float gap = H * 0.018f;
     const float w = pad * 2.0f + r * 2.0f + gap + TextWidth(notes, fs) + gap * 2.0f + r * 2.0f + gap +
                     TextWidth(back, fs);
-    const float cy = vp->Pos.y + H * 0.93f;
+    const float cy = vp->Pos.y + H * (TouchHud_IsActive() ? 0.852f : 0.93f);
     const ImVec2 mx(vp->Pos.x + W - H * 0.035f, cy + h * 0.5f);
     const ImVec2 mn(mx.x - w, cy - h * 0.5f);
     DrawElegantPill(dl, mn, mx, h * 0.5f, alpha, GlyphThemeWhite() ? 220 : 195);
@@ -1341,24 +1353,44 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     }
 }
 
-// Dedicated touch button for Show Ocarina Songs: a labelled capsule
-// (ocarina glyph + music note + "Songs"), big enough to find and tap,
-// Black/White theme, adjustable in Settings > Touch Controls. The old
-// small unlabelled disc at the right edge was easy to miss entirely.
-// Default right-middle, clear of the staff and the SoH N64 layout; only
-// while the ocarina is out unless Always is on. Tap toggles the panel,
-// never plays a note.
-void DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, bool ocarina) {
-    if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1) == 0) return;
-    if (!ocarina && CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"), 0) == 0) return;
+// Dedicated L3 Songs touch button: a labelled capsule (ocarina glyph +
+// "L3 Songs" + music note; the glyph follows the live binding, so R3/RS
+// shows when that is what is bound), big enough to find and tap,
+// Black/White theme, adjustable in Settings > Touch Controls. Drawn for
+// every touch layout (Classic/N64/GameCube/Modern/ReDemake) and with an
+// external gamepad, not only while HUD Remake is on: hiding it behind the
+// HUD Remake gate is why it vanished on the other layouts. Default
+// right-middle, clear of the staff and face buttons; only while the
+// ocarina is out unless Always is on. Tap toggles the panel (or cancels a
+// performance), never plays a note. The hit rect is published for the
+// Android touch view, which owns the fingers above the SDL surface.
+bool DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, bool ocarina) {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1) == 0 ||
+        CVarGetInteger(CVAR_ENHANCEMENT("OcarinaSongMenu"), 1) == 0 ||
+        CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) == 0) {
+        TouchHud_SetSongsTouchRect(0, 0, 0, 0, 0, OcarinaSongMenu_IsOpen());
+        return false;
+    }
+    if (!ocarina && CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"), 0) == 0) {
+        TouchHud_SetSongsTouchRect(0, 0, 0, 0, 0, OcarinaSongMenu_IsOpen());
+        return false;
+    }
     const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95) / 100.0f;
     const float sizeScale = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"), 100) / 100.0f;
     const float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 90) / 100.0f;
     const float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 38) / 100.0f;
     const float bh = H * 0.088f * sizeScale;
-    const float bw = H * 0.205f * sizeScale;
+    char label[32];
+    char bindLabel[16];
+    snprintf(bindLabel, sizeof(bindLabel), "%s",
+             LiveBindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, ButtonFamily(), "L3"));
+    snprintf(label, sizeof(label), "%s Songs", bindLabel);
+    const float fs = bh * 0.42f;
+    // Width follows the label so "L3 Songs" is never clipped to "Song".
+    const float bw = fmaxf(H * 0.205f * sizeScale, bh * 1.02f + TextWidth(label, fs) + bh * 0.85f);
     ImVec2 c(vp->Pos.x + W * px, vp->Pos.y + H * py);
-    // Keep the whole capsule on screen whatever X/Y the user saved.
+    // Keep the whole capsule on screen whatever X/Y the user saved; the
+    // user's own touch layout is never moved or resized by this button.
     c.x = fminf(fmaxf(c.x, vp->Pos.x + bw * 0.52f), vp->Pos.x + W - bw * 0.52f);
     c.y = fminf(fmaxf(c.y, vp->Pos.y + bh * 0.55f), vp->Pos.y + H - bh * 0.55f);
     const ImVec2 mn(c.x - bw * 0.5f, c.y - bh * 0.5f);
@@ -1369,9 +1401,8 @@ void DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float 
     DrawElegantPill(dl, mn, mx, bh * 0.5f, a, GlyphThemeWhite() ? 235 : 225);
     const float iconR = bh * 0.34f;
     DrawOcarinaGlyph(dl, ImVec2(mn.x + bh * 0.52f, c.y), iconR, a);
-    const float fs = bh * 0.42f;
     const float labelX = mn.x + bh * 1.02f;
-    DrawTextCentered(dl, "Songs", ImVec2(labelX + TextWidth("Songs", fs) * 0.5f, c.y), fs, ThemeInk(a));
+    DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, c.y), fs, ThemeInk(a));
     // Small procedural music note after the label.
     const ImVec2 noteHead(mx.x - bh * 0.42f, c.y + bh * 0.16f);
     dl->AddCircleFilled(noteHead, bh * 0.11f, ThemeGold(a), 16);
@@ -1382,12 +1413,33 @@ void DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float 
                        ImVec2(noteHead.x + bh * 0.30f, c.y - bh * 0.02f),
                        ImVec2(noteHead.x + bh * 0.12f, c.y + bh * 0.02f), ThemeGold(a),
                        fmaxf(1.5f, bh * 0.045f), 10);
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
     const float hitPad = bh * 0.18f;
+    TouchHud_SetSongsTouchRect((mn.x - hitPad - vp->Pos.x) / W, (mn.y - hitPad - vp->Pos.y) / H,
+                               (bw + hitPad * 2.0f) / W, (bh + hitPad * 2.0f) / H, 1, OcarinaSongMenu_IsOpen());
+    // Desktop/classic mouse path; on Android the Java bridge forwards the
+    // tap instead (this click never fires there, so no double toggle).
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
     if (ImGui::IsMouseClicked(0) && mouse.x >= mn.x - hitPad && mouse.x <= mx.x + hitPad &&
         mouse.y >= mn.y - hitPad && mouse.y <= mx.y + hitPad) {
         OcarinaSongMenu_Toggle();
     }
+    return true;
+}
+// Every-layout entry: independent of HUD Remake mode and of the touch
+// style, so SoH N64, GameCube, Modern, ReDemake and gamepad all get the
+// same L3 Songs button while the ocarina is out.
+void DrawSongsCapsuleEveryLayout() {
+    if (gPlayState == nullptr || sMenuOpen || gSaveContext.gameMode != GAMEMODE_NORMAL ||
+        gPlayState->pauseCtx.state != 0) {
+        TouchHud_SetSongsTouchRect(0, 0, 0, 0, 0, OcarinaSongMenu_IsOpen());
+        return;
+    }
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    float alpha = (float)gPlayState->interfaceCtx.healthAlpha / 255.0f;
+    if (alpha <= 0.01f) alpha = 1.0f;
+    const bool ocarina = OcarinaPromptActive() || OcarinaSongPlayedMode() || OcarinaSongMenu_IsOpen();
+    DrawShowSongsTouchButton(dl, vp, vp->Size.x, vp->Size.y, alpha, ocarina);
 }
 void DrawHudRemakeLayout() {
     if (!HudRemake_IsEnabled() || gPlayState == nullptr || sMenuOpen) return;
@@ -1399,9 +1451,14 @@ void DrawHudRemakeLayout() {
     if (alpha <= 0.01f) alpha = 1.0f;
     if (OcarinaPromptActive() || OcarinaSongPlayedMode()) {
         // Song menu panel owns the upper screen; staff/hint stay out of
-        // its way so nothing stacks. Fail keeps the vanilla red-X box.
-        DrawShowSongsTouchButton(dl, vp, W, H, alpha, true);
-        if (OcarinaSongMenu_IsOpen()) {
+        // its way so nothing stacks, except while a chosen song performs:
+        // then the staff below receives the notes live. Fail keeps the
+        // vanilla red-X box.
+        if (OcarinaSongMenu_IsOpen() && !OcarinaSongMenu_IsPerforming()) {
+            return;
+        }
+        if (OcarinaSongMenu_IsPerforming()) {
+            DrawOcarinaStaff(dl, vp, W, H, alpha);
             return;
         }
         if (gPlayState->msgCtx.msgMode == MSGMODE_OCARINA_FAIL) {
@@ -1422,7 +1479,6 @@ void DrawHudRemakeLayout() {
         }
         return; // no A/B context pills on top of the ocarina staff
     }
-    DrawShowSongsTouchButton(dl, vp, W, H, alpha, false);
     // Dialog open: the gameplay diamond and hint bar disappear; the
     // textbox owns the bottom of the screen. The only prompt is one
     // readable pill at the bottom-right corner of the dialog box, clear
@@ -1519,50 +1575,446 @@ void DrawHudRemakeLayout() {
     }
 }
 
-// Wind Waker HD layout concept, remade for OoT: parchment tint + gold frame
-// behind the native minimap (bottom-right), hearts/magic stay native top-left,
-// D-pad item cluster left, focused item with trigger label top-right.
+// ---- Map Remake: minimap cluster + cinematic location name ------------------
+// The native cyan minimap stays exactly where the game draws it (touch
+// layout and D-pad untouched); this layer adds the remake dressing around
+// it: a translucent Black/White panel with a gold hairline frame, a gold
+// north triangle, a small sun/moon clock compass on the frame corner and
+// the Navi story marker on the frame edge pointing toward the objective
+// area. Interiors draw no native minimap, so no frame is drawn there
+// either: no empty box floating over a shop or Link's house. Everything is
+// procedural; no Nintendo artwork is copied.
+void DrawMapClockCompass(ImDrawList* dl, ImVec2 c, float r, float alpha) {
+    // Disc in the Black/White theme with a gold hairline ring.
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.08f), r, IM_COL32(0, 0, 0, (int)(80.0f * alpha)), 28);
+    dl->AddCircleFilled(c, r, ThemePill(alpha, GlyphThemeWhite() ? 225 : 205), 28);
+    dl->AddCircle(c, r, ThemeGold(alpha * 0.85f), 28, fmaxf(1.0f, r * 0.07f));
+    // Cardinal ticks; north is the longer gold one.
+    for (int i = 0; i < 4; i++) {
+        const float a = (float)i * 1.5707963f;
+        const float len = (i == 0) ? 0.30f : 0.18f;
+        const ImVec2 p0(c.x + sinf(a) * r * (1.0f - len), c.y - cosf(a) * r * (1.0f - len));
+        const ImVec2 p1(c.x + sinf(a) * r * 0.96f, c.y - cosf(a) * r * 0.96f);
+        dl->AddLine(p0, p1, i == 0 ? ThemeGold(alpha) : ThemeGold(alpha * 0.45f), fmaxf(1.0f, r * 0.08f));
+    }
+    // Time of day: dayTime 0x0000 = midnight, 0x8000 = noon. The hand makes
+    // one turn per day, pointing up at noon; sun by day, crescent by night.
+    const float frac = (float)gSaveContext.dayTime / 65536.0f;
+    const float ang = frac * 6.2831853f - 1.5707963f;
+    const ImVec2 tip(c.x + cosf(ang) * r * 0.62f, c.y + sinf(ang) * r * 0.62f);
+    dl->AddLine(c, tip, ThemeGold(alpha * 0.9f), fmaxf(1.0f, r * 0.09f));
+    if (gSaveContext.nightFlag == 0) {
+        // Sun: gold core with eight short rays.
+        for (int i = 0; i < 8; i++) {
+            const float a = (float)i * 0.7853981f;
+            dl->AddLine(ImVec2(c.x + cosf(a) * r * 0.30f, c.y + sinf(a) * r * 0.30f),
+                        ImVec2(c.x + cosf(a) * r * 0.44f, c.y + sinf(a) * r * 0.44f),
+                        IM_COL32(240, 196, 84, (int)(255.0f * alpha)), fmaxf(1.0f, r * 0.08f));
+        }
+        dl->AddCircleFilled(c, r * 0.27f, IM_COL32(250, 214, 110, (int)(255.0f * alpha)), 20);
+    } else {
+        // Moon: pale disc with a theme-coloured bite taken out of it.
+        dl->AddCircleFilled(c, r * 0.34f, IM_COL32(232, 238, 250, (int)(255.0f * alpha)), 20);
+        dl->AddCircleFilled(ImVec2(c.x + r * 0.20f, c.y - r * 0.10f), r * 0.30f,
+                            ThemePill(alpha, 255), 20);
+    }
+    // HH:MM under the disc, small enough to stay a compass, not a clock HUD.
+    const int minutes = (int)(frac * 1440.0f);
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02d:%02d", minutes / 60, minutes % 60);
+    DrawTextCentered(dl, buf, ImVec2(c.x, c.y + r * 1.28f), r * 0.72f, ThemeInk(alpha * 0.92f));
+}
+
+// Small lit Navi (wings + glow core) for the story marker.
+void DrawNaviMarkerGlyph(ImDrawList* dl, ImVec2 c, float s, float alpha) {
+    const float pulse = 0.85f + 0.15f * sinf((float)ImGui::GetTime() * 5.0f);
+    dl->AddCircleFilled(c, s * 0.85f, IM_COL32(110, 190, 255, (int)(36.0f * alpha * pulse)), 24);
+    dl->AddCircleFilled(c, s * 0.58f, IM_COL32(140, 210, 255, (int)(58.0f * alpha * pulse)), 24);
+    ImVec2 pts[14];
+    MakeEllipse(pts, 14, ImVec2(c.x - s * 0.42f, c.y - s * 0.14f), s * 0.36f, s * 0.15f, 0.46f);
+    dl->AddConvexPolyFilled(pts, 14, IM_COL32(215, 240, 255, (int)(225.0f * alpha)));
+    MakeEllipse(pts, 14, ImVec2(c.x + s * 0.42f, c.y - s * 0.14f), s * 0.36f, s * 0.15f, -0.46f);
+    dl->AddConvexPolyFilled(pts, 14, IM_COL32(215, 240, 255, (int)(225.0f * alpha)));
+    dl->AddCircleFilled(c, s * 0.24f, IM_COL32(190, 230, 255, (int)(235.0f * alpha)), 20);
+    dl->AddCircleFilled(c, s * 0.13f, IM_COL32(255, 255, 255, (int)(255.0f * alpha)), 16);
+}
+
 void DrawParchmentMinimap() {
-    if ((CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4 && !HudRemake_IsEnabled()) ||
-        gPlayState == nullptr || sMenuOpen) {
+    if (!MapRemake_MinimapOn() || gPlayState == nullptr || sMenuOpen) {
         return;
     }
     if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) {
         return;
     }
-    const float alpha = (float)gPlayState->interfaceCtx.minimapAlpha / 255.0f;
-    if (alpha <= 0.01f) {
+    const float baseAlpha = (float)gPlayState->interfaceCtx.minimapAlpha / 255.0f;
+    if (baseAlpha <= 0.01f) {
         return;
     }
     if (gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
         return; // dialog / ocarina: no frame floating over the textbox
     }
+    // A minimap the player toggled off (or hid in Cosmetics) gets no frame.
+    const int posType = CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0);
+    if (posType == 4 || MapRemake_MinimapDisabled()) { // HIDDEN / toggled off with L
+        return;
+    }
+    // Only frame a minimap the game actually draws. Minimap_Draw covers
+    // the overworld scenes below and dungeons with the dungeon map item;
+    // interiors (Link's house, shops, ...) draw no minimap at all, and
+    // framing the default bounds there left a big empty gold box with a
+    // north triangle floating over the room.
+    const int mapIndex = gSaveContext.mapIndex;
+    bool overworldMap = false;
+    bool dungeonMap = false;
+    switch (gPlayState->sceneNum) {
+        case SCENE_HYRULE_FIELD:
+        case SCENE_KAKARIKO_VILLAGE:
+        case SCENE_GRAVEYARD:
+        case SCENE_ZORAS_RIVER:
+        case SCENE_KOKIRI_FOREST:
+        case SCENE_SACRED_FOREST_MEADOW:
+        case SCENE_LAKE_HYLIA:
+        case SCENE_ZORAS_DOMAIN:
+        case SCENE_ZORAS_FOUNTAIN:
+        case SCENE_GERUDO_VALLEY:
+        case SCENE_LOST_WOODS:
+        case SCENE_DESERT_COLOSSUS:
+        case SCENE_GERUDOS_FORTRESS:
+        case SCENE_HAUNTED_WASTELAND:
+        case SCENE_HYRULE_CASTLE:
+        case SCENE_DEATH_MOUNTAIN_TRAIL:
+        case SCENE_DEATH_MOUNTAIN_CRATER:
+        case SCENE_GORON_CITY:
+        case SCENE_LON_LON_RANCH:
+        case SCENE_OUTSIDE_GANONS_CASTLE:
+            overworldMap = gMapData != nullptr && mapIndex >= 0 && mapIndex < 24 &&
+                           gMapData->owMinimapWidth[mapIndex] > 0 && gMapData->owMinimapHeight[mapIndex] > 0;
+            break;
+        case SCENE_DEKU_TREE:
+        case SCENE_DODONGOS_CAVERN:
+        case SCENE_JABU_JABU:
+        case SCENE_FOREST_TEMPLE:
+        case SCENE_FIRE_TEMPLE:
+        case SCENE_WATER_TEMPLE:
+        case SCENE_SPIRIT_TEMPLE:
+        case SCENE_SHADOW_TEMPLE:
+        case SCENE_BOTTOM_OF_THE_WELL:
+        case SCENE_ICE_CAVERN:
+            dungeonMap = mapIndex >= 0 && mapIndex < 20 && CHECK_DUNGEON_ITEM(DUNGEON_MAP, mapIndex);
+            break;
+        default:
+            break;
+    }
+    if (!overworldMap && !dungeonMap) {
+        return;
+    }
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
+    // Opacity setting scales the frame/cluster here and the native cyan
+    // map + arrows in Minimap_Draw (MapRemake_MinimapAlpha), so the whole
+    // minimap fades as one piece.
+    int opacity = CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimapOpacity"), 85);
+    opacity = opacity < 20 ? 20 : (opacity > 100 ? 100 : opacity);
+    const float alpha = baseAlpha * (float)opacity / 100.0f;
     // Frame follows the minimap's actual bounds for this scene (HUD units,
     // right-anchored like Minimap_Draw), with a small even padding, instead
-    // of one fixed box that sat mostly empty beside the real map.
+    // of one fixed box that sat mostly empty beside the real map. Dungeon
+    // bounds are R_DGN_MINIMAP_X/Y (204/140) + 96x85; the old 216/150
+    // frame sat shifted right/down off the native dungeon map.
     const HudMap map = GetHudMap();
-    const int mapIndex = gSaveContext.mapIndex;
-    float mmX = 216.0f, mmY = 150.0f, mmW = 80.0f, mmH = 73.0f;
-    if (gMapData != nullptr && mapIndex >= 0 && mapIndex < 24 && gMapData->owMinimapWidth[mapIndex] > 0) {
+    float mmX = 204.0f, mmY = 140.0f, mmW = 96.0f, mmH = 85.0f; // dungeon minimap bounds
+    if (overworldMap) {
         mmX = (float)gMapData->owMinimapPosX[mapIndex];
         mmY = (float)gMapData->owMinimapPosY[mapIndex];
         mmW = (float)gMapData->owMinimapWidth[mapIndex];
         mmH = (float)gMapData->owMinimapHeight[mapIndex];
     }
+    // Cosmetics position offsets move the native map; follow them so the
+    // frame never sits beside the map it frames. (Margins are not tracked:
+    // with UseMargins on, the frame can sit a few units off the map.)
+    if (posType != 0) { // not ORIGINAL_LOCATION
+        mmX += (float)CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosX"), 0);
+        mmY += (float)CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0);
+    }
     const float pad = 5.0f * map.unit;
-    const float right = vp->Pos.x + W - (320.0f - (mmX + mmW)) * map.unit + pad;
-    const ImVec2 mn(right - mmW * map.unit - pad * 2.0f, map.oy + mmY * map.unit - pad);
-    const ImVec2 mx(right, map.oy + (mmY + mmH) * map.unit + pad);
-    // Cyan minimap inside a thin gold rounded frame, translucent fill,
-    // soft shadow, gold north marker: Black dark glass, White parchment.
-    DrawElegantPill(dl, mn, mx, H * 0.018f, alpha, GlyphThemeWhite() ? 42 : 26);
-    const ImVec2 c((mn.x + mx.x) * 0.5f, mn.y);
-    dl->AddTriangleFilled(ImVec2(c.x, c.y - H * 0.016f), ImVec2(c.x - H * 0.012f, c.y + H * 0.004f),
-                          ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), ThemeGold(alpha));
+    // Size setting scales the panel/cluster around the map's bottom-right
+    // anchor: the native cyan map itself is not rescaled (its compass
+    // arrows and chest marks are placed in native coordinates), so a
+    // bigger panel grows up/left as glass around the map and carries the
+    // clock compass and Navi marker with it.
+    int sizePct = CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimapSize"), 100);
+    sizePct = sizePct < 80 ? 80 : (sizePct > 130 ? 130 : sizePct);
+    const float size = (float)sizePct / 100.0f;
+    float right, bottom;
+    if (posType == 1) { // ANCHOR_LEFT: map hangs from the left edge instead
+        right = map.ox + (mmX + mmW) * map.unit + pad;
+    } else {
+        right = vp->Pos.x + W - (320.0f - (mmX + mmW)) * map.unit + pad;
+    }
+    bottom = map.oy + (mmY + mmH) * map.unit + pad;
+    const ImVec2 mx(right, bottom);
+    const ImVec2 mn(right - (mmW * map.unit + pad * 2.0f) * size,
+                    bottom - (mmH * map.unit + pad * 2.0f) * size);
+    // Translucent panel + gold hairline frame (outer line + faint inner
+    // line), soft shadow: Black dark glass, White parchment. The fill is
+    // deliberately light so the cyan map stays readable through it.
+    const float radius = H * 0.018f * size;
+    dl->AddRectFilled(ImVec2(mn.x, mn.y + pad * 0.5f), ImVec2(mx.x, mx.y + pad * 0.5f),
+                      IM_COL32(0, 0, 0, (int)(70.0f * alpha)), radius);
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 52 : 34), radius);
+    const float inset = fmaxf(2.0f, 2.2f * map.unit * size);
+    dl->AddRect(ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mx.y - inset),
+                ThemeGold(alpha * 0.20f), fmaxf(1.0f, radius - inset), 0, 1.0f);
+    dl->AddRect(mn, mx, ThemeGold(alpha * 0.80f), radius, 0, fmaxf(1.0f, H * 0.0016f * size));
+    // Gold north triangle on the top edge, centred over the map itself.
+    const float mapCx = mx.x - pad - mmW * map.unit * 0.5f;
+    const float tri = H * 0.013f * size;
+    dl->AddTriangleFilled(ImVec2(mapCx, mn.y - tri), ImVec2(mapCx - tri * 0.78f, mn.y + tri * 0.35f),
+                          ImVec2(mapCx + tri * 0.78f, mn.y + tri * 0.35f), ThemeGold(alpha));
+    dl->AddTriangle(ImVec2(mapCx, mn.y - tri), ImVec2(mapCx - tri * 0.78f, mn.y + tri * 0.35f),
+                    ImVec2(mapCx + tri * 0.78f, mn.y + tri * 0.35f),
+                    IM_COL32(70, 52, 20, (int)(200.0f * alpha)), fmaxf(1.0f, H * 0.0012f));
+    // Sun/moon clock compass on the frame's top-left corner.
+    if (CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeClockCompass"), 1) != 0) {
+        const float r = H * 0.030f * size;
+        DrawMapClockCompass(dl, ImVec2(mn.x + r * 0.55f, mn.y + r * 0.55f), r, alpha);
+    }
+    // Navi story marker: a lit Navi on the frame edge in the direction of
+    // the objective area (world-map area centres, same table the pause map
+    // pins use), with a small gold chevron pointing that way. Inside the
+    // objective area she sits on the top-right corner instead. This is a
+    // direction hint, not a route: it never claims a path through walls.
+    if (MapRemake_NaviMarkerOn()) {
+        static const s16 kAreaCx[22] = { 7, 35, 60, 64, 73, 67, -25, 99, 96, -51, 58,
+                                         -93, -60, -78, 6, 10, 35, 40, 27, -1, 45, 10 };
+        static const s16 kAreaCy[22] = { 1, 27, 29, 17, -12, 3, -50, 22, 32, 10, -6,
+                                         29, 27, 24, 29, 42, 44, 52, 43, 4, 28, 42 };
+        const int target = MapRemake_NaviTargetArea();
+        const int here = gSaveContext.worldMapArea;
+        if (target >= 0 && target < 22 && here >= 0 && here < 22) {
+            const float s = H * 0.020f * size;
+            ImVec2 c;
+            float dirX = 0.0f, dirY = -1.0f;
+            if (target == here) {
+                c = ImVec2(mx.x - s * 0.7f, mn.y + s * 0.7f);
+            } else {
+                dirX = (float)(kAreaCx[target] - kAreaCx[here]);
+                dirY = -(float)(kAreaCy[target] - kAreaCy[here]); // map Y grows north
+                const float len = sqrtf(dirX * dirX + dirY * dirY);
+                if (len > 0.01f) {
+                    dirX /= len;
+                    dirY /= len;
+                }
+                // Project the direction onto the frame rectangle.
+                const ImVec2 fc((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
+                const float hw = (mx.x - mn.x) * 0.5f;
+                const float hh = (mx.y - mn.y) * 0.5f;
+                float t = 1e9f;
+                if (fabsf(dirX) > 0.001f) t = fminf(t, hw / fabsf(dirX));
+                if (fabsf(dirY) > 0.001f) t = fminf(t, hh / fabsf(dirY));
+                c = ImVec2(fc.x + dirX * t, fc.y + dirY * t);
+            }
+            // Keep Navi and her chevron on screen even when the objective
+            // is due east of a right-anchored minimap.
+            c.x = fminf(fmaxf(c.x, vp->Pos.x + s), vp->Pos.x + W - s * 1.8f);
+            c.y = fminf(fmaxf(c.y, vp->Pos.y + s), vp->Pos.y + H - s);
+            DrawNaviMarkerGlyph(dl, c, s, alpha);
+            // Gold chevron just outside Navi, pointing toward the objective.
+            const ImVec2 tip(c.x + dirX * s * 1.55f, c.y + dirY * s * 1.55f);
+            const ImVec2 side(-dirY, dirX);
+            dl->AddTriangleFilled(tip, ImVec2(c.x + dirX * s * 0.95f + side.x * s * 0.42f,
+                                              c.y + dirY * s * 0.95f + side.y * s * 0.42f),
+                                  ImVec2(c.x + dirX * s * 0.95f - side.x * s * 0.42f,
+                                         c.y + dirY * s * 0.95f - side.y * s * 0.42f),
+                                  ThemeGold(alpha));
+        }
+    }
+}
+
+// Cinematic location name: letter-spaced title with gold rules, fading in
+// and out when a new scene is entered. Replaces the vanilla place title
+// card while on (z_actor.c suppresses it); boss name cards are untouched.
+const char* MapLocationName(int scene) {
+    const bool id = CVarGetInteger(CVAR_SETTING("Languages"), 0) == LANGUAGE_INDONESIAN_SETTING;
+    switch (scene) {
+        case SCENE_DEKU_TREE:
+        case SCENE_DEKU_TREE_BOSS: return "Inside the Deku Tree";
+        case SCENE_DODONGOS_CAVERN:
+        case SCENE_DODONGOS_CAVERN_BOSS: return "Dodongo's Cavern";
+        case SCENE_JABU_JABU:
+        case SCENE_JABU_JABU_BOSS: return "Inside Jabu-Jabu's Belly";
+        case SCENE_FOREST_TEMPLE:
+        case SCENE_FOREST_TEMPLE_BOSS: return "Forest Temple";
+        case SCENE_FIRE_TEMPLE:
+        case SCENE_FIRE_TEMPLE_BOSS: return "Fire Temple";
+        case SCENE_WATER_TEMPLE:
+        case SCENE_WATER_TEMPLE_BOSS: return "Water Temple";
+        case SCENE_SPIRIT_TEMPLE:
+        case SCENE_SPIRIT_TEMPLE_BOSS: return "Spirit Temple";
+        case SCENE_SHADOW_TEMPLE:
+        case SCENE_SHADOW_TEMPLE_BOSS: return "Shadow Temple";
+        case SCENE_BOTTOM_OF_THE_WELL: return "Bottom of the Well";
+        case SCENE_ICE_CAVERN: return "Ice Cavern";
+        case SCENE_GANONS_TOWER:
+        case SCENE_INSIDE_GANONS_CASTLE:
+        case SCENE_GANONDORF_BOSS:
+        case SCENE_GANON_BOSS: return "Ganon's Castle";
+        case SCENE_GERUDO_TRAINING_GROUND: return "Gerudo Training Ground";
+        case SCENE_THIEVES_HIDEOUT: return "Thieves' Hideout";
+        case SCENE_TREASURE_BOX_SHOP: return id ? "Toko Peti Harta" : "Treasure Box Shop";
+        case SCENE_MARKET_ENTRANCE_DAY:
+        case SCENE_MARKET_ENTRANCE_NIGHT:
+        case SCENE_MARKET_ENTRANCE_RUINS:
+        case SCENE_MARKET_DAY:
+        case SCENE_MARKET_NIGHT:
+        case SCENE_MARKET_RUINS: return "Hyrule Castle Town";
+        case SCENE_BACK_ALLEY_DAY:
+        case SCENE_BACK_ALLEY_NIGHT: return id ? "Gang Belakang" : "Back Alley";
+        case SCENE_TEMPLE_OF_TIME_EXTERIOR_DAY:
+        case SCENE_TEMPLE_OF_TIME_EXTERIOR_NIGHT:
+        case SCENE_TEMPLE_OF_TIME_EXTERIOR_RUINS:
+        case SCENE_TEMPLE_OF_TIME: return "Temple of Time";
+        case SCENE_CHAMBER_OF_THE_SAGES: return "Chamber of the Sages";
+        case SCENE_KNOW_IT_ALL_BROS_HOUSE: return id ? "Rumah Know-It-All Bros" : "Know-It-All Bros' House";
+        case SCENE_TWINS_HOUSE: return id ? "Rumah si Kembar" : "Twins' House";
+        case SCENE_MIDOS_HOUSE: return id ? "Rumah Mido" : "Mido's House";
+        case SCENE_SARIAS_HOUSE: return id ? "Rumah Saria" : "Saria's House";
+        case SCENE_LINKS_HOUSE: return id ? "Rumah Link" : "Link's House";
+        case SCENE_BAZAAR: return "Bazaar";
+        case SCENE_KOKIRI_SHOP: return id ? "Toko Kokiri" : "Kokiri Shop";
+        case SCENE_GORON_SHOP: return id ? "Toko Goron" : "Goron Shop";
+        case SCENE_ZORA_SHOP: return id ? "Toko Zora" : "Zora Shop";
+        case SCENE_POTION_SHOP_KAKARIKO:
+        case SCENE_POTION_SHOP_MARKET:
+        case SCENE_POTION_SHOP_GRANNY: return id ? "Toko Ramuan" : "Potion Shop";
+        case SCENE_BOMBCHU_SHOP: return id ? "Toko Bombchu" : "Bombchu Shop";
+        case SCENE_HAPPY_MASK_SHOP: return id ? "Toko Topeng Bahagia" : "Happy Mask Shop";
+        case SCENE_STABLE: return id ? "Kandang" : "Stable";
+        case SCENE_LAKESIDE_LABORATORY: return id ? "Laboratorium Danau" : "Lakeside Laboratory";
+        case SCENE_CARPENTERS_TENT: return id ? "Tenda Tukang Kayu" : "Carpenters' Tent";
+        case SCENE_GRAVEKEEPERS_HUT: return id ? "Pondok Penjaga Makam" : "Gravekeeper's Hut";
+        case SCENE_GREAT_FAIRYS_FOUNTAIN_MAGIC:
+        case SCENE_GREAT_FAIRYS_FOUNTAIN_SPELLS: return "Great Fairy's Fountain";
+        case SCENE_FAIRYS_FOUNTAIN: return "Fairy's Fountain";
+        case SCENE_ROYAL_FAMILYS_TOMB: return id ? "Makam Keluarga Kerajaan" : "Royal Family's Tomb";
+        case SCENE_SHOOTING_GALLERY: return id ? "Galeri Tembak" : "Shooting Gallery";
+        case SCENE_CASTLE_COURTYARD_GUARDS_DAY:
+        case SCENE_CASTLE_COURTYARD_GUARDS_NIGHT:
+        case SCENE_CASTLE_COURTYARD_ZELDA: return id ? "Halaman Kastil" : "Castle Courtyard";
+        case SCENE_WINDMILL_AND_DAMPES_GRAVE: return id ? "Kincir Angin" : "Windmill";
+        case SCENE_FISHING_POND: return id ? "Kolam Pancing" : "Fishing Pond";
+        case SCENE_BOMBCHU_BOWLING_ALLEY: return "Bombchu Bowling Alley";
+        case SCENE_HOUSE_OF_SKULLTULA: return id ? "Rumah Skulltula" : "House of Skulltula";
+        case SCENE_HYRULE_FIELD: return "Hyrule Field";
+        case SCENE_KAKARIKO_VILLAGE: return "Kakariko Village";
+        case SCENE_GRAVEYARD: return id ? "Pemakaman" : "Graveyard";
+        case SCENE_ZORAS_RIVER: return "Zora's River";
+        case SCENE_KOKIRI_FOREST: return "Kokiri Forest";
+        case SCENE_SACRED_FOREST_MEADOW: return "Sacred Forest Meadow";
+        case SCENE_LAKE_HYLIA: return "Lake Hylia";
+        case SCENE_ZORAS_DOMAIN: return "Zora's Domain";
+        case SCENE_ZORAS_FOUNTAIN: return "Zora's Fountain";
+        case SCENE_GERUDO_VALLEY: return "Gerudo Valley";
+        case SCENE_LOST_WOODS: return "Lost Woods";
+        case SCENE_DESERT_COLOSSUS: return "Desert Colossus";
+        case SCENE_GERUDOS_FORTRESS: return "Gerudo's Fortress";
+        case SCENE_HAUNTED_WASTELAND: return "Haunted Wasteland";
+        case SCENE_HYRULE_CASTLE: return "Hyrule Castle";
+        case SCENE_DEATH_MOUNTAIN_TRAIL: return "Death Mountain Trail";
+        case SCENE_DEATH_MOUNTAIN_CRATER: return "Death Mountain Crater";
+        case SCENE_GORON_CITY: return "Goron City";
+        case SCENE_LON_LON_RANCH: return "Lon Lon Ranch";
+        case SCENE_OUTSIDE_GANONS_CASTLE: return "Outside Ganon's Castle";
+        default: return nullptr; // grottos, graves, debug and cutscene maps stay quiet
+    }
+}
+
+void DrawLocationName() {
+    static int sScene = -1;
+    static std::chrono::steady_clock::time_point sStart;
+    if (!MapRemake_LocationNameOn() || gPlayState == nullptr || sMenuOpen) {
+        sScene = -1;
+        return;
+    }
+    if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) {
+        return;
+    }
+    if (gPlayState->sceneNum != sScene) {
+        sScene = gPlayState->sceneNum;
+        sStart = std::chrono::steady_clock::now();
+    }
+    const char* name = MapLocationName(sScene);
+    if (name == nullptr || gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
+        return;
+    }
+    Player* player = GET_PLAYER(gPlayState);
+    if (player != nullptr && (player->stateFlags1 & PLAYER_STATE1_IN_CUTSCENE)) {
+        return; // cutscenes keep their own staging; the timer still runs out
+    }
+    const float elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - sStart).count() /
+        1000.0f;
+    // Short delay first: the scene number flips while the screen is still
+    // fading in from the transition, and the title should land on the room.
+    const float kDelay = 0.8f, kIn = 1.5f, kHoldEnd = 4.1f, kOut = 5.1f;
+    if (elapsed < kDelay || elapsed > kOut) {
+        return;
+    }
+    float fade = 1.0f;
+    if (elapsed < kIn) {
+        fade = (elapsed - kDelay) / (kIn - kDelay);
+    } else if (elapsed > kHoldEnd) {
+        fade = (kOut - elapsed) / (kOut - kHoldEnd);
+    }
+    fade = fade * fade * (3.0f - 2.0f * fade); // smoothstep
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const float W = vp->Size.x;
+    const float H = vp->Size.y;
+    const float cx = vp->Pos.x + W * 0.5f;
+    const float cy = vp->Pos.y + H * 0.30f + (1.0f - fade) * H * 0.012f;
+    // Letter-spaced title, drawn glyph by glyph (ImGui has no tracking).
+    float fs = H * 0.052f;
+    const float tracking = fs * 0.16f;
+    float totalW = 0.0f;
+    for (const char* p = name; *p; p++) {
+        char ch[2] = { *p, '\0' };
+        totalW += TextWidth(ch, fs) + tracking;
+    }
+    totalW -= tracking;
+    if (totalW > W * 0.86f) { // long names shrink to fit instead of clipping
+        const float k = W * 0.86f / totalW;
+        fs *= k;
+        totalW = W * 0.86f;
+    }
+    const float track = fs * 0.16f;
+    // Soft dark backing so the title reads over bright sky and snow alike;
+    // in the White theme it stays a translucent parchment band.
+    const float bandH = fs * 1.9f;
+    dl->AddRectFilled(ImVec2(cx - totalW * 0.5f - fs * 1.4f, cy - bandH * 0.5f),
+                      ImVec2(cx + totalW * 0.5f + fs * 1.4f, cy + bandH * 0.5f),
+                      ThemePill(fade, GlyphThemeWhite() ? 120 : 105), bandH * 0.5f);
+    float x = cx - totalW * 0.5f;
+    const ImU32 ink = ThemeInk(fade);
+    for (const char* p = name; *p; p++) {
+        char ch[2] = { *p, '\0' };
+        const float w = TextWidth(ch, fs);
+        DrawTextCentered(dl, ch, ImVec2(x + w * 0.5f, cy), fs, ink);
+        x += w + track;
+    }
+    // Gold rules with a centre diamond under the title.
+    const float ruleY = cy + fs * 0.72f;
+    const float ruleHalf = totalW * 0.32f;
+    const float gap = fs * 0.34f;
+    dl->AddLine(ImVec2(cx - ruleHalf, ruleY), ImVec2(cx - gap, ruleY), ThemeGold(fade * 0.9f),
+                fmaxf(1.0f, H * 0.0016f));
+    dl->AddLine(ImVec2(cx + gap, ruleY), ImVec2(cx + ruleHalf, ruleY), ThemeGold(fade * 0.9f),
+                fmaxf(1.0f, H * 0.0016f));
+    const float d = fs * 0.14f;
+    dl->AddQuadFilled(ImVec2(cx, ruleY - d), ImVec2(cx + d, ruleY), ImVec2(cx, ruleY + d),
+                      ImVec2(cx - d, ruleY), ThemeGold(fade));
 }
 
 // ---- Quick-select size slider -------------------------------------------------
@@ -1656,7 +2108,9 @@ void DrawQuickSizeSlider(ImDrawList* dl, ImVec2 vpPos, float W, float H, float s
 
 void RemakeControlsOverlay_Draw() {
     DrawHudRemakeLayout();
+    DrawSongsCapsuleEveryLayout();
     DrawParchmentMinimap();
+    DrawLocationName();
     DrawCornerItem(); // drawn before the carousel: the carousel's darkening passes over it
     DrawNaviIcon();
     DrawHudButtons();
@@ -1779,7 +2233,7 @@ void RemakeControlsOverlay_Draw() {
         if (rname[0] != '\0') {
             DrawTextCentered(dl, rname, ImVec2(rcx, rcy - H * 0.01f), H * 0.056f, IM_COL32(255, 255, 255, fadeR));
         }
-        DrawTextCentered(dl, "Tap an item, or slide across the ring", ImVec2(rcx, rcy + H * 0.06f), H * 0.03f,
+        DrawTextCentered(dl, "Tap item to use  |  Slide to select", ImVec2(rcx, rcy + H * 0.06f), H * 0.03f,
                          IM_COL32(230, 215, 170, (int)(210.0f * sFade)));
         DrawQuickSizeSlider(dl, vp->Pos, W, H, quickScale);
         return;
@@ -1960,7 +2414,7 @@ void RemakeControlsOverlay_Draw() {
     // Hint "Select" with prev/next arrows and the buttons bound to the
     // C-Left/C-Right carriers that pick the item (LB/RB by default).
     {
-        const char* label = "Select";
+        const char* label = "Stick / Select";
         const float fs = H * 0.028f;
         const float r = H * 0.014f;
         const float gap = H * 0.012f;
@@ -1995,7 +2449,11 @@ void RemakeControlsOverlay_Draw() {
     {
         const char* modeNames[2] = { "Default", "By Type" };
         const char* label = modeNames[sortByType ? 1 : 0];
-        const char* hint = "Sort";
+        char hintBuf[64]; char useKey[16], cancelKey[16];
+        snprintf(useKey, sizeof(useKey), "%s", BindingLabel(BTN_CUP, ButtonFamily(), "ZR"));
+        snprintf(cancelKey, sizeof(cancelKey), "%s", BindingLabel(BTN_B, ButtonFamily(), "B"));
+        snprintf(hintBuf, sizeof(hintBuf), "%s Use | %s Cancel | Sort", useKey, cancelKey);
+        const char* hint = hintBuf;
         const float fs = H * 0.028f;
         const float r = H * 0.014f;
         const float dotR = H * 0.0045f;
@@ -2022,11 +2480,11 @@ void RemakeControlsOverlay_Draw() {
         x += hintW + gap;
         const ImVec2 kc(x + r, y);
         dl->AddCircleFilled(kc, r, IM_COL32(255, 255, 255, (int)(235.0f * sFade)), 24);
-        // Sort is triggered by the B action, so its key follows the B
+        // Sort is triggered by the jump carrier, so its key follows that
         // binding: the touch slot carrying SwordB on touch, the live
         // gamepad/keyboard binding otherwise, static preset with Auto off.
         char sortKey[16];
-        snprintf(sortKey, sizeof(sortKey), "%s", BindingLabel(BTN_B, ButtonFamily(), "X"));
+        snprintf(sortKey, sizeof(sortKey), "%s", BindingLabel(BTN_CDOWN, ButtonFamily(), "Y"));
         if (HudIconsFollowBinding() && TouchHud_IsActive()) {
             const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
             static const char* names[TouchHud::BindingCount] = { "A", "X", "LB", "Y", "D-Right", "C-Up", "LT", "B",
@@ -2620,7 +3078,11 @@ void DrawHudButtons() {
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
-    if (paused || !HudRemake_HideAB()) {
+    // One guide owner in pause: Tabbed/Glass footers own A/B/Start there,
+    // so the HUD badges stay off instead of doubling the same verbs.
+    const bool pauseOwnsGuide =
+        paused && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+    if (!pauseOwnsGuide && (paused || !HudRemake_HideAB())) {
         DrawHudSlot(sHudB, 0, style, paused);
         DrawHudSlot(sHudA, 1, style, paused);
     }
@@ -2641,7 +3103,7 @@ void DrawHudButtons() {
                         (float)slot.alpha / 255.0f);
         }
     }
-    if (paused) {
+    if (paused && !pauseOwnsGuide) {
         DrawHudSlot(sHudStart, 2, style, true);
     }
 }
@@ -2662,8 +3124,25 @@ extern "C" int RemakeHud_IconsActive(void) {
 // other C surfaces (Glass/tabbed chips and footers, assign chips, song
 // menu). Auto on: live binding, "?" when unbound. Auto off: static
 // preset. The returned pointer may be a shared buffer: copy it at once.
+struct BindingConflictLine { char text[96]; };
+int CollectBindingConflicts(BindingConflictLine* conflicts, int maxConflicts);
 extern "C" const char* RemakeHud_BindingLabel(int mask, const char* fallback) {
     return BindingLabel(mask, ButtonFamily(), fallback);
+}
+
+extern "C" int RemakeHud_BindingConflictSummary(char* buf, int bufSize) {
+    BindingConflictLine conflicts[8];
+    const int count = CollectBindingConflicts(conflicts, 8);
+    if (buf != nullptr && bufSize > 0) {
+        if (count == 0) {
+            snprintf(buf, (size_t)bufSize, "Auto HUD %s | no conflicts", HudIconsFollowBinding() ? "ON" : "OFF");
+        } else if (count == 1) {
+            snprintf(buf, (size_t)bufSize, "%s", conflicts[0].text);
+        } else {
+            snprintf(buf, (size_t)bufSize, "%s (+%d)", conflicts[0].text, count - 1);
+        }
+    }
+    return count;
 }
 
 // Label for an ocarina note (0 D4 .. 4 D5) in the preset that is really
@@ -2827,6 +3306,42 @@ extern "C" void RemakeHud_BeginFrame(void) {
     sIconPublished = std::chrono::steady_clock::now();
 }
 
+int CollectBindingConflicts(BindingConflictLine* conflicts, int maxConflicts) {
+    static const struct { int mask; const char* name; } kActions[] = {
+        { BTN_A, "A" }, { BTN_B, "B" }, { BTN_CLEFT, "C-Left" }, { BTN_CRIGHT, "C-Right" },
+        { BTN_CUP, "C-Up" }, { BTN_CDOWN, "C-Down" }, { BTN_L, "L" }, { BTN_R, "R" },
+        { BTN_Z, "Z" }, { BTN_START, "Start" },
+        { BTN_DUP, "D-Up" }, { BTN_DDOWN, "D-Down" }, { BTN_DLEFT, "D-Left" }, { BTN_DRIGHT, "D-Right" },
+        { BTN_CUSTOM_SHOW_OCARINA_SONGS, "Show Ocarina Songs" },
+        { BTN_CUSTOM_JUMP, "Manual Jump" }, { BTN_CUSTOM_MAP, "Map" },
+    };
+    constexpr int kActionCount = (int)(sizeof(kActions) / sizeof(kActions[0]));
+    PhysicalKey keys[kActionCount][8];
+    int keyCounts[kActionCount];
+    const int family = ButtonFamily();
+    for (int i = 0; i < kActionCount; i++) {
+        keyCounts[i] = CollectPhysicalKeys((CONTROLLERBUTTONS_T)kActions[i].mask, family, keys[i], 8);
+    }
+    int conflictCount = 0;
+    for (int i = 0; i < kActionCount && conflictCount < maxConflicts; i++) {
+        for (int j = i + 1; j < kActionCount && conflictCount < maxConflicts; j++) {
+            for (int a = 0; a < keyCounts[i]; a++) {
+                bool shared = false;
+                for (int b = 0; b < keyCounts[j]; b++) {
+                    if (strcmp(keys[i][a].id, keys[j][b].id) == 0) shared = true;
+                }
+                if (shared) {
+                    snprintf(conflicts[conflictCount].text, sizeof(conflicts[0].text),
+                             "Conflict: %s and %s both use %s", kActions[i].name, kActions[j].name,
+                             keys[i][a].name);
+                    conflictCount++;
+                }
+            }
+        }
+    }
+    return conflictCount;
+}
+
 // Live preview for Settings > Controls > Button Icons. Deliberately
 // short: diamond + three readable lines (style/theme, B and C-Left as
 // they resolve now, Auto state/conflicts). The old preview stacked
@@ -2835,41 +3350,8 @@ extern "C" void RemakeHud_BeginFrame(void) {
 void RemakeHud_DrawIconPreview() {
     const int family = ButtonFamily();
     const bool follow = HudIconsFollowBinding();
-    struct ConflictLine { char text[96]; };
-    ConflictLine conflicts[8];
-    int conflictCount = 0;
-    {
-        static const struct { int mask; const char* name; } kActions[] = {
-            { BTN_A, "A" }, { BTN_B, "B" }, { BTN_CLEFT, "C-Left" }, { BTN_CRIGHT, "C-Right" },
-            { BTN_CUP, "C-Up" }, { BTN_CDOWN, "C-Down" }, { BTN_L, "L" }, { BTN_R, "R" },
-            { BTN_Z, "Z" }, { BTN_START, "Start" },
-            { BTN_DUP, "D-Up" }, { BTN_DDOWN, "D-Down" }, { BTN_DLEFT, "D-Left" }, { BTN_DRIGHT, "D-Right" },
-            { BTN_CUSTOM_SHOW_OCARINA_SONGS, "Show Ocarina Songs" },
-            { BTN_CUSTOM_JUMP, "Manual Jump" },
-        };
-        constexpr int kActionCount = (int)(sizeof(kActions) / sizeof(kActions[0]));
-        PhysicalKey keys[kActionCount][8];
-        int keyCounts[kActionCount];
-        for (int i = 0; i < kActionCount; i++) {
-            keyCounts[i] = CollectPhysicalKeys((CONTROLLERBUTTONS_T)kActions[i].mask, family, keys[i], 8);
-        }
-        for (int i = 0; i < kActionCount && conflictCount < 8; i++) {
-            for (int j = i + 1; j < kActionCount && conflictCount < 8; j++) {
-                for (int a = 0; a < keyCounts[i]; a++) {
-                    bool shared = false;
-                    for (int b = 0; b < keyCounts[j]; b++) {
-                        if (strcmp(keys[i][a].id, keys[j][b].id) == 0) shared = true;
-                    }
-                    if (shared) {
-                        snprintf(conflicts[conflictCount].text, sizeof(conflicts[0].text),
-                                 "Conflict: %s and %s both use %s", kActions[i].name, kActions[j].name,
-                                 keys[i][a].name);
-                        conflictCount++;
-                    }
-                }
-            }
-        }
-    }
+    BindingConflictLine conflicts[8];
+    const int conflictCount = CollectBindingConflicts(conflicts, 8);
     const float lineH = ImGui::GetTextLineHeightWithSpacing();
     float avail = ImGui::GetContentRegionAvail().x;
     if (avail < 220.0f) avail = 220.0f;

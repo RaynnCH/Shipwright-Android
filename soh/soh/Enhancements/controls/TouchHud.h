@@ -49,6 +49,14 @@ void TouchMenu_ClearPointers(void);
 void TouchMenu_QueueAction(int action);
 int TouchMenu_PollAction(void);
 int TouchMenu_BackPressed(void);
+// L3 Songs capsule + song menu touch bridge. The capsule is drawn by the
+// native overlay, but on Android the Java touch view sits above the SDL
+// surface and owns every finger, so ImGui mouse clicks never arrive there.
+// Native publishes the capsule hit rect (normalized 0..1) and whether the
+// song menu is open; Java forwards taps inside the rect (and every tap
+// while the menu is open) through TouchMenu_Pointer for the menu to drain.
+void TouchHud_SetSongsTouchRect(float x, float y, float w, float h, int visible, int menuOpen);
+int TouchHud_SongsTouchRect(float* out); // out[6]: visible, x, y, w, h, menuOpen
 #ifdef __cplusplus
 }
 #endif

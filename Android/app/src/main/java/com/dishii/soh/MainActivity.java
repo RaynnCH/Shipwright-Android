@@ -1066,6 +1066,7 @@ public class MainActivity extends SDLActivity{
     native int integratedTouchState();
     native int[] integratedTouchRing();
     native void integratedRingSelect(int index);
+    native void integratedRingUse();
     native void integratedQuickSelectSize(int percent, boolean commit);
     native int[] integratedTouchBindings(int mode);
     native void integratedTouchButton(int mask, boolean down);
@@ -1076,6 +1077,7 @@ public class MainActivity extends SDLActivity{
     // chrome action (1 Back, 2 OK), and system Back routing (true = menu handled it).
     native void integratedTouchPointer(float x, float y, int phase, int pointerId);
     native void integratedTouchMenuAction(int action);
+    native float[] integratedSongsTouch();
     native boolean integratedBackPressed();
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {

@@ -45,6 +45,8 @@ std::atomic<int> pendingUtility{0};
 std::atomic<int> pendingUtilityFrames{0};
 std::atomic<bool> pendingUtilitySeenPause{false};
 std::atomic<int> stickX{0}, stickY{0};
+std::atomic<float> songsRectX{0}, songsRectY{0}, songsRectW{0}, songsRectH{0};
+std::atomic<bool> songsRectVisible{false}, songsMenuOpen{false};
 std::atomic<int> rightX{0}, rightY{0};
 std::mutex layoutMutex;
 std::array<TouchHud::Anchor, 10> anchors;
@@ -405,6 +407,9 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_dishii_soh_MainActivity_integrat
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedRingSelect(JNIEnv*, jobject, jint index) {
     RemakeControls_TouchSelect(index);
 }
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedRingUse(JNIEnv*, jobject) {
+    RemakeControls_TouchUseFocused();
+}
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedQuickSelectSize(JNIEnv*, jobject,
                                                                                              jint percent,
                                                                                              jboolean commit) {
@@ -433,6 +438,13 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchMenuAction(JNIEnv*, jobject, jint action) {
     TouchMenu_QueueAction(action);
 }
+extern "C" JNIEXPORT jfloatArray JNICALL Java_com_dishii_soh_MainActivity_integratedSongsTouch(JNIEnv* env, jobject) {
+    float values[6] = {0, 0, 0, 0, 0, 0};
+    TouchHud_SongsTouchRect(values);
+    const auto result = env->NewFloatArray(6);
+    if (result) env->SetFloatArrayRegion(result, 0, 6, values);
+    return result;
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integratedBackPressed(JNIEnv*, jobject) {
     return TouchMenu_BackPressed() != 0;
 }
@@ -450,6 +462,19 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
     TouchHud_SetLayout(data.data(), data.size(), visible, useNaviIcon);
 }
 #endif
+extern "C" void TouchHud_SetSongsTouchRect(float x, float y, float w, float h, int visible, int menuOpen) {
+    songsRectX = x; songsRectY = y; songsRectW = w; songsRectH = h;
+    songsRectVisible = visible != 0;
+    songsMenuOpen = menuOpen != 0;
+}
+extern "C" int TouchHud_SongsTouchRect(float* out) {
+    if (!out) return 0;
+    out[0] = songsRectVisible.load() ? 1.0f : 0.0f;
+    out[1] = songsRectX.load(); out[2] = songsRectY.load();
+    out[3] = songsRectW.load(); out[4] = songsRectH.load();
+    out[5] = songsMenuOpen.load() ? 1.0f : 0.0f;
+    return songsRectVisible.load() || songsMenuOpen.load();
+}
 extern "C" int TouchHud_NaviUtilityIcon() { return TouchHud_IsActive() && naviUtilityIcon; }
 extern "C" void TouchHud_SetRegularHudVisible(int visible) {
     if (regularHudVisible.exchange(visible != 0) != (visible != 0)) ResetGameplay();
@@ -525,4 +550,6 @@ extern "C" void TouchMenu_ClearPointers() { }
 extern "C" void TouchMenu_QueueAction(int) { }
 extern "C" int TouchMenu_PollAction() { return 0; }
 extern "C" int TouchMenu_BackPressed() { return 0; }
+extern "C" void TouchHud_SetSongsTouchRect(float, float, float, float, int, int) { }
+extern "C" int TouchHud_SongsTouchRect(float*) { return 0; }
 #endif

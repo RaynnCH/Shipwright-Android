@@ -62,6 +62,86 @@ extern "C" int HudRemake_ZrTag(void) {
 extern "C" int HudRemake_MinimapAlways(void) {
     return HudRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
 }
+
+// Map Remake package: cyan minimap in a gold hairline frame, cinematic
+// location name, dungeon/warp icons and dark unexplored areas on the pause
+// map, a small sun/moon clock compass and a Navi story marker. Every part
+// has its own toggle (Settings > ReDemake > Map Remake) and the master
+// toggle returns the whole map to vanilla. It rides on HUD Remake mode or
+// the ReDemake button style, like the parchment minimap frame before it, so
+// a plain vanilla HUD never sees it.
+extern "C" int MapRemake_IsEnabled(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMode"), 1) &&
+           (HudRemake_IsEnabled() || CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4);
+}
+extern "C" int MapRemake_MinimapOn(void) {
+    return MapRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimap"), 1);
+}
+extern "C" int MapRemake_LocationNameOn(void) {
+    return MapRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeLocationName"), 1);
+}
+extern "C" int MapRemake_PauseIconsOn(void) {
+    return MapRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("MapRemakePauseIcons"), 1);
+}
+extern "C" int MapRemake_UnexploredDarkOn(void) {
+    return MapRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeUnexploredDark"), 1);
+}
+extern "C" int MapRemake_NaviMarkerOn(void) {
+    return MapRemake_IsEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeNaviMarker"), 1);
+}
+extern "C" int MapRemake_MinimapAlpha(int baseAlpha) {
+    if (!MapRemake_MinimapOn()) {
+        return baseAlpha;
+    }
+    int opacity = CVarGetInteger(CVAR_ENHANCEMENT("MapRemakeMinimapOpacity"), 85);
+    opacity = opacity < 20 ? 20 : (opacity > 100 ? 100 : opacity);
+    return baseAlpha * opacity / 100;
+}
+extern "C" int MapRemake_MinimapDisabled(void) {
+    return WREG(31) != 0; // R_MINIMAP_DISABLED
+}
+// Story objective area (worldMapArea index), from the same vanilla progress
+// flags the Quest Log reads: stones, songs and medallions. Temples that can
+// be done in any order point at the first one still missing.
+extern "C" int MapRemake_NaviTargetArea(void) {
+    if (IS_RANDO || gSaveContext.gameMode != GAMEMODE_NORMAL) {
+        return -1;
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_KOKIRI_EMERALD) && !LINK_IS_ADULT) {
+        return 4; // Kokiri Forest (Great Deku Tree)
+    }
+    if (!LINK_IS_ADULT) {
+        if (!CHECK_QUEST_ITEM(QUEST_SONG_LULLABY)) {
+            return 14; // Market (Hyrule Castle)
+        }
+        if (!CHECK_QUEST_ITEM(QUEST_GORON_RUBY)) {
+            return 16; // Death Mountain Trail (Dodongo's Cavern)
+        }
+        if (!CHECK_QUEST_ITEM(QUEST_ZORA_SAPPHIRE)) {
+            return 7; // Zora's Domain (Jabu-Jabu)
+        }
+        return 14; // Market (Temple of Time)
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_FOREST)) {
+        return 5; // Sacred Forest Meadow
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_FIRE)) {
+        return 17; // Death Mountain Crater
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_WATER)) {
+        return 6; // Lake Hylia
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_SHADOW)) {
+        return 2; // Graveyard
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_SPIRIT)) {
+        return 11; // Desert Colossus
+    }
+    if (!CHECK_QUEST_ITEM(QUEST_MEDALLION_LIGHT)) {
+        return 14; // Market (Temple of Time)
+    }
+    return 21; // Ganon's Castle
+}
 extern "C" int HudRemake_ShowContextPrompt(int action) {
     if (!HudRemake_IsEnabled() || !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeContextPrompt"), 1)) {
         return 0;
@@ -187,6 +267,15 @@ bool RemakeControls_IsSortByType() {
     return CVarGetInteger(CVAR_REMAKE_SORT_NAME, 0) != 0;
 }
 
+extern "C" int RemakeControls_SortByType(void) {
+    return RemakeControls_IsSortByType() ? 1 : 0;
+}
+
+extern "C" int RemakeControls_ToggleSortByType(void) {
+    CVarSetInteger(CVAR_REMAKE_SORT_NAME, RemakeControls_IsSortByType() ? 0 : 1);
+    return RemakeControls_SortByType();
+}
+
 // Items usable at the current age, in carousel order. On ties, slot order applies.
 int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots) {
     int count = 0;
@@ -199,7 +288,12 @@ int RemakeControls_GetCarouselSlots(int* outSlots, int maxSlots) {
                 pinned = true;
             }
         }
-        if (!pinned && IsSlotUsableForCurrentAge(s)) {
+        const bool onHorse = gPlayState != nullptr && GET_PLAYER(gPlayState) != nullptr &&
+                             (GET_PLAYER(gPlayState)->stateFlags1 & PLAYER_STATE1_ON_HORSE) != 0;
+        const u8 item = gSaveContext.inventory.items[s];
+        const bool horseItem = item == ITEM_BOW || item == ITEM_BOW_ARROW_FIRE || item == ITEM_BOW_ARROW_ICE ||
+                               item == ITEM_BOW_ARROW_LIGHT;
+        if (!pinned && IsSlotUsableForCurrentAge(s) && (!onHorse || horseItem)) {
             outSlots[count++] = s;
         }
     }
@@ -282,6 +376,11 @@ static void ValidateFocusedItem(PlayState* play) {
 // Releasing both closes the carousel and the game resumes.
 static bool sCarouselOpen = false;
 static std::atomic<int> sTouchSelect{ -1 };
+static std::atomic<bool> sTouchUse{ false };
+static int sOpenFocusSlot = -1;
+static bool sCancelSuppress = false;
+static int sStickDir = 0;
+static u32 sStickNextFrame = 0;
 // Pending slider value from the Android overlay (percent), -1 = none; bit 16 = commit (save).
 static std::atomic<int> sTouchSize{ -1 };
 
@@ -303,6 +402,7 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     if (!CVAR_REMAKE_CONTROLS_VALUE || isPaused || !CanUseCarousel(play)) {
         sCarouselOpen = false;
         sTouchSelect = -1;
+        sCancelSuppress = false;
         return 0;
     }
 
@@ -315,6 +415,10 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     const bool nextPress = CHECK_BTN_ANY(input->press.button, BTN_CRIGHT) ||
                            (sCarouselOpen && CHECK_BTN_ANY(input->press.button, BTN_DRIGHT));
     const bool held = CHECK_BTN_ANY(input->cur.button, BTN_CLEFT | BTN_CRIGHT);
+    if (sCancelSuppress) {
+        if (!held) sCancelSuppress = false;
+        return 0;
+    }
 
     // The press that opens the carousel only opens it: the focused item stays the same. Later presses change it.
     bool justOpened = false;
@@ -325,6 +429,8 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
         sCarouselOpen = true;
         justOpened = true;
         ValidateFocusedItem(play); // ensures a focused item already on first open
+        sOpenFocusSlot = gSaveContext.equips.cButtonSlots[0];
+        sStickDir = 0;
     }
 
     if (!held) {
@@ -332,8 +438,20 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
         return 0;
     }
 
-    // Y (arrives as B) toggles the sort. The focused item stays the same; only the strip order changes.
-    if (CHECK_BTN_ANY(input->press.button, BTN_B)) {
+    // B cancels and restores the item focused when the carousel opened.
+    if (!justOpened && CHECK_BTN_ANY(input->press.button, BTN_B)) {
+        if (sOpenFocusSlot >= 0 && gSaveContext.equips.cButtonSlots[0] != sOpenFocusSlot) {
+            ItemAssign_Assign(play, 0, gSaveContext.inventory.items[sOpenFocusSlot], sOpenFocusSlot);
+            func_80083108(play);
+        }
+        sCarouselOpen = false;
+        sCancelSuppress = held;
+        sTouchSelect = -1;
+        PlayCarouselCursorSound();
+        return 0;
+    }
+    // Jump carrier (Y by default) toggles sort; B is cancel, never sort.
+    if (CHECK_BTN_ANY(input->press.button, BTN_CDOWN)) {
         CVarSetInteger(CVAR_REMAKE_SORT_NAME, RemakeControls_IsSortByType() ? 0 : 1);
         PlayCarouselCursorSound();
     }
@@ -351,12 +469,17 @@ extern "C" s32 RemakeControls_UpdateCarousel(PlayState* play, s32 isPaused) {
     }
 
     if (prevPress) {
-        if (CycleFocusedItem(play, -1)) {
-            PlayCarouselCursorSound();
-        }
+        if (CycleFocusedItem(play, -1)) PlayCarouselCursorSound();
     } else if (nextPress) {
-        if (CycleFocusedItem(play, 1)) {
-            PlayCarouselCursorSound();
+        if (CycleFocusedItem(play, 1)) PlayCarouselCursorSound();
+    } else {
+        const int dir = input->cur.stick_x < -42 ? -1 : input->cur.stick_x > 42 ? 1 : 0;
+        if (dir == 0) {
+            sStickDir = 0;
+        } else if (dir != sStickDir || play->gameplayFrames >= sStickNextFrame) {
+            if (CycleFocusedItem(play, dir)) PlayCarouselCursorSound();
+            sStickNextFrame = play->gameplayFrames + (dir != sStickDir ? 18 : 7);
+            sStickDir = dir;
         }
     }
     return 1;
@@ -382,6 +505,9 @@ void RemakeControls_GetRingInfo(int* count, int* sel) {
 
 void RemakeControls_TouchSelect(int index) {
     sTouchSelect = index;
+}
+void RemakeControls_TouchUseFocused() {
+    sTouchUse = true;
 }
 
 static int ClampQuickSizePercent(int percent) {
@@ -471,8 +597,9 @@ extern "C" void RemakeControls_ModifyPlayerInput(Input* input) {
         sJumpPressFrame = gPlayState->gameplayFrames;
     }
 
-    const bool useHeld = CHECK_BTN_ANY(input->cur.button, BTN_CUP);
-    const bool usePress = CHECK_BTN_ANY(input->press.button, BTN_CUP);
+    const bool touchUse = sTouchUse.exchange(false);
+    const bool useHeld = CHECK_BTN_ANY(input->cur.button, BTN_CUP) || touchUse;
+    const bool usePress = CHECK_BTN_ANY(input->press.button, BTN_CUP) || touchUse;
 
     // D-Pad up calls Navi: the original game uses C-up for that, so it becomes a plain C-up.
     const bool naviHeld = CHECK_BTN_ANY(input->cur.button, BTN_DUP);
