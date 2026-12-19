@@ -1173,7 +1173,7 @@ void SohMenu::AddMenuSettings() {
                         ImVec2(pos.x + bh * 1.02f, pos.y + (bh - ts.y) * 0.5f),
                         white ? IM_COL32(52, 42, 26, a) : IM_COL32(246, 240, 220, a), label);
             ImGui::Dummy(ImVec2(bw, bh + 6.0f));
-            ImGui::TextWrapped("In game it sits at the right middle while the ocarina is out, in every "
+            ImGui::TextWrapped("In game it sits in a clear zone per touch layout (Classic right-middle, integrated layouts top-centre) while the ocarina is out, in every "
                                "touch layout. Tap it to open/close the song list; selecting a learned song "
                                "performs it for real.");
         })
@@ -1203,13 +1203,13 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
         .Options(IntSliderOptions().Min(4).Max(96).DefaultValue(90).Format("%d%%").ShowButtons(true).Tooltip(
-            "Horizontal position. Default 90% (right middle, clear of the SoH N64 layout)."));
+            "Horizontal position. At the 90/38 default each touch layout uses its own clear anchor: Classic right-middle, N64/GameCube/Modern/ReDemake top-centre."));
     AddWidget(path, "Show Ocarina Songs Button Y", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
         .Options(IntSliderOptions().Min(6).Max(94).DefaultValue(38).Format("%d%%").ShowButtons(true).Tooltip(
-            "Vertical position. Default 38% (right middle, above the face buttons)."));
+            "Vertical position. Moving X or Y away from 90/38 pins the capsule exactly where you put it in every layout."));
     AddWidget(path, "Show Ocarina Songs Button Size", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"))
         .RaceDisable(false)

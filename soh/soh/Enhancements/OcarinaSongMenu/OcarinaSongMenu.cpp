@@ -140,6 +140,7 @@ bool sTapPending = false;
 float sTapX = 0.0f, sTapY = 0.0f;
 int sPrevButtons = 0;
 int sPrevStickDir = 0;
+int sPrevStickDirY = 0;
 
 bool IsSongLearned(const SongInfo& s) {
     return CHECK_QUEST_ITEM(s.questItem);
@@ -615,9 +616,8 @@ void DrawMenu() {
     // panel is open and while a song performs, so humming cannot clash.
     const float footFs = H * 0.021f;
     char foot[224];
-    char aLabel[16], zLabel[16], bLabel[16], songsLabel[16];
+    char aLabel[16], bLabel[16], songsLabel[16];
     snprintf(aLabel, sizeof(aLabel), "%s", RemakeHud_BindingLabel(BTN_A, "A"));
-    snprintf(zLabel, sizeof(zLabel), "%s", RemakeHud_BindingLabel(BTN_Z, "LT"));
     snprintf(bLabel, sizeof(bLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
     snprintf(songsLabel, sizeof(songsLabel), "%s",
              RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
@@ -625,17 +625,17 @@ void DrawMenu() {
         snprintf(foot, sizeof(foot), "Playing...  |  %s cancel  |  %s close%s", songsLabel, bLabel,
                  CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
     } else {
-        snprintf(foot, sizeof(foot), "D-pad choose  |  %s/%s or tap: play  |  %s/%s close%s", aLabel, zLabel,
+        snprintf(foot, sizeof(foot), "Arrows choose  |  %s or tap: play  |  %s/%s close%s", aLabel,
                  bLabel, songsLabel,
                  CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
     }
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
-    // Tap/click outside the panel closes (the capsule tap is handled before
-    // this and never reaches here). The opening click itself is ignored.
-    if (!performing && ImGui::GetFrameCount() > sOpenedFrame + 1 &&
-        ((clicked && (io.MousePos.x < pMin.x || io.MousePos.x > pMax.x || io.MousePos.y < pMin.y ||
-                      io.MousePos.y > pMax.y)) ||
-         (tapped && (tapPos.x < pMin.x || tapPos.x > pMax.x || tapPos.y < pMin.y || tapPos.y > pMax.y)))) {
+    // Mouse click outside the panel closes (desktop). Touch taps outside
+    // the panel belong to the layout controls (D-pad/A/B navigation) and
+    // never reach here; B, L3 or the capsule closes on touch.
+    if (!performing && ImGui::GetFrameCount() > sOpenedFrame + 1 && clicked &&
+        (io.MousePos.x < pMin.x || io.MousePos.x > pMax.x || io.MousePos.y < pMin.y ||
+         io.MousePos.y > pMax.y)) {
         CloseMenu();
     }
     sTapPending = false;
@@ -658,6 +658,7 @@ void OcarinaSongMenuWindow::DrawElement() {
         std::dynamic_pointer_cast<LUS::ControlDeck>(Ship::Context::GetRawInstance()->GetControlDeck())->GetPads();
     int cur = 0;
     int stickDir = 0;
+    int stickDirY = 0;
     if (pads != nullptr) {
         cur = pads[0].button;
         // Touch buttons (Android touch HUD) are merged into the game's input in padmgr.c, not into the control
@@ -666,15 +667,22 @@ void OcarinaSongMenuWindow::DrawElement() {
             cur |= gPlayState->state.input[0].cur.button;
         }
         int stickX = pads[0].stick_x;
+        int stickY = pads[0].stick_y;
         if (gPlayState != nullptr && std::abs(gPlayState->state.input[0].cur.stick_x) > std::abs(stickX)) {
             stickX = gPlayState->state.input[0].cur.stick_x;
         }
+        if (gPlayState != nullptr && std::abs(gPlayState->state.input[0].cur.stick_y) > std::abs(stickY)) {
+            stickY = gPlayState->state.input[0].cur.stick_y;
+        }
         stickDir = (stickX > 40) - (stickX < -40);
+        stickDirY = (stickY > 40) - (stickY < -40); // N64 stick Y is up-positive
     }
     int pressed = cur & ~sPrevButtons;
     int stickPressed = (stickDir != 0 && stickDir != sPrevStickDir) ? stickDir : 0;
+    int stickPressedY = (stickDirY != 0 && stickDirY != sPrevStickDirY) ? stickDirY : 0;
     sPrevButtons = cur;
     sPrevStickDir = stickDir;
+    sPrevStickDirY = stickDirY;
 
     // ---- Só funciona com a opção ligada, em gameplay e com a Ocarina ativa ----
     bool enabled = CVarGetInteger(CVAR_OCA_MENU_NAME, 1) != 0 &&
@@ -776,11 +784,14 @@ void OcarinaSongMenuWindow::DrawElement() {
         return;
     }
     if (!IsPerforming()) {
-        if (pressed & BTN_DDOWN) {
+        // Arrows (D-pad or stick, both axes) choose; A/OK or a tap on the
+        // row performs; B or the Show Songs binding (L3) closes. Note
+        // input is paused while open, so D-pad Up sounds no D5 here.
+        if ((pressed & BTN_DDOWN) || stickPressedY < 0) {
             sSel = (sSel + 2) % kSongCount; // next row in the two-column list
         }
-        if (pressed & BTN_DUP) {
-            sSel = (sSel + kSongCount - 2) % kSongCount; // input is paused: no D5 note sounds
+        if ((pressed & BTN_DUP) || stickPressedY > 0) {
+            sSel = (sSel + kSongCount - 2) % kSongCount;
         }
         if ((pressed & kBtnNext) || stickPressed > 0) {
             sSel = (sSel + 1) % kSongCount;

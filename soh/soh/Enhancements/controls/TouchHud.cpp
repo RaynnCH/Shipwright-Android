@@ -116,7 +116,6 @@ bool OcarinaPlaying() {
            (GET_PLAYER(gPlayState)->stateFlags2 & PLAYER_STATE2_OCARINA_PLAYING);
 }
 extern "C" int RemakeControls_IsEnabled(void);
-extern "C" int HudRemake_HideAB(void);
 extern "C" int HudRemake_ShowContextPrompt(int action);
 void Init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameFrameUpdate>([] {
@@ -167,11 +166,12 @@ void Init() {
         if (RemakeControls_IsEnabled()) {
             next |= 1 << 17;
         }
-        // Bits 23/24/28: HUD Remake hides every ABXY touch visual, prompt
-        // or not; the prompt pill is the only prompt. Touch areas stay.
-        if (HudRemake_HideAB() && gPlayState != nullptr && gPlayState->pauseCtx.state == 0) {
-            next |= (1 << 23) | (1 << 24) | (1 << 28);
-        }
+        // Hide Vanilla A/B is a HUD/UI option only: it suppresses the
+        // vanilla A/B circles and sword icon in the game HUD, never the
+        // touch controls. ABXY, D-pad and shoulder touch buttons stay
+        // drawn in every layout (Classic/N64/GameCube/Modern/ReDemake);
+        // hiding them left gameplay with invisible-but-tappable buttons.
+        // Bits 23/24/28 are retired and must stay clear.
         // Bits 25-27: HUD glyph family for touch labels (0 original,
         // 1 Xbox, 2 PlayStation, 3 Switch, 4 ReDemake light keys).
         {

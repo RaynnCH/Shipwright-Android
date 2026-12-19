@@ -1260,8 +1260,10 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     const float w = pad * 2.0f + r * 2.0f + gap + TextWidth(main, fs) + gap * 1.6f + TextWidth(sub, fs * 0.86f) +
                     gap * 1.6f + r * 2.0f + gap + TextWidth("Back", fs);
     const float cx = vp->Pos.x + W * 0.5f;
-    // Above the touch Back/Start bar, never stacked over it.
-    const float cy = vp->Pos.y + H * (TouchHud_IsActive() ? 0.852f : 0.93f);
+    // Above every layout's Back/Start/Settings footer, never stacked over
+    // it (Classic included: TouchHud_IsActive is false there, which used
+    // to drop this pill right onto its Back/Start buttons).
+    const float cy = vp->Pos.y + H * 0.852f;
     const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
     DrawElegantPill(dl, mn, mx, h * 0.5f, alpha, GlyphThemeWhite() ? 225 : 200);
     const ImU32 ink = ThemeInk(alpha);
@@ -1377,8 +1379,21 @@ bool DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float 
     }
     const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95) / 100.0f;
     const float sizeScale = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"), 100) / 100.0f;
-    const float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 90) / 100.0f;
-    const float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 38) / 100.0f;
+    float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 90) / 100.0f;
+    float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 38) / 100.0f;
+    // One fixed right-middle anchor collided with a different control in
+    // every integrated layout (N64 C-up, Modern R, ReDemake RB, GameCube
+    // look arrows). Until the user moves it (X/Y still at the legacy
+    // 90/38 default, which Reset also restores), each layout gets its own
+    // clear zone: Classic keeps right-middle, the integrated layouts use
+    // top-centre, clear of hearts, triggers, D-pad and face clusters.
+    if (px == 0.90f && py == 0.38f) {
+        const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+        if (touchStyle >= 1 && touchStyle <= 4) {
+            px = 0.50f;
+            py = 0.145f;
+        }
+    }
     const float bh = H * 0.088f * sizeScale;
     char label[32];
     char bindLabel[16];

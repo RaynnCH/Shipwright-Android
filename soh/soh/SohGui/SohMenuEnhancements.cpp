@@ -2461,8 +2461,8 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Hides the vanilla A and B circles and the sword icon. The touch buttons themselves stay usable; "
-            "only the drawn HUD circles are hidden."));
+            "Hides the vanilla A and B circles and the sword icon in the game HUD only. Touch buttons "
+            "(ABXY, D-pad, shoulders) always stay visible in every touch layout."));
     AddWidget(path, "ZR Tag On Focused Item", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("HudRemakeZrTag"))
         .RaceDisable(false)

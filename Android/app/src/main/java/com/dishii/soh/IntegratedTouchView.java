@@ -111,7 +111,11 @@ final class IntegratedTouchView extends View {
             placement = TouchLayout.decode(preferences.getString(placementKey(), ""));
             shown = true;
         }
-        boolean nextEnabled = enabled && nextMode > 0;
+        // Classic (0) keeps this view alive as a songs-only bridge: it draws
+        // nothing and consumes only capsule/song-panel taps, every other
+        // finger falls through to the Classic overlay underneath. GONE here
+        // is why the L3 Songs capsule could never be tapped on Classic.
+        boolean nextEnabled = enabled;
         if (nextEnabled != this.enabled && mode == nextMode) cancelInputs();
         this.enabled = nextEnabled;
         bindings = host.integratedTouchBindings(mode);
@@ -449,6 +453,7 @@ final class IntegratedTouchView extends View {
     private void layoutControls() {
         controls.clear();
         if (getWidth() <= 0 || getHeight() <= 0 || !enabled) return;
+        if (mode == 0) { publishLayout(); return; } // Classic: songs bridge only, no controls of our own
         float density = getResources().getDisplayMetrics().density;
         float effectiveScale = scale * Math.max(.82f, Math.min(1.35f, getHeight()/(390*density)));
         // GameCube/ReDemake geometry is edge-anchored in units: cap the
@@ -612,7 +617,7 @@ final class IntegratedTouchView extends View {
         // native `active` flap and ate held/pending input at transitions.
         // Gameplay input is gated natively (menu bit / explicit resets);
         // the anchors stay published so item icons keep their places.
-        boolean visible = enabled && shown && !editing && !suspended && (state & 1) == 0;
+        boolean visible = enabled && mode > 0 && shown && !editing && !suspended && (state & 1) == 0;
         if (lastPublishedVisible != (visible ? 1 : 0)) {
             lastPublishedVisible = visible ? 1 : 0;
             Log.i("SoH", "touch publish visible=" + visible + " mode=" + mode + " state=" + state
@@ -782,7 +787,7 @@ final class IntegratedTouchView extends View {
     @Override protected void onSizeChanged(int w,int h,int ow,int oh) { cancelInputs(); layoutControls(); }
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        if (!enabled || suspended) return;
+        if (!enabled || suspended || mode == 0) return; // Classic draws its own overlay underneath
         int next = host.integratedTouchState();
         if (next != state) {
             int diff = next ^ state;
@@ -812,14 +817,10 @@ final class IntegratedTouchView extends View {
             if (modern() && (c.key.equals("pad") || isDpadDirection(c.key))) continue;
             boolean visible = controlVisible(c.key);
             if (!editing && !visible) continue;
-            // HUD Remake: native bits 23/24/28 hide every ABXY touch
-            // visual, prompt or not; only the prompt pill shows. Input
-            // areas stay in the layout; only drawing is suppressed.
-            // Ocarina note buttons stay visible while playing.
-            if (!editing && ((state & (1 << 23)) != 0 && c.key.equals("a"))) continue;
-            if (!editing && ((state & (1 << 24)) != 0 && (c.key.equals("b") || (mode == 4 && c.key.equals("l"))))) continue;
-            if (!editing && !ocarinaNotes() && (state & (1 << 28)) != 0 &&
-                    c.label.length() == 1 && "ABXY".contains(c.label)) continue;
+            // HUD Remake Hide Vanilla A/B never hides touch controls:
+            // ABXY, D-pad and shoulders always draw per layout. (Retired
+            // native bits 23/24/28 are ignored here as a second guard, so
+            // an older native library cannot blank the face cluster.)
             // The N64 layout keeps its original C-buttons; free camera is a
             // touch-only right-side region with no circle or knob drawn in play.
             if (!editing && mode == 1 && c.stick == 1) continue;
@@ -1114,15 +1115,20 @@ final class IntegratedTouchView extends View {
     // but this view sits above the SDL surface and owns every finger, so
     // native ImGui clicks never arrive on touch layouts (the capsule looked
     // tappable and did nothing). Native publishes the capsule hit rect
-    // (normalized) and whether the menu is open; a tap inside the rect, and
-    // every tap while the menu is open, forwards to native as a pointer.
-    // This runs before gameplay controls and swipe-look in every layout
-    // (N64, GameCube, Modern, ReDemake), so the capsule can never be eaten
-    // by a stick, a face button or the camera swipe underneath it.
+    // (normalized) and whether the menu is open; taps on the capsule and
+    // inside the song panel forward to native as a pointer. Taps anywhere
+    // else fall through to the layout controls even while the menu is
+    // open, so touch D-pad/A/B keep working for menu navigation (the old
+    // modal swallow ate them: no way back with B). This runs before
+    // gameplay controls and swipe-look in every layout (Classic bridge
+    // included), so the capsule can never be eaten by a stick, a face
+    // button or the camera swipe underneath it.
+    // Song panel geometry, keep in sync with DrawMenu in OcarinaSongMenu.cpp.
+    private static final float PANEL_LEFT = .13f, PANEL_RIGHT = .87f, PANEL_TOP = .07f, PANEL_BOTTOM = .68f;
     private boolean songsTouch(MotionEvent e) {
         int action = e.getActionMasked(), index = e.getActionIndex(), id = e.getPointerId(index);
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (songsPointer >= 0) return true; // modal: swallow extra fingers
+            if (songsPointer >= 0) return false; // extra fingers stay free for B/A/D-pad
             float[] rect;
             try { rect = host.integratedSongsTouch(); }
             catch (UnsatisfiedLinkError notYetImplemented) { return false; }
@@ -1135,17 +1141,19 @@ final class IntegratedTouchView extends View {
             boolean onCapsule = capsuleVisible
                     && x >= rect[1] * getWidth() - pad && x <= (rect[1] + rect[3]) * getWidth() + pad
                     && y >= rect[2] * getHeight() - pad && y <= (rect[2] + rect[4]) * getHeight() + pad;
-            if (!onCapsule && !menuOpen) return false;
+            boolean onPanel = menuOpen
+                    && x >= PANEL_LEFT * getWidth() && x <= PANEL_RIGHT * getWidth()
+                    && y >= PANEL_TOP * getHeight() && y <= PANEL_BOTTOM * getHeight();
+            if (!onCapsule && !onPanel) return false;
             songsPointer = id;
             sendChromePointer(x, y, 0, id);
             return true;
         }
         if (songsPointer < 0) return false;
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
-            if (id == songsPointer) {
-                sendChromePointer(e.getX(index), e.getY(index), 2, id);
-                songsPointer = -1;
-            }
+            if (id != songsPointer) return false; // another finger's release belongs to its control
+            sendChromePointer(e.getX(index), e.getY(index), 2, id);
+            songsPointer = -1;
             return true;
         }
         if (action == MotionEvent.ACTION_CANCEL) {
@@ -1153,10 +1161,11 @@ final class IntegratedTouchView extends View {
             songsPointer = -1;
             return true;
         }
-        return true; // moves while the songs finger is down stay modal
+        return e.findPointerIndex(songsPointer) >= 0 && e.getPointerCount() == 1;
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
         if(!enabled||suspended)return false;
+        if(mode==0)return songsTouch(e); // Classic: capsule/panel only, rest falls to the Classic overlay
         if(e.getActionMasked()==MotionEvent.ACTION_DOWN&&chromePointer>=0){
             // A fresh gesture means the previous chrome release was never delivered (e.g. suspend).
             if(chromeForwarded){chromeForwarded=false;sendChromePointerNormalized(chromeLastX,chromeLastY,3,chromePointer);}
