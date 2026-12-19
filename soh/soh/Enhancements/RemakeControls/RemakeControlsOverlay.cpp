@@ -273,6 +273,7 @@ int ButtonFamily() {
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 bool sMenuOpen = false;
 const char* BindingLabel(int mask, int family, const char* fallback);
+int LiveFaceButton(int mask);
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height)
     const float kSize = 0.112f;        // side of the frame
@@ -535,38 +536,84 @@ const char* DoActionName(int a) {
         default: return nullptr;
     }
 }
-// The A label (Open, Climb Down, ...) sits beside the A circle on the bottom
-// row of the faint diamond, like the remake reference. No Attack label:
-// the prompt only ever shows the interaction itself.
-void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label, float H, float alpha,
-                    bool faintDiamond = false) {
-    // Small translucent pill behind the button circle and its label only,
-    // like the remake reference; the faint diamond sits outside it.
+// Button-swap prompt, like the remake reference: the bright circle sits on
+// whichever diamond point the action is really bound to (A Check at the
+// bottom by default, B Check on the right after a swap), the other three
+// points stay faint, and the action label sits beside the bright circle.
+// No Attack label: the prompt only ever shows the interaction itself.
+void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label, float H, float alpha,
+                    bool faintDiamond = false, const char* labelB = nullptr) {
     float fs = H * 0.020f;
-    const float d = H * 0.015f;
+    const float d = H * 0.030f; // diamond radius: BXY clearly gathered around A
     const float gap = H * 0.009f;
     const float h = H * 0.034f;
     const float btnR = H * 0.016f;
     const float labelW = TextWidth(label, fs);
-    ImVec2 bc(c.x - labelW * 0.5f, c.y + (faintDiamond ? d : 0.0f));
-    ImVec2 dc(bc.x, bc.y - d);
+    // Diamond centre; face index 0 bottom, 1 right, 2 left, 3 top.
+    const ImVec2 dc(c.x - labelW * 0.5f, c.y);
+    const ImVec2 offs[4] = { ImVec2(0.0f, d), ImVec2(d, 0.0f), ImVec2(-d, 0.0f), ImVec2(0.0f, -d) };
+    int activeFace = LiveFaceButton(activeMask);
+    if (activeFace < 0 || activeFace > 3) {
+        activeFace = activeMask == BTN_B ? 1 : 0;
+    }
+    const ImVec2 bc =
+        faintDiamond ? ImVec2(dc.x + offs[activeFace].x, dc.y + offs[activeFace].y) : ImVec2(dc.x, dc.y + d);
     const ImVec2 mn(bc.x - btnR - H * 0.004f, bc.y - h * 0.5f);
     const ImVec2 mx(bc.x + btnR + gap + labelW + H * 0.012f, bc.y + h * 0.5f);
     dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 165 : 105), h * 0.5f);
+    // Glyph family follows ReDemake Icon Layout / Button Icon Style:
+    // Xbox Y/X/B/A, PlayStation triangle/square/circle/cross, Switch X/Y/A/B.
+    const int family = ButtonFamily();
+    static const char* kGlyphs[3][4] = { { "A", "B", "X", "Y" },
+                                         { "X", "O", "[]", "^" },
+                                         { "B", "A", "Y", "X" } };
+    const char* const* glyphs = kGlyphs[family < 0 ? 0 : (family > 2 ? 2 : family)];
     if (faintDiamond) {
-        const float ffs = H * 0.014f;
-        const ImU32 faint = IM_COL32(255, 255, 255, (int)(36.0f * alpha));
-        DrawTextCentered(dl, "Y", ImVec2(dc.x, dc.y - d), ffs, faint);
-        DrawTextCentered(dl, "X", ImVec2(dc.x - d, dc.y), ffs, faint);
-        DrawTextCentered(dl, "B", ImVec2(dc.x + d, dc.y), ffs, faint);
+        const float ffs = H * 0.017f;
+        const float fr = H * 0.0115f;
+        for (int i = 0; i < 4; i++) {
+            if (i == activeFace) {
+                continue;
+            }
+            const ImVec2 pt(dc.x + offs[i].x, dc.y + offs[i].y);
+            dl->AddCircleFilled(pt, fr, ThemePill(alpha, 150), 20);
+            dl->AddCircle(pt, fr, ThemeRing(alpha * 0.75f), 20, fmaxf(1.0f, fr * 0.09f));
+            DrawTextCentered(dl, glyphs[i], pt, ffs, ThemeInk(alpha * 0.92f));
+        }
+        if (labelB != nullptr) {
+            // Return label beside the point B is really bound to (the bottom
+            // point after an A/B swap), never a second pill below the diamond.
+            int returnFace = LiveFaceButton(BTN_B);
+            if (returnFace < 0 || returnFace > 3) {
+                returnFace = 1;
+            }
+            if (returnFace == activeFace) {
+                DrawTextCentered(dl, labelB, ImVec2(mx.x + gap + TextWidth(labelB, fs) * 0.5f, bc.y), fs,
+                                 ThemeInk(alpha));
+            } else {
+                const ImVec2 pt(dc.x + offs[returnFace].x, dc.y + offs[returnFace].y);
+                const float lx = returnFace == 2 ? pt.x - fr - gap - TextWidth(labelB, fs) * 0.5f
+                                                 : pt.x + fr + gap + TextWidth(labelB, fs) * 0.5f;
+                DrawTextCentered(dl, labelB, ImVec2(lx, pt.y), fs, ThemeInk(alpha));
+            }
+        }
     }
     dl->AddCircleFilled(bc, btnR, ThemeDisc(alpha), 28);
     dl->AddCircle(bc, btnR, ThemeRing(alpha), 28, fmaxf(1.0f, btnR * 0.09f));
-    DrawTextCentered(dl, btn, bc, fs, ThemeInk(alpha));
-    // A label beside the A circle itself (bottom row), not the diamond centre.
+    char btnLabel[16];
+    float btnFs = fs;
+    if (faintDiamond) {
+        snprintf(btnLabel, sizeof(btnLabel), "%s", glyphs[activeFace]);
+    } else {
+        snprintf(btnLabel, sizeof(btnLabel), "%s",
+                 BindingLabel(activeMask, family, activeMask == BTN_B ? "B" : "A"));
+        if (TextWidth(btnLabel, btnFs) > btnR * 1.7f) {
+            btnFs *= (btnR * 1.7f) / TextWidth(btnLabel, btnFs);
+        }
+    }
+    DrawTextCentered(dl, btnLabel, bc, btnFs, ThemeInk(alpha));
     const float labelX = bc.x + btnR + gap;
-    DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, faintDiamond ? bc.y : c.y), fs,
-                     ThemeInk(alpha));
+    DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, bc.y), fs, ThemeInk(alpha));
 }
 // Ocarina prompt, bottom-right like the reference: D-pad notes hint plus B Back.
 // Only while ocarina input is actually active; the D-pad itself is not moved.
@@ -847,22 +894,40 @@ void DrawHudRemakeLayout() {
     const char* nameB = (actionB == DO_ACTION_RETURN) ? DoActionName(actionB) : nullptr;
     const float cx = vp->Pos.x + W * 0.605f;
     const float cy = vp->Pos.y + H * 0.815f;
-    if (nameA && nameB) {
-        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true);
-        DrawPromptPill(dl, ImVec2(cx, cy + H * 0.062f), "B", nameB, H, alpha);
-    } else if (nameA) {
-        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true);
-    } else if (nameB) {
-        DrawPromptPill(dl, ImVec2(cx, cy), "B", nameB, H, alpha);
+    Player* player = GET_PLAYER(gPlayState);
+    const bool climbing =
+        player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE));
+    // Diamond only for walking / ground interaction. Special states
+    // (climbing ladder/vine/ledge, hanging, swimming; ocarina returns
+    // above) keep their prompts in the bottom strip, like the reference.
+    const bool special = climbing || (player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_HANGING_OFF_LEDGE |
+                                                                                    PLAYER_STATE1_IN_WATER)));
+    if (!special) {
+        if (nameA && nameB) {
+            DrawPromptPill(dl, ImVec2(cx, cy), BTN_A, nameA, H, alpha, true, nameB);
+        } else if (nameA) {
+            DrawPromptPill(dl, ImVec2(cx, cy), BTN_A, nameA, H, alpha, true);
+        } else if (nameB) {
+            DrawPromptPill(dl, ImVec2(cx, cy), BTN_B, nameB, H, alpha, true);
+        }
     }
     // Bottom context hint: Jump while climbing, otherwise the
     // Move / Change View tutorial hint for the first seconds of a scene,
     // fading out like the reference instead of staying on screen.
-    Player* player = GET_PLAYER(gPlayState);
-    const bool climbing =
-        player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE));
+    // Bottom strip labels follow the live binding too (button swap included).
+    char btnA[16], btnB[16];
+    snprintf(btnA, sizeof(btnA), "%s", BindingLabel(BTN_A, ButtonFamily(), "A"));
+    snprintf(btnB, sizeof(btnB), "%s", BindingLabel(BTN_B, ButtonFamily(), "B"));
     if (climbing) {
-        DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr);
+        if (nameA != nullptr) {
+            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", "Y");
+        } else {
+            DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr);
+        }
+    } else if (special && (nameA != nullptr || nameB != nullptr)) {
+        DrawBottomHint(dl, vp, W, H, alpha, nameA != nullptr ? nameA : nameB, nameA != nullptr ? btnA : btnB,
+                       nameA != nullptr && nameB != nullptr ? nameB : nullptr,
+                       nameA != nullptr && nameB != nullptr ? btnB : nullptr);
     } else if (player != nullptr &&
                !(player->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE))) {
         static int sHintScene = -1;
@@ -1558,6 +1623,11 @@ Glyph ResolveGlyph(CONTROLLERBUTTONS_T mask) {
     return Glyph();
 }
 
+
+// Face position (0 bottom, 1 right, 2 left, 3 top) of the live binding, or -1.
+int LiveFaceButton(int mask) {
+    return ResolveGlyph((CONTROLLERBUTTONS_T)mask).face;
+}
 
 const char* BindingLabel(int mask, int family, const char* fallback) {
     static char buf[16];

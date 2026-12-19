@@ -2464,6 +2464,7 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("RemakeHudStyle"), 4);
         })
         .Options(ButtonOptions().Tooltip(
             "One tap: Modern Item Switching on, HUD Remake on, context prompt, hidden A/B, ZR tag and always-on "

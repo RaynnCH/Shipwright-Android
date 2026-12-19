@@ -170,13 +170,20 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
     return false;
 }
 
-// Jump off a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER): turn
-// away from the wall, push off, and reuse the vanilla jump/fall action, so
-// air control is the game's own. No new animation. Y in RemakeControls and
-// the ManualJump button both trigger it.
+// Climb hop on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER):
+// Y hops while still holding on, like the remake, instead of jumping off.
+// Ladders hop up/down only; climbable vines/walls also hop left/right
+// along the wall. The climbing state, facing and grip stay untouched;
+// only the position advances in a short arc, then vanilla climbing
+// resumes and handles the top/bottom dismount itself.
 static void TryClimbJump() {
+    static int sHopFrames = 0;
+    static float sHopDx = 0.0f;
+    static float sHopDy = 1.0f;
+    static float sHopDz = 0.0f;
     PlayState* play = gPlayState;
     if (play == nullptr) {
+        sHopFrames = 0;
         return;
     }
     Player* player = GET_PLAYER(play);
@@ -187,6 +194,7 @@ static void TryClimbJump() {
         (player->stateFlags2 & (PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN |
                                 PLAYER_STATE2_OCARINA_PLAYING)) ||
         play->csCtx.state != CS_STATE_IDLE || play->pauseCtx.state != 0 || gSaveContext.health <= 0) {
+        sHopFrames = 0;
         return;
     }
     Input* input = &play->state.input[0];
@@ -194,20 +202,43 @@ static void TryClimbJump() {
     const bool remakePress = RemakeControls_IsEnabled() &&
                              CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsJump"), 1) &&
                              RemakeControls_ConsumeJumpPress(play);
-    if (!manualPress && !remakePress) {
-        return;
+    if (manualPress || remakePress) {
+        sHopFrames = 14;
+        sHopDx = 0.0f;
+        sHopDy = 1.0f;
+        sHopDz = 0.0f;
+        // Climbable vines/walls (WALL_FLAG_CLIMBABLE, av1 != 0) allow
+        // sideways hops; plain ladders stay up/down only.
+        const bool climbableWall =
+            player->av1.actionVar1 != 0 ||
+            (player->actor.wallPoly != nullptr &&
+             (SurfaceType_GetWallFlags(&play->colCtx, player->actor.wallPoly, player->actor.wallBgId) &
+              WALL_FLAG_CLIMBABLE));
+        const int stickX = input->rel.stick_x;
+        const int stickY = input->rel.stick_y;
+        if (climbableWall && ABS(stickX) > 30 && ABS(stickX) > ABS(stickY)) {
+            // Hop along the wall tangent, screen-right following the
+            // stick. Player forward is (sin yaw, cos yaw), so the
+            // player's right hand side is (-cos yaw, sin yaw).
+            const float side = stickX > 0 ? 1.0f : -1.0f;
+            const s16 yaw = player->actor.shape.rot.y;
+            sHopDx = -Math_CosS(yaw) * side;
+            sHopDy = 0.0f;
+            sHopDz = Math_SinS(yaw) * side;
+        } else {
+            // Hop follows the stick: up climbs, down descends, neutral climbs.
+            sHopDy = stickY < -30 ? -1.0f : 1.0f;
+        }
     }
-    player->stateFlags1 &= ~(PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE);
-    player->stateFlags2 &= ~PLAYER_STATE2_STATIONARY_LADDER;
-    player->actor.parent = nullptr;
-    player->yaw += 0x8000;
-    player->actor.shape.rot.y = player->yaw;
-    player->linearVelocity = 3.5f;
-    player->fallStartHeight = player->actor.world.pos.y;
-    player->fallDistance = 0;
-    func_8083A4A8(player, play);
-    if (player->actor.velocity.y < 6.5f) {
-        player->actor.velocity.y = 6.5f;
+    if (sHopFrames > 0) {
+        // Arc: fast at first, easing out, about 30 units in total while
+        // still gripping the ladder/vine. No state or facing change.
+        const float t = (float)sHopFrames / 14.0f;
+        const float step = 1.2f + 2.6f * t;
+        player->actor.world.pos.x += sHopDx * step;
+        player->actor.world.pos.y += sHopDy * step;
+        player->actor.world.pos.z += sHopDz * step;
+        sHopFrames--;
     }
 }
 
