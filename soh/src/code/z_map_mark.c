@@ -87,6 +87,8 @@ void MapMark_ClearPointers(PlayState* play) {
     sLoadedMarkDataTable = NULL;
 }
 
+int MapRemake_MinimapAlpha(int baseAlpha);
+
 void MapMark_DrawForDungeon(PlayState* play) {
     InterfaceContext* interfaceCtx;
     MapMarkIconData* mapMarkIconData;
@@ -117,8 +119,8 @@ void MapMark_DrawForDungeon(PlayState* play) {
 
         gDPPipeSync(OVERLAY_DISP++);
         gDPSetTextureLUT(OVERLAY_DISP++, G_TT_NONE);
-        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, interfaceCtx->minimapAlpha);
-        gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, interfaceCtx->minimapAlpha);
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0, 255, 255, 255, MapRemake_MinimapAlpha(interfaceCtx->minimapAlpha));
+        gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, MapRemake_MinimapAlpha(interfaceCtx->minimapAlpha));
 
         s32 Top_MC_Margin = CVarGetInteger(CVAR_COSMETIC("HUD.Margin.T"), 0);
         s32 Left_MC_Margin = CVarGetInteger(CVAR_COSMETIC("HUD.Margin.L"), 0);

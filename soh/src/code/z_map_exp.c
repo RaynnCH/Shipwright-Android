@@ -613,6 +613,9 @@ void Map_Init(PlayState* play) {
     }
 }
 
+int MapRemake_MinimapOn(void);
+int MapRemake_MinimapAlpha(int baseAlpha);
+
 void Minimap_DrawCompassIcons(PlayState* play) {
     s32 pad;
     Player* player = GET_PLAYER(play);
@@ -624,6 +627,13 @@ void Minimap_DrawCompassIcons(PlayState* play) {
     Color_RGB8 currentPositionColor = { 200, 255, 0 };
     if (CVarGetInteger(CVAR_COSMETIC("HUD.MinimapPosition.Changed"), 0)) {
         currentPositionColor = CVarGetColor24(CVAR_COSMETIC("HUD.MinimapPosition.Value"), currentPositionColor);
+    }
+    if (MapRemake_MinimapOn()) {
+        // Map Remake: Link's compass triangle is gold (matching the frame
+        // and north marker), the entrance arrow a soft coral. Turning the
+        // minimap toggle off restores the cosmetic colours above.
+        currentPositionColor = (Color_RGB8){ 232, 192, 96 };
+        lastEntranceColor = (Color_RGB8){ 255, 128, 96 };
     }
     s16 X_Margins_Minimap;
     s16 Y_Margins_Minimap;
@@ -716,7 +726,7 @@ void Minimap_DrawCompassIcons(PlayState* play) {
         gSPMatrix(OVERLAY_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0xFF, currentPositionColor.r, currentPositionColor.g, currentPositionColor.b,
-                        255);
+                        MapRemake_MinimapAlpha(255));
         gSPDisplayList(OVERLAY_DISP++, gCompassArrowDL);
 
         // Player map entry (red arrow)
@@ -767,7 +777,8 @@ void Minimap_DrawCompassIcons(PlayState* play) {
                        MTXMODE_APPLY);
         gSPMatrix(OVERLAY_DISP++, MATRIX_NEWMTX(play->state.gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
 
-        gDPSetPrimColor(OVERLAY_DISP++, 0, 0xFF, lastEntranceColor.r, lastEntranceColor.g, lastEntranceColor.b, 255);
+        gDPSetPrimColor(OVERLAY_DISP++, 0, 0xFF, lastEntranceColor.r, lastEntranceColor.g, lastEntranceColor.b,
+                        MapRemake_MinimapAlpha(255));
         gSPDisplayList(OVERLAY_DISP++, gCompassArrowDL);
     }
 
@@ -828,7 +839,7 @@ void Minimap_Draw(PlayState* play) {
 
                     if (CHECK_DUNGEON_ITEM(DUNGEON_MAP, mapIndex)) {
                         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, minimapColor.r, minimapColor.g, minimapColor.b,
-                                        interfaceCtx->minimapAlpha);
+                                        MapRemake_MinimapAlpha(interfaceCtx->minimapAlpha));
 
                         u8 mirrorMode =
                             CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? G_TX_MIRROR : G_TX_NOMIRROR;
@@ -915,7 +926,7 @@ void Minimap_Draw(PlayState* play) {
 
                     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
                     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, minimapColor.r, minimapColor.g, minimapColor.b,
-                                    interfaceCtx->minimapAlpha);
+                                    MapRemake_MinimapAlpha(interfaceCtx->minimapAlpha));
 
                     u8 mirrorMode = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? G_TX_MIRROR : G_TX_NOMIRROR;
                     gDPLoadTextureBlock_4b(OVERLAY_DISP++, interfaceCtx->mapSegmentName[0], G_IM_FMT_IA,
@@ -959,7 +970,7 @@ void Minimap_Draw(PlayState* play) {
                                             sValue, 0, 1 << 10, 1 << 10);
 
                     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, minimapColor.r, minimapColor.g, minimapColor.b,
-                                    interfaceCtx->minimapAlpha);
+                                    MapRemake_MinimapAlpha(interfaceCtx->minimapAlpha));
 
                     s16 iconSize = 8;
 

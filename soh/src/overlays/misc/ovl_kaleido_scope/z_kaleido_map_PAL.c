@@ -1830,7 +1830,133 @@ static void MapViewDrawMarkerPin(PlayState* play, GraphicsContext* gfxCtx, f32 x
     MapViewPinQuad(gfxCtx, x - 2.4f * u, y - 1.2f * u, x + 2.4f * u, y + 1.2f * u, 255, 80, 60, alpha);
 }
 
+// Map Remake pause-map layer, drawn in map vertex space with the pins so it
+// zooms/pans with the map: dark unexplored areas, procedural dungeon and
+// warp icons, and the Navi story marker. Dungeon icons only appear for
+// areas already visited and warp icons only for songs already learned, so
+// the map never spoils a place Link has not found. All shapes are code-drawn
+// quads; no Nintendo artwork is copied.
+int MapRemake_PauseIconsOn(void);
+int MapRemake_UnexploredDarkOn(void);
+int MapRemake_NaviMarkerOn(void);
+int MapRemake_NaviTargetArea(void);
+
+// Dungeon doorway: gold frame, dark opening, stepped roof.
+static void MapViewDrawDungeonIcon(GraphicsContext* gfxCtx, f32 x, f32 y, u8 alpha) {
+    f32 u = 1.0f / sMapViewZoom;
+    MapViewPinQuad(gfxCtx, x - 3.4f * u, y - 4.2f * u, x + 3.4f * u, y + 3.2f * u, 216, 184, 110, alpha);
+    MapViewPinQuad(gfxCtx, x - 2.2f * u, y - 4.2f * u, x + 2.2f * u, y + 1.8f * u, 26, 22, 18, alpha);
+    MapViewPinQuad(gfxCtx, x - 4.4f * u, y + 3.2f * u, x + 4.4f * u, y + 4.4f * u, 216, 184, 110, alpha);
+    MapViewPinQuad(gfxCtx, x - 2.6f * u, y + 4.4f * u, x + 2.6f * u, y + 5.6f * u, 216, 184, 110, alpha);
+    MapViewPinQuad(gfxCtx, x - 0.7f * u, y + 5.6f * u, x + 0.7f * u, y + 7.0f * u, 240, 214, 140, alpha);
+}
+
+// Warp pad: cyan diamond with a white core, like a song warp landing.
+static void MapViewDrawWarpIcon(GraphicsContext* gfxCtx, f32 x, f32 y, u8 alpha) {
+    f32 u = 1.0f / sMapViewZoom;
+    s32 i;
+    for (i = 0; i < 5; i++) {
+        f32 w = (4.6f - (f32)i * 0.92f) * u;
+        f32 yy = y + ((f32)i - 2.0f) * 1.7f * u;
+        MapViewPinQuad(gfxCtx, x - w, yy - 0.85f * u, x + w, yy + 0.85f * u, 64, 214, 232, alpha);
+    }
+    MapViewPinQuad(gfxCtx, x - 1.3f * u, y - 1.3f * u, x + 1.3f * u, y + 1.3f * u, 255, 255, 255, alpha);
+}
+
+static void MapViewDrawMapRemakeLayer(PlayState* play, GraphicsContext* gfxCtx) {
+    u8 alpha = (play->pauseCtx.alpha > 255) ? 255 : (u8)play->pauseCtx.alpha;
+    s32 i;
+
+    if (MapRemake_UnexploredDarkOn()) {
+        // Area box sizes from DrawWorldMap (same order as the centres).
+        static const s16 sAreaW[22] = { 96, 32, 32, 48, 48, 32, 48, 32, 32, 32, 16,
+                                        32, 32, 16, 32, 32, 32, 32, 32, 32, 16, 32 };
+        static const s16 sAreaH[22] = { 59, 19, 13, 19, 38, 17, 38, 17, 13, 26, 16,
+                                        26, 26, 16, 19, 17, 26, 13, 17, 17, 16, 17 };
+        for (i = 0; i < 22; i++) {
+            if (i == 20 || (gSaveContext.worldMapAreaData & gBitFlags[i])) {
+                continue; // visited (or the unused slot) stays bright
+            }
+            // Dark veil over the vanilla clouds: unexplored reads as night
+            // on the map, explored areas keep their full colour.
+            MapViewPinQuad(gfxCtx, sMapViewAreaCenterX[i] - sAreaW[i] * 0.45f,
+                           sMapViewAreaCenterY[i] - sAreaH[i] * 0.45f,
+                           sMapViewAreaCenterX[i] + sAreaW[i] * 0.45f,
+                           sMapViewAreaCenterY[i] + sAreaH[i] * 0.45f, 8, 12, 26, (u8)(alpha * 120 / 255));
+        }
+    }
+
+    if (MapRemake_PauseIconsOn()) {
+        // { worldMapArea, dx, dy } per dungeon entrance area.
+        static const s8 sDungeonIcons[][3] = {
+            { 4, -11, 0 },  // Deku Tree (Kokiri Forest)
+            { 16, -11, 0 }, // Dodongo's Cavern (Death Mountain Trail)
+            { 8, -11, 7 },  // Jabu-Jabu (Zora's Fountain)
+            { 8, -11, -7 }, // Ice Cavern (Zora's Fountain)
+            { 5, -11, 0 },  // Forest Temple (Sacred Forest Meadow)
+            { 17, -11, 0 }, // Fire Temple (Death Mountain Crater)
+            { 6, -11, 0 },  // Water Temple (Lake Hylia)
+            { 11, -11, 0 }, // Spirit Temple (Desert Colossus)
+            { 2, -11, 0 },  // Shadow Temple (Graveyard)
+            { 1, -11, 0 },  // Bottom of the Well (Kakariko)
+            { 12, -11, 0 }, // Gerudo Training Ground (Gerudo's Fortress)
+            { 21, -11, 0 }, // Ganon's Castle
+        };
+        // { quest song, worldMapArea } per warp landing.
+        static const s8 sWarpIcons[][2] = {
+            { QUEST_SONG_MINUET, 5 },   // Sacred Forest Meadow
+            { QUEST_SONG_BOLERO, 17 },  // Death Mountain Crater
+            { QUEST_SONG_SERENADE, 6 }, // Lake Hylia
+            { QUEST_SONG_REQUIEM, 11 }, // Desert Colossus
+            { QUEST_SONG_NOCTURNE, 2 }, // Graveyard
+            { QUEST_SONG_PRELUDE, 14 }, // Market (Temple of Time)
+        };
+        for (i = 0; i < (s32)ARRAY_COUNT(sDungeonIcons); i++) {
+            s32 area = sDungeonIcons[i][0];
+            if (gSaveContext.worldMapAreaData & gBitFlags[area]) {
+                MapViewDrawDungeonIcon(gfxCtx, sMapViewAreaCenterX[area] + sDungeonIcons[i][1],
+                                       sMapViewAreaCenterY[area] + sDungeonIcons[i][2], alpha);
+            }
+        }
+        for (i = 0; i < (s32)ARRAY_COUNT(sWarpIcons); i++) {
+            if (CHECK_QUEST_ITEM(sWarpIcons[i][0])) {
+                s32 area = sWarpIcons[i][1];
+                MapViewDrawWarpIcon(gfxCtx, sMapViewAreaCenterX[area] + 11, sMapViewAreaCenterY[area], alpha);
+            }
+        }
+    }
+
+    if (MapRemake_NaviMarkerOn()) {
+        s32 target = MapRemake_NaviTargetArea();
+        if (target >= 0 && target < 22) {
+            // Pulsing Navi diamond above the objective area centre; when
+            // Link is already there it rings his own pin instead.
+            f32 x = sMapViewAreaCenterX[target];
+            f32 y = sMapViewAreaCenterY[target] + ((target == gSaveContext.worldMapArea) ? 0.0f : 13.0f);
+            f32 pulse = 1.0f + 0.30f * ((play->state.frames % 40) / 40.0f);
+            f32 r = ((target == gSaveContext.worldMapArea) ? 11.0f : 6.0f) * pulse / sMapViewZoom;
+            f32 t = 1.5f / sMapViewZoom;
+            s32 k;
+            for (k = 0; k < 4; k++) {
+                f32 sx = (k == 0 || k == 3) ? -1.0f : 1.0f;
+                f32 sy = (k < 2) ? 1.0f : -1.0f;
+                s32 step;
+                for (step = 0; step < 5; step++) {
+                    f32 f = step / 5.0f;
+                    MapViewPinQuad(gfxCtx, x + sx * r * f - t, y + sy * r * (1.0f - f) - t,
+                                   x + sx * r * f + t, y + sy * r * (1.0f - f) + t, 140, 220, 255, alpha);
+                }
+            }
+            if (target != gSaveContext.worldMapArea) {
+                MapViewPinQuad(gfxCtx, x - 2.0f / sMapViewZoom, y - 2.0f / sMapViewZoom,
+                               x + 2.0f / sMapViewZoom, y + 2.0f / sMapViewZoom, 255, 255, 255, alpha);
+            }
+        }
+    }
+}
+
 void KaleidoScope_MapViewDrawWorldPins(PlayState* play, GraphicsContext* gfxCtx) {
+    MapViewDrawMapRemakeLayer(play, gfxCtx);
     if (sMapViewWorldMarker) {
         MapViewDrawMarkerPin(play, gfxCtx, sMapViewWorldMarkerX, sMapViewWorldMarkerY);
     }

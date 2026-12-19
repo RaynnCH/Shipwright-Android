@@ -876,9 +876,20 @@ void TitleCard_InitBossName(PlayState* play, TitleCardContext* titleCtx, void* t
     titleCtx->delayTimer = 0;
 }
 
+int MapRemake_LocationNameOn(void);
+
 void TitleCard_InitPlaceName(PlayState* play, TitleCardContext* titleCtx, void* texture, s32 x, s32 y, s32 width,
                              s32 height, s32 delay) {
     SceneTableEntry* loadedScene = play->loadedScene;
+    if (MapRemake_LocationNameOn()) {
+        // The cinematic location name (RemakeControlsOverlay) replaces the
+        // vanilla place title card so the two never stack. Boss name cards
+        // use TitleCard_InitBossName and are untouched.
+        titleCtx->texture = NULL;
+        titleCtx->durationTimer = 0;
+        titleCtx->delayTimer = 0;
+        return;
+    }
     //  size_t size = loadedScene->titleFile.vromEnd - loadedScene->titleFile.vromStart;
     switch (play->sceneNum) {
         case SCENE_DEKU_TREE:
