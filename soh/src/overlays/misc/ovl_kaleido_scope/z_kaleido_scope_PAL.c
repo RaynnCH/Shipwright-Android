@@ -38,6 +38,9 @@ int RemakeHud_Style(void);
 int RemakeHud_IconsActive(void);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 const char* RemakeHud_BindingLabel(int mask, const char* fallback);
+int RemakeHud_BindingConflictSummary(char* buf, int bufSize);
+int RemakeControls_SortByType(void);
+int RemakeControls_ToggleSortByType(void);
 
 // Defined in RemakeControls.cpp (C linkage)
 int RemakeControls_IsEnabled(void);
@@ -52,6 +55,18 @@ void QuestLog_OpenFromPause(void);
 static bool KaleidoScope_Indonesian(void) {
     return CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG) == LANGUAGE_INDONESIAN_SETTING;
 }
+
+// Pause chrome follows the HUD glyph theme (Black dark / White parchment,
+// thin gold border), the same language as Glass and the diamond prompt.
+static bool KaleidoScope_PauseWhite(void) {
+    return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
+}
+static u8 KaleidoScope_PauseInkR(void) { return KaleidoScope_PauseWhite() ? 38 : 255; }
+static u8 KaleidoScope_PauseInkG(void) { return KaleidoScope_PauseWhite() ? 40 : 244; }
+static u8 KaleidoScope_PauseInkB(void) { return KaleidoScope_PauseWhite() ? 32 : 214; }
+static u8 KaleidoScope_PauseDimR(void) { return KaleidoScope_PauseWhite() ? 96 : 190; }
+static u8 KaleidoScope_PauseDimG(void) { return KaleidoScope_PauseWhite() ? 92 : 176; }
+static u8 KaleidoScope_PauseDimB(void) { return KaleidoScope_PauseWhite() ? 74 : 146; }
 
 static void* sEquipmentFRATexs[] = {
     gPauseEquipment00FRATex, gPauseEquipment01Tex, gPauseEquipment02Tex, gPauseEquipment03Tex, gPauseEquipment04Tex,
@@ -4209,13 +4224,15 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
     // (120,92,52) di dasarnya, tab aktif blok (92,68,40) + underline emas
     // terang (236,200,116), kotak L/R (74,56,34). Tanpa scallop/hearts
     // tambahan versi fix8.
-    KaleidoScope_TabBarFill(play, leftEdge, 0, rightEdge, TAB_BAR_H, 30, 22, 16, alpha);
-    KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 1, 120, 92, 52, alpha);
+    KaleidoScope_TabBarFill(play, leftEdge, 0, rightEdge, TAB_BAR_H, KaleidoScope_PauseWhite() ? 246 : 30,
+                            KaleidoScope_PauseWhite() ? 240 : 22, KaleidoScope_PauseWhite() ? 224 : 16, alpha);
+    KaleidoScope_TabBarFill(play, leftEdge, TAB_BAR_H, rightEdge, TAB_BAR_H + 1, 150, 124, 64, alpha);
     for (i = 0; i < TAB_BAR_COUNT; i++) {
         if (KaleidoScope_TabIsActive(i, pauseCtx)) {
             s32 x = TAB_FIRST_X + i * TAB_WIDTH;
 
-            KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, 92, 68, 40, alpha);
+            KaleidoScope_TabBarFill(play, x, 0, x + TAB_WIDTH, TAB_BAR_H, KaleidoScope_PauseWhite() ? 232 : 92,
+                                    KaleidoScope_PauseWhite() ? 214 : 68, KaleidoScope_PauseWhite() ? 178 : 40, alpha);
             KaleidoScope_TabBarFill(play, x, TAB_BAR_H - 2, x + TAB_WIDTH, TAB_BAR_H, 236, 200, 116, alpha);
         }
     }
@@ -4238,7 +4255,9 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
             sc -= 6;
         }
         KaleidoScope_FontDrawCentered(play, label, (TAB_FIRST_X + i * TAB_WIDTH + TAB_WIDTH / 2) * 4, 6, sc,
-                                      active ? 255 : 190, active ? 244 : 176, active ? 214 : 146, alpha);
+                                      active ? KaleidoScope_PauseInkR() : KaleidoScope_PauseDimR(),
+                                      active ? KaleidoScope_PauseInkG() : KaleidoScope_PauseDimG(),
+                                      active ? KaleidoScope_PauseInkB() : KaleidoScope_PauseDimB(), alpha);
     }
 
     // Tab-switch chips follow the L/R binding (Auto on), static preset
@@ -4254,9 +4273,11 @@ static void KaleidoScope_DrawTabBar(PlayState* play) {
         while (scR > 45 && KaleidoScope_FontWidthQ(labelR, -1, scR) > 12 * 4) {
             scR -= 6;
         }
-        KaleidoScope_FontDrawCentered(play, labelL, 33 * 4, 8, scL, 236, 226, 196, alpha);
-        KaleidoScope_FontDrawCentered(play, labelR, (TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 15) * 4, 8, scR, 236,
-                                      226, 196, alpha);
+        KaleidoScope_FontDrawCentered(play, labelL, 33 * 4, 8, scL, KaleidoScope_PauseInkR(), KaleidoScope_PauseInkG(),
+                                      KaleidoScope_PauseInkB(), alpha);
+        KaleidoScope_FontDrawCentered(play, labelR, (TAB_FIRST_X + TAB_BAR_COUNT * TAB_WIDTH + 15) * 4, 8, scR,
+                                      KaleidoScope_PauseInkR(), KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(),
+                                      alpha);
     }
 
     CLOSE_DISPS(play->state.gfxCtx);
@@ -5051,52 +5072,88 @@ static void KaleidoScope_DrawFooterBadge(PlayState* play, s32 cx, s32 cy, u8 r, 
     }
 }
 
+static s16 sMapSidebarView; // defined with the map sidebar below (0 = main view)
 static void KaleidoScope_DrawFooterHints(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
     s32 rightEdge = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
-    const char* selectLabel = KaleidoScope_Indonesian() ? "Pilih" : sTabHintSelect;
-    const char* backLabel = KaleidoScope_Indonesian() ? "Kembali" : sTabHintBack;
-    s32 selW = KaleidoScope_FontWidthQ(selectLabel, -1, FOOTER_SC) / 4;
-    s32 backW = KaleidoScope_FontWidthQ(backLabel, -1, FOOTER_SC) / 4;
-    s32 gap = 4;
-    s32 between = 14;
-    s32 margin = 10;
-    s32 totalW = selW + gap + 11 + between + backW + gap + 11;
-    s32 x1 = rightEdge - margin - totalW;
-    s32 x2 = x1 + selW + gap + 11 + between;
-    s32 cy = FOOTER_STRIP_T + 9;
-    s32 textY = FOOTER_STRIP_T + 3;
-    s32 badgeAx = x1 + selW + gap + 5;
-    s32 badgeBx = x2 + backW + gap + 5;
-    s32 hintW;
-
-    // Dark translucent strip behind the hints (Bluetufie original)
-    KaleidoScope_SetupFillState(play);
-    KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, SCREEN_HEIGHT, 18, 13, 10, (u8)(alpha * 7 / 10));
-    KaleidoScope_DrawFooterBadge(play, badgeAx, cy, 74, 56, 34, alpha);
-    KaleidoScope_DrawFooterBadge(play, badgeBx, cy, 74, 56, 34, alpha);
-
-    KaleidoScope_FontDraw(play, selectLabel, -1, x1 * 4, textY, FOOTER_SC, 236, 226, 196, alpha);
-    KaleidoScope_FontDraw(play, backLabel, -1, x2 * 4, textY, FOOTER_SC, 236, 226, 196, alpha);
-
-    // Footer badges follow the A/B binding (Auto on), static with Auto off.
+    s32 leftEdge = OTRGetRectDimensionFromLeftEdge(0);
+    bool id = KaleidoScope_Indonesian();
+    // Honest verbs: B is Save on pause content, Back only in a sub-view
+    // (map sidebar), No on the save prompt. A follows the page.
+    const char* selectLabel = id ? "Pilih" : "Select";
+    const char* backLabel = id ? "Simpan" : "Save";
+    char sortLabel[32];
+    char conflict[96];
+    s32 conflicts;
+    sortLabel[0] = '\0';
+    if (KaleidoScope_SaveLayoutActive(pauseCtx)) {
+        selectLabel = id ? "Ya" : "Yes";
+        backLabel = id ? "Tidak" : "No";
+    } else if (KaleidoScope_IsTabbedMapPage(pauseCtx) && sMapSidebarView != 0) {
+        backLabel = id ? "Kembali" : "Back";
+    } else if (pauseCtx->pageIndex == PAUSE_ITEM) {
+        selectLabel = id ? "Pakai" : "Use";
+        if (RemakeControls_IsEnabled()) {
+            snprintf(sortLabel, sizeof(sortLabel), "%s %s", RemakeHud_BindingLabel(BTN_CDOWN, "Y"),
+                     RemakeControls_SortByType() ? (id ? "Urut: Jenis" : "Sort: Type") : (id ? "Urut" : "Sort"));
+        }
+    } else if (pauseCtx->pageIndex == PAUSE_EQUIP) {
+        selectLabel = id ? "Pasang" : "Equip";
+    }
     {
+        s32 selW = KaleidoScope_FontWidthQ(selectLabel, -1, FOOTER_SC) / 4;
+        s32 backW = KaleidoScope_FontWidthQ(backLabel, -1, FOOTER_SC) / 4;
+        s32 sortW = sortLabel[0] ? KaleidoScope_FontWidthQ(sortLabel, -1, 72) / 4 + 18 : 0;
+        s32 gap = 4;
+        s32 between = 14;
+        s32 margin = 10;
+        s32 totalW = sortW + selW + gap + 11 + between + backW + gap + 11;
+        s32 x1 = rightEdge - margin - totalW;
+        s32 x2 = x1 + sortW + selW + gap + 11 + between;
+        s32 cy = FOOTER_STRIP_T + 9;
+        s32 textY = FOOTER_STRIP_T + 3;
+        s32 badgeAx = x1 + sortW + selW + gap + 5;
+        s32 badgeBx = x2 + backW + gap + 5;
+        s32 hintW;
         char labelA[16], labelB[16];
         s32 scA = 70, scB = 70;
+
+        KaleidoScope_SetupFillState(play);
+        KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, SCREEN_HEIGHT,
+                                KaleidoScope_PauseWhite() ? 246 : 18, KaleidoScope_PauseWhite() ? 240 : 13,
+                                KaleidoScope_PauseWhite() ? 224 : 10, (u8)(alpha * 7 / 10));
+        KaleidoScope_TabBarFill(play, x1 - 12, FOOTER_STRIP_T, rightEdge, FOOTER_STRIP_T + 1, 150, 124, 64, alpha);
+        KaleidoScope_DrawFooterBadge(play, badgeAx, cy, KaleidoScope_PauseWhite() ? 232 : 74,
+                                     KaleidoScope_PauseWhite() ? 214 : 56, KaleidoScope_PauseWhite() ? 178 : 34,
+                                     alpha);
+        KaleidoScope_DrawFooterBadge(play, badgeBx, cy, KaleidoScope_PauseWhite() ? 232 : 74,
+                                     KaleidoScope_PauseWhite() ? 214 : 56, KaleidoScope_PauseWhite() ? 178 : 34,
+                                     alpha);
+        if (sortLabel[0]) {
+            KaleidoScope_FontDraw(play, sortLabel, -1, x1 * 4, textY + 2, 72, KaleidoScope_PauseInkR(),
+                                  KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
+        }
+        KaleidoScope_FontDraw(play, selectLabel, -1, (x1 + sortW) * 4, textY, FOOTER_SC, KaleidoScope_PauseInkR(),
+                              KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
+        KaleidoScope_FontDraw(play, backLabel, -1, x2 * 4, textY, FOOTER_SC, KaleidoScope_PauseInkR(),
+                              KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
         snprintf(labelA, sizeof(labelA), "%s", RemakeHud_BindingLabel(BTN_A, "A"));
         snprintf(labelB, sizeof(labelB), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
-        while (scA > 42 && KaleidoScope_FontWidthQ(labelA, -1, scA) > 10 * 4) {
-            scA -= 6;
-        }
-        while (scB > 42 && KaleidoScope_FontWidthQ(labelB, -1, scB) > 10 * 4) {
-            scB -= 6;
-        }
+        while (scA > 42 && KaleidoScope_FontWidthQ(labelA, -1, scA) > 10 * 4) scA -= 6;
+        while (scB > 42 && KaleidoScope_FontWidthQ(labelB, -1, scB) > 10 * 4) scB -= 6;
         hintW = KaleidoScope_FontWidthQ(labelA, -1, scA);
-        KaleidoScope_FontDraw(play, labelA, -1, badgeAx * 4 - hintW / 2, cy - 4, scA, 255, 244, 214, alpha);
+        KaleidoScope_FontDraw(play, labelA, -1, badgeAx * 4 - hintW / 2, cy - 4, scA, KaleidoScope_PauseInkR(),
+                              KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
         hintW = KaleidoScope_FontWidthQ(labelB, -1, scB);
-        KaleidoScope_FontDraw(play, labelB, -1, badgeBx * 4 - hintW / 2, cy - 4, scB, 255, 244, 214, alpha);
+        KaleidoScope_FontDraw(play, labelB, -1, badgeBx * 4 - hintW / 2, cy - 4, scB, KaleidoScope_PauseInkR(),
+                              KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
     }
+    // Binding preview in pause, bottom-left: Auto state or first conflict.
+    conflicts = RemakeHud_BindingConflictSummary(conflict, sizeof(conflict));
+    KaleidoScope_FontDraw(play, conflict, -1, (leftEdge + 10) * 4, FOOTER_STRIP_T + 5, 62,
+                          conflicts > 0 ? 255 : KaleidoScope_PauseDimR(), conflicts > 0 ? 170 : KaleidoScope_PauseDimG(),
+                          conflicts > 0 ? 60 : KaleidoScope_PauseDimB(), alpha);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -5115,7 +5172,8 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
     KaleidoScope_SetupFillState(play);
 
     // Latar persis Bluetufie: cokelat (58,42,28) + urat horizontal halus
-    KaleidoScope_TabBarFill(play, l, 0, r, SCREEN_HEIGHT, 58, 42, 28, alpha);
+    KaleidoScope_TabBarFill(play, l, 0, r, SCREEN_HEIGHT, KaleidoScope_PauseWhite() ? 246 : 58,
+                            KaleidoScope_PauseWhite() ? 240 : 42, KaleidoScope_PauseWhite() ? 224 : 28, alpha);
     for (y = TAB_BAR_H + 2; y < SCREEN_HEIGHT; y += 6) {
         KaleidoScope_TabBarFill(play, l, y, r, y + 2, 0, 0, 0, (u8)(alpha * 22 / 255));
     }
@@ -5133,7 +5191,8 @@ static void KaleidoScope_DrawItemPageBackground(PlayState* play, u8 alpha, bool 
             u8 a = (u8)(alpha * ((i + 1) * 36) / 255);
             KaleidoScope_TabBarFill(play, panelX - 18 + i * 3, 0, panelX - 15 + i * 3, SCREEN_HEIGHT, 0, 0, 0, a);
         }
-        KaleidoScope_TabBarFill(play, panelX, 0, r, SCREEN_HEIGHT, 6, 6, 9, alpha);
+        KaleidoScope_TabBarFill(play, panelX, 0, r, SCREEN_HEIGHT, KaleidoScope_PauseWhite() ? 238 : 6,
+                                KaleidoScope_PauseWhite() ? 230 : 6, KaleidoScope_PauseWhite() ? 210 : 9, alpha);
     }
     gDPPipeSync(POLY_OPA_DISP++);
 
@@ -6122,7 +6181,11 @@ void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
         s32 t = (y * 18) / SCREEN_HEIGHT;
         u8 a = blur ? (u8)(alpha * 80 / 255) : alpha;
 
-        KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), a);
+        if (KaleidoScope_PauseWhite()) {
+            KaleidoScope_TabBarFill(play, l, y, r, y + 8, 246, 240, 224, blur ? (u8)(alpha * 190 / 255) : alpha);
+        } else {
+            KaleidoScope_TabBarFill(play, l, y, r, y + 8, (u8)(8 + t / 3), (u8)(10 + t / 3), (u8)(18 + t), a);
+        }
     }
     for (i = 0; i < 8; i++) {
         u8 a = (u8)(alpha * ((8 - i) * 8) / 255);
@@ -6133,10 +6196,10 @@ void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
         KaleidoScope_TabBarFill(play, r - 3 - i * 3, 0, r - i * 3, SCREEN_HEIGHT, 0, 0, 0, a);
     }
     // Gold frame
-    KaleidoScope_TabBarFill(play, l + 2, 2, r - 2, 3, 150, 118, 66, alpha);
-    KaleidoScope_TabBarFill(play, l + 2, SCREEN_HEIGHT - 3, r - 2, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
-    KaleidoScope_TabBarFill(play, l + 2, 2, l + 3, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
-    KaleidoScope_TabBarFill(play, r - 3, 2, r - 2, SCREEN_HEIGHT - 2, 150, 118, 66, alpha);
+    KaleidoScope_TabBarFill(play, l + 2, 2, r - 2, 3, 150, 124, 64, alpha);
+    KaleidoScope_TabBarFill(play, l + 2, SCREEN_HEIGHT - 3, r - 2, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
+    KaleidoScope_TabBarFill(play, l + 2, 2, l + 3, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
+    KaleidoScope_TabBarFill(play, r - 3, 2, r - 2, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
     KaleidoScope_GlassTriforce(play, l + 12, 5, 4, alpha);
     KaleidoScope_GlassTriforce(play, r - 12, 5, 4, alpha);
     gDPPipeSync(POLY_OPA_DISP++);
@@ -6256,9 +6319,18 @@ static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
             continue;
         }
         if (held) {
-            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 92, 68, 40, alpha);
+            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, KaleidoScope_PauseWhite() ? 232 : 92,
+                                    KaleidoScope_PauseWhite() ? 214 : 68, KaleidoScope_PauseWhite() ? 178 : 40, alpha);
         } else {
-            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, 46, 34, 24, alpha);
+            KaleidoScope_TabBarFill(play, x0, y0, x1, y1, KaleidoScope_PauseWhite() ? 246 : 46,
+                                    KaleidoScope_PauseWhite() ? 240 : 34, KaleidoScope_PauseWhite() ? 224 : 24, alpha);
+        }
+        if (ItemAssign_TargetAt(chip) >= 3) {
+            // D-pad shortcut chips get a second gold frame.
+            KaleidoScope_TabBarFill(play, x0 + 2, y0 + 2, x1 - 2, y0 + 3, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, x0 + 2, y1 - 3, x1 - 2, y1 - 2, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, x0 + 2, y0 + 2, x0 + 3, y1 - 2, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, x1 - 3, y0 + 2, x1 - 2, y1 - 2, 150, 124, 64, alpha);
         }
         KaleidoScope_TabBarFill(play, x0, y0, x1, y0 + 1, 120, 92, 52, alpha);
         KaleidoScope_TabBarFill(play, x0, y1 - 1, x1, y1, 120, 92, 52, alpha);
@@ -6284,9 +6356,11 @@ static void KaleidoScope_DrawTouchEquipChips(PlayState* play) {
             sc -= 5;
         }
         if (held) {
-            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, 255, 244, 214, alpha);
+            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, KaleidoScope_PauseInkR(),
+                                          KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
         } else {
-            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, 190, 176, 146, alpha);
+            KaleidoScope_FontDrawCentered(play, label, (x0 + x1) * 2, y0 + 7, sc, KaleidoScope_PauseDimR(),
+                                          KaleidoScope_PauseDimG(), KaleidoScope_PauseDimB(), alpha);
         }
     }
 
@@ -6316,6 +6390,47 @@ static void KaleidoScope_TouchItemSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, 
     *x1 = cx + hw;
     *y0 = cy - hh;
     *y1 = cy + hh;
+}
+
+// Assignment badges on Tabbed item slots (same language as Glass): the
+// focus slot reads ZR/RT/R2, D-pad pins read their direction, only active
+// targets count. A pinned/equipped ocarina gets a small padlock.
+static void KaleidoScope_DrawTabbedItemBadges(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
+    s32 slot;
+    KaleidoScope_SetupFillState(play);
+    for (slot = 0; slot < 24; slot++) {
+        u16 item = gSaveContext.inventory.items[slot];
+        f32 fx0, fy0, fx1, fy1;
+        s32 t, badges = 0;
+        if (item == ITEM_NONE || item == ITEM_SOLD_OUT) continue;
+        KaleidoScope_TouchItemSlotRect((s16)slot, &fx0, &fy0, &fx1, &fy1);
+        for (t = 0; t < ItemAssign_TargetCount() && badges < 2; t++) {
+            s32 target = ItemAssign_TargetAt(t);
+            char badge[20];
+            s32 bw, bx = (s32)fx0 + 1, by = (s32)fy0 + 1 + badges * 10;
+            if (!ItemAssign_IsAssigned(target, slot, item)) continue;
+            snprintf(badge, sizeof(badge), "%s", ItemAssign_TargetLabel(target));
+            bw = KaleidoScope_FontWidthQ(badge, -1, 54) / 4 + 6;
+            KaleidoScope_TabBarFill(play, bx, by, bx + bw, by + 9, KaleidoScope_PauseWhite() ? 246 : 10,
+                                    KaleidoScope_PauseWhite() ? 240 : 14, KaleidoScope_PauseWhite() ? 224 : 12, alpha);
+            KaleidoScope_TabBarFill(play, bx, by, bx + bw, by + 1, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, bx, by + 8, bx + bw, by + 9, 150, 124, 64, alpha);
+            KaleidoScope_FontDrawCentered(play, badge, (bx + bw / 2) * 4, by + 1, 54, KaleidoScope_PauseInkR(),
+                                          KaleidoScope_PauseInkG(), KaleidoScope_PauseInkB(), alpha);
+            badges++;
+        }
+        if (badges > 0 && (item == ITEM_OCARINA_FAIRY || item == ITEM_OCARINA_TIME)) {
+            s32 cx = (s32)fx1 - 6, cy = (s32)fy0 + 7;
+            KaleidoScope_TabBarFill(play, cx - 4, cy - 6, cx + 5, cy - 5, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, cx - 4, cy - 6, cx - 3, cy - 1, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, cx + 4, cy - 6, cx + 5, cy - 1, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, cx - 5, cy - 1, cx + 6, cy + 6, 150, 124, 64, alpha);
+            KaleidoScope_TabBarFill(play, cx - 1, cy + 1, cx + 2, cy + 4, KaleidoScope_PauseWhite() ? 246 : 14,
+                                    KaleidoScope_PauseWhite() ? 240 : 16, KaleidoScope_PauseWhite() ? 224 : 24, alpha);
+        }
+    }
 }
 
 static void KaleidoScope_TouchEquipSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, f32* y1) {
@@ -7477,6 +7592,7 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && (pauseCtx->state == 5 || pauseCtx->state == 6) && pauseCtx->pageIndex == PAUSE_ITEM) {
             KaleidoScope_DrawItemDetailPanel(play);
             KaleidoScope_DrawTouchEquipChips(play);
+            KaleidoScope_DrawTabbedItemBadges(play);
         }
 
         // Collection tab detail panel (menu open)
@@ -7872,6 +7988,14 @@ void KaleidoScope_Update(PlayState* play) {
         KaleidoScope_GlassUpdateInput(play);
     }
     KaleidoScope_TouchUpdate(play);
+    if (!KaleidoScope_GlassEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
+        pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && pauseCtx->pageIndex == PAUSE_ITEM &&
+        RemakeControls_IsEnabled() && CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
+        input->press.button &= ~BTN_CDOWN;
+        RemakeControls_ToggleSortByType();
+        Audio_PlaySfxGeneral(NA_SE_SY_CURSOR, &gSfxDefaultPos, 4, &gSfxDefaultFreqAndVolScale,
+                             &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb);
+    }
 
     if ((R_PAUSE_MENU_MODE >= 3) && (((pauseCtx->state >= 4) && (pauseCtx->state <= 7)) ||
                                      ((pauseCtx->state >= 0xA) && (pauseCtx->state <= 0x12)))) {
