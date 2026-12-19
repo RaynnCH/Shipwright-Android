@@ -35,6 +35,8 @@ extern "C" {
 #include "variables.h"
 }
 
+void RemakeHud_DrawIconPreview();
+
 namespace SohGui {
 
 extern std::shared_ptr<SohMenu> mSohMenu;
@@ -807,6 +809,7 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", "Controls", 2);
+    AddWidget(path, "Button Icons", WIDGET_SEPARATOR_TEXT);
     static const std::map<int32_t, const char*> buttonIconStyles = { { 0, "Original (N64)" },
                                                                     { 1, "Xbox" },
                                                                     { 2, "PlayStation" },
@@ -816,31 +819,34 @@ void SohMenu::AddMenuSettings() {
         .CVar(CVAR_ENHANCEMENT("RemakeHudStyle"))
         .RaceDisable(false)
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
-            "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
-            "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
-            "controller's symbols and colours. ReDemake uses light keys. The preset only chooses the glyph "
-            "family: every HUD icon follows the physical button really bound to that action (bind C-Left to "
-            "Square or Triangle and its icon becomes Square or Triangle), drawn in the same HUD slot, never "
-            "as an extra button. Original keeps the N64 look."));
-    static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Default" }, { 1, "Xbox" }, { 2, "PlayStation" }, { 3, "Switch" } };
+            "Which controller the button icons look like, everywhere at once: the diamond prompt, the bottom "
+            "hint strip, ocarina note discs, the corner item, pause and dialog icons. Xbox uses coloured "
+            "letters, PlayStation uses cross / circle / square / triangle shapes, Switch uses Switch letters, "
+            "ReDemake uses light keys with the A/X pair, Original keeps the N64 discs. The glyph always "
+            "follows the physical button really bound to the action. Applies immediately, no restart."));
+    static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Light Keys (Xbox Letters)" },
+                                                                        { 1, "Xbox Colours" },
+                                                                        { 2, "PlayStation Shapes" },
+                                                                        { 3, "Switch Letters" } };
     AddWidget(path, "ReDemake Icon Layout", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("RemakeHudLayout"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4; })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(redemakeIconLayouts).Tooltip(
-            "Only for the ReDemake icon style: which glyph family the light keys use. Default and Xbox use Xbox "
-            "letters, PlayStation uses cross / circle / square / triangle, Switch uses Switch letters. The glyph "
-            "itself always follows your real binding."));
+            "Only for the ReDemake icon style: light keys with Xbox letters, or the same ReDemake layout drawn "
+            "in Xbox colours, PlayStation shapes or Switch letters. Applies immediately."));
     static const std::map<int32_t, const char*> glyphThemes = { { 0, "Black" }, { 1, "White" } };
-    AddWidget(path, "Controller Glyph Theme (HUD/UI)", WIDGET_CVAR_COMBOBOX)
+    AddWidget(path, "HUD Glyph Theme", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"))
         .RaceDisable(false)
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(glyphThemes).Tooltip(
-            "Black or white controller glyphs on the HUD/UI, following the Xbox/PlayStation default layout: "
-            "A Actions, B Put Away, Y Jump, X Attack (PlayStation cross / circle / triangle / square), "
-            "D-Pad shortcuts including the ocarina glyph, sticks for Move and Rotate Camera. Black is the dark "
-            "controller with light glyphs, White is light keys with dark glyphs. This only changes how the HUD/UI "
-            "glyphs are drawn, never the touch buttons, and the D-Pad stays in its original position."));
+            "Black or white base for the HUD/UI glyph discs and pills. The family colours and shapes from "
+            "Button Icon Style stay visible on top of either theme. HUD/UI only: touch buttons keep their "
+            "position and only their label follows the icon style. Applies immediately."));
+    AddWidget(path, "Button Icon Preview", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo&) { RemakeHud_DrawIconPreview(); })
+        .HideInSearch(true);
     AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
         .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "

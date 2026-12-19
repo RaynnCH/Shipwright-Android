@@ -2467,8 +2467,9 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("RemakeHudStyle"), 4);
         })
         .Options(ButtonOptions().Tooltip(
-            "One tap: Modern Item Switching on, HUD Remake on, context prompt, hidden A/B, ZR tag and always-on "
-            "minimap on."));
+            "One tap: Modern Item Switching on, HUD Remake on, context prompt, hidden A/B, ZR tag, always-on "
+            "minimap, and Button Icon Style set to ReDemake (change it any time in Settings > Controls > "
+            "Button Icons; this preset is the only place that sets it for you)."));
     AddWidget(path, "Restore HUD Remake To Default", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
@@ -2479,8 +2480,8 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
         })
         .Options(ButtonOptions().Tooltip(
-            "Turns HUD Remake mode off and resets its options to their defaults. Modern Item Switching is left "
-            "as it is."));
+            "Turns HUD Remake mode off and resets its options to their defaults. Modern Item Switching and "
+            "your Button Icon Style are left as they are."));
 
     path.sidebarName = "Third Person Aim";
     AddSidebarEntry("ReDemake", path.sidebarName, 1);

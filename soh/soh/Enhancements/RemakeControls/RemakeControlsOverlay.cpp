@@ -171,35 +171,151 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
     dl->AddText(ImGui::GetFont(), fs, p, col, text);
 }
 
-// Controller glyph theme for the HUD/UI (not touch buttons): 0 = Black, the
-// dark controller of the Xbox/PlayStation default layout diagram, 1 = White.
-// Every glyph below is drawn procedurally in this palette; no diagram artwork
-// is copied. The D-pad keeps its original position either way.
+// Controller glyph theme for the HUD/UI (not touch buttons): 0 = Black,
+// 1 = White. One elegant design language in both, from the reference
+// screenshot the user picked: translucent fill, a thin gold border with a
+// fainter inner line, a soft shadow, bright green for the active/A button
+// and muted gold for secondary glyphs. Black is dark glass; White is the
+// same drawing in warm parchment with olive-gold borders and dark ink, so
+// it stays readable day and night. Every glyph is drawn procedurally in
+// this palette; no screenshot artwork is copied. The D-pad keeps its
+// original position either way.
 bool GlyphThemeWhite() {
     return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
 }
 ImU32 ThemeDisc(float alpha) {
-    return GlyphThemeWhite() ? IM_COL32(242, 240, 232, (int)(242.0f * alpha))
-                             : IM_COL32(14, 16, 22, (int)(242.0f * alpha));
+    return GlyphThemeWhite() ? IM_COL32(246, 240, 224, (int)(228.0f * alpha))
+                             : IM_COL32(10, 14, 12, (int)(208.0f * alpha));
 }
 ImU32 ThemeInk(float alpha) {
-    return GlyphThemeWhite() ? IM_COL32(22, 22, 26, (int)(255.0f * alpha))
-                             : IM_COL32(245, 245, 245, (int)(255.0f * alpha));
+    return GlyphThemeWhite() ? IM_COL32(38, 40, 32, (int)(255.0f * alpha))
+                             : IM_COL32(246, 244, 236, (int)(255.0f * alpha));
+}
+ImU32 ThemeGold(float alpha) {
+    return GlyphThemeWhite() ? IM_COL32(150, 124, 64, (int)(235.0f * alpha))
+                             : IM_COL32(216, 184, 110, (int)(235.0f * alpha));
 }
 ImU32 ThemeRing(float alpha) {
-    return GlyphThemeWhite() ? IM_COL32(42, 42, 48, (int)(225.0f * alpha))
-                             : IM_COL32(230, 201, 122, (int)(225.0f * alpha));
+    return ThemeGold(alpha);
+}
+ImU32 ThemeAccent(float alpha) { // active/A green
+    return GlyphThemeWhite() ? IM_COL32(24, 128, 62, (int)(255.0f * alpha))
+                             : IM_COL32(64, 224, 128, (int)(255.0f * alpha));
 }
 ImU32 ThemePill(float alpha, int a) {
-    return GlyphThemeWhite() ? IM_COL32(242, 240, 232, (int)((float)a * alpha))
-                             : IM_COL32(10, 12, 18, (int)((float)a * alpha));
+    return GlyphThemeWhite() ? IM_COL32(246, 240, 224, (int)((float)a * alpha))
+                             : IM_COL32(8, 11, 10, (int)((float)a * alpha));
+}
+// Soft shadow + translucent fill + thin gold border + faint inner line:
+// the shared frame for discs, pills, the corner item and the minimap.
+void DrawElegantDisc(ImDrawList* dl, ImVec2 c, float r, float alpha, ImU32 fill, ImU32 innerRing) {
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.10f), r, IM_COL32(0, 0, 0, (int)(90.0f * alpha)), 28);
+    dl->AddCircleFilled(c, r, fill, 28);
+    dl->AddCircle(c, r * 0.84f, innerRing, 28, fmaxf(0.8f, r * 0.055f));
+    dl->AddCircle(c, r, ThemeGold(alpha), 28, fmaxf(1.0f, r * 0.075f));
+}
+void DrawElegantPill(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float radius, float alpha, int fillAlpha) {
+    const float sh = fmaxf(1.5f, (mx.y - mn.y) * 0.07f);
+    dl->AddRectFilled(ImVec2(mn.x, mn.y + sh), ImVec2(mx.x, mx.y + sh), IM_COL32(0, 0, 0, (int)(85.0f * alpha)),
+                      radius);
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, fillAlpha), radius);
+    const float inset = fmaxf(2.0f, (mx.y - mn.y) * 0.09f);
+    dl->AddRect(ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mx.y - inset),
+                ThemeGold(alpha * 0.22f), fmaxf(1.0f, radius - inset), 0, 1.0f);
+    dl->AddRect(mn, mx, ThemeGold(alpha * 0.72f), radius, 0, fmaxf(1.0f, (mx.y - mn.y) * 0.020f));
+}
+
+// ---- Button icons: one source of truth -------------------------------------
+// Settings > Controls owns exactly three choices and every HUD/UI surface
+// (diamond prompt, bottom strip, ocarina discs, corner item, pause/dialog
+// icons, C-slot glyphs) resolves them through here, so a change is visible
+// immediately everywhere, with no restart and no second setting to fight it:
+//   RemakeHudStyle  0 Original (N64) / 1 Xbox / 2 PlayStation / 3 Switch /
+//                   4 ReDemake
+//   RemakeHudLayout only for ReDemake: 0 light keys (Xbox letters) /
+//                   1 Xbox colours / 2 PlayStation shapes / 3 Switch letters
+//   HudRemakeGlyphTheme 0 Black / 1 White: the disc/pill base colour.
+// The family accent colour/shape is always drawn, so Xbox, PlayStation,
+// Switch, ReDemake light keys and Original never look identical. (Before
+// this revamp every style was drawn as the same theme disc with the same
+// ink and the family colours were computed then thrown away, which is why
+// changing the setting appeared to do nothing.)
+struct GlyphLookInfo {
+    int family; // 0 Xbox, 1 PlayStation, 2 Switch
+    int mode;   // 0 Original N64 discs, 1 family colours, 2 ReDemake light keys
+};
+GlyphLookInfo ResolveGlyphLook() {
+    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+    if (style == 4) {
+        const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
+        if (layout == 0) return { 0, 2 };
+        return { layout == 3 ? 2 : (layout == 2 ? 1 : 0), 1 };
+    }
+    if (style >= 1 && style <= 3) return { style - 1, 1 };
+    return { 0, 0 };
+}
+ImU32 GlyphAccent(int face, float alpha) {
+    // Face index: 0 bottom, 1 right, 2 left, 3 top.
+    static const unsigned char kRgb[3][4][3] = {
+        { { 0, 200, 80 }, { 255, 60, 60 }, { 60, 140, 255 }, { 255, 200, 0 } },   // Xbox A B X Y
+        { { 110, 150, 255 }, { 255, 90, 90 }, { 240, 130, 200 }, { 70, 215, 170 } }, // PS cross circle square triangle
+        { { 250, 200, 0 }, { 235, 35, 50 }, { 0, 185, 95 }, { 0, 160, 225 } },    // Switch B A Y X
+    };
+    const GlyphLookInfo look = ResolveGlyphLook();
+    face = face < 0 ? 0 : (face > 3 ? 3 : face);
+    const unsigned char* c = kRgb[look.family][face];
+    return IM_COL32(c[0], c[1], c[2], (int)(255.0f * alpha));
+}
+// One face-button glyph in the chosen style. PlayStation draws real shapes,
+// never text lookalikes. Alpha carries emphasis (faint diamond points).
+void DrawFaceGlyph(ImDrawList* dl, ImVec2 c, float r, int face, float alpha) {
+    const GlyphLookInfo look = ResolveGlyphLook();
+    face = face < 0 ? 0 : (face > 3 ? 3 : face);
+    static const char* kLetters[3][4] = { { "A", "B", "X", "Y" }, { "", "", "", "" }, { "B", "A", "Y", "X" } };
+    ImU32 disc, ink, ring;
+    if (look.mode == 0) { // Original: N64-coloured discs (A blue, B green, C yellow)
+        static const unsigned char kN64[4][3] = { { 40, 90, 220 }, { 30, 170, 60 }, { 245, 200, 40 }, { 245, 200, 40 } };
+        disc = IM_COL32(kN64[face][0], kN64[face][1], kN64[face][2], (int)(242.0f * alpha));
+        ink = face >= 2 ? IM_COL32(30, 26, 10, (int)(255.0f * alpha)) : IM_COL32(255, 255, 255, (int)(255.0f * alpha));
+        ring = IM_COL32(20, 20, 26, (int)(200.0f * alpha));
+    } else if (look.mode == 2) { // ReDemake light keys: pale key, dark glyph, gold ring, green A
+        disc = IM_COL32(248, 245, 236, (int)(240.0f * alpha));
+        ink = face == 0 ? IM_COL32(18, 110, 54, (int)(255.0f * alpha))
+                        : IM_COL32(34, 36, 30, (int)(255.0f * alpha));
+        ring = IM_COL32(198, 158, 74, (int)(240.0f * alpha));
+    } else { // Family colours on the Black/White theme disc
+        disc = ThemeDisc(alpha);
+        ink = GlyphAccent(face, alpha);
+        ring = GlyphAccent(face, alpha * 0.9f);
+    }
+    (void)ring;
+    DrawElegantDisc(dl, c, r, alpha, disc,
+                    look.mode == 1 ? GlyphAccent(face, alpha * 0.85f)
+                                   : (face == 0 ? ThemeAccent(alpha * 0.9f) : ThemeGold(alpha * 0.55f)));
+    if (look.family == 1 && look.mode != 0) { // PlayStation shapes
+        const float k = r * 0.48f;
+        const float th = fmaxf(1.2f, r * 0.17f);
+        switch (face) {
+            case 0:
+                dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, th);
+                dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), ink, th);
+                break;
+            case 1: dl->AddCircle(c, k * 1.05f, ink, 20, th); break;
+            case 2: dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, 0.0f, 0, th); break;
+            default:
+                dl->AddTriangle(ImVec2(c.x, c.y - k * 1.1f), ImVec2(c.x + k * 1.05f, c.y + k * 0.8f),
+                                ImVec2(c.x - k * 1.05f, c.y + k * 0.8f), ink, th);
+                break;
+        }
+        return;
+    }
+    DrawTextCentered(dl, kLetters[look.family][face], c, r * 1.25f, ink);
 }
 
 // Procedural ocarina glyph: tilted oval body, mouthpiece and finger holes,
 // drawn in the theme ink on a theme disc.
 void DrawOcarinaGlyph(ImDrawList* dl, ImVec2 c, float r, float alpha) {
-    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
-    dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
+    DrawElegantDisc(dl, c, r, alpha, ThemeDisc(alpha), ThemeGold(alpha * 0.55f));
     const ImU32 ink = ThemeInk(alpha);
     const float rot = -0.38f;
     const float cr = cosf(rot), sr = sinf(rot);
@@ -223,8 +339,7 @@ void DrawOcarinaGlyph(ImDrawList* dl, ImVec2 c, float r, float alpha) {
 // Procedural analogue-stick glyph (Move / Rotate Camera in the diagram):
 // outer gate ring, inner cap and the L/R letter.
 void DrawStickGlyph(ImDrawList* dl, ImVec2 c, float r, const char* label, float alpha) {
-    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
-    dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
+    DrawElegantDisc(dl, c, r, alpha, ThemeDisc(alpha), ThemeGold(alpha * 0.55f));
     dl->AddCircle(c, r * 0.72f, ThemeInk(alpha), 24, fmaxf(1.0f, r * 0.08f));
     dl->AddCircleFilled(c, r * 0.46f, ThemeInk(alpha), 20);
     DrawTextCentered(dl, label, c, r * 0.62f, ThemeDisc(alpha));
@@ -233,15 +348,11 @@ void DrawStickGlyph(ImDrawList* dl, ImVec2 c, float r, const char* label, float 
 // Button names for the HUD: family 0 = Xbox, 1 = PlayStation, 2 = Nintendo. "Automatic" follows the first
 // connected gamepad (Xbox names when there is none, e.g. touch controls).
 int ButtonFamily() {
-    // A chosen HUD style (Xbox / PlayStation / Switch) decides the names too.
-    const int hudStyle = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
-    if (hudStyle > 0) {
-        // ReDemake: the layout option picks the family (Default / Xbox = Xbox names, Switch = Nintendo)
-        if (hudStyle == 4) {
-            const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
-            return layout == 3 ? 2 : (layout == 2 ? 1 : 0);
-        }
-        return hudStyle - 1;
+    // A chosen HUD style decides the names too, through the same resolver
+    // every glyph surface uses. Original falls through to automatic
+    // gamepad detection for shoulder/trigger names.
+    if (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) > 0) {
+        return ResolveGlyphLook().family;
     }
     const int mode = CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsLabels"), 0);
     if (mode > 0) {
@@ -318,15 +429,9 @@ void DrawCornerItem() {
 
     const float round = size * 0.16f;
 
-    // Dark glass frame with a gold double border (one language with the
-    // Glass pause and the touch controls).
-    dl->AddRectFilled(mn, mx, ThemePill(alpha, 225), round);
-    dl->AddRect(mn, mx, ThemeRing(alpha), round, 0, fmaxf(1.2f, size * 0.025f));
-    dl->AddRect(ImVec2(mn.x + size * 0.045f, mn.y + size * 0.045f),
-                ImVec2(mx.x - size * 0.045f, mx.y - size * 0.045f),
-                GlyphThemeWhite() ? IM_COL32(120, 120, 128, (int)(170.0f * alpha))
-                                  : IM_COL32(150, 118, 66, (int)(170.0f * alpha)),
-                round * 0.8f, 0, fmaxf(1.0f, size * 0.015f));
+    // Translucent frame, thin gold double border, soft shadow: the same
+    // language as the prompt pill and minimap frame, in Black or White.
+    DrawElegantPill(dl, mn, mx, round, alpha, GlyphThemeWhite() ? 150 : 118);
 
     // Item icon (large, almost the size of the frame)
     ImTextureID tex = hasItem ? GetItemTexture(item) : nullptr;
@@ -361,8 +466,7 @@ void DrawCornerItem() {
         const float cy = mn.y - size * 0.08f - bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, ThemeDisc(alpha), bh * 0.5f);
-        dl->AddRect(bmn, bmx, ThemeRing(alpha), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.07f));
+        DrawElegantPill(dl, bmn, bmx, bh * 0.5f, alpha, GlyphThemeWhite() ? 225 : 205);
         DrawTextCentered(dl, shoulderLabel, ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f), ThemeInk(alpha));
     }
 
@@ -375,8 +479,7 @@ void DrawCornerItem() {
         const float cy = mx.y + size * 0.10f + bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, ThemeDisc(alpha), bh * 0.5f);
-        dl->AddRect(bmn, bmx, ThemeRing(alpha), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.06f));
+        DrawElegantPill(dl, bmn, bmx, bh * 0.5f, alpha, GlyphThemeWhite() ? 225 : 205);
         DrawTextCentered(dl, triggerLabel, ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), ThemeInk(alpha));
     }
 }
@@ -536,6 +639,57 @@ const char* DoActionName(int a) {
         default: return nullptr;
     }
 }
+
+// Reference prompt treatment (the user's three reference shots): the
+// inactive diamond points are large dark translucent discs with faint
+// glyphs and no gold ring, the active point is a solid white disc with a
+// dark glyph (inverted in the White theme), and the label sits on a plain
+// dark translucent pill. Family letters/shapes still come from the one
+// resolver, so Button Icon Style keeps working; only the prompt's
+// emphasis treatment follows the reference. No Attack label is ever drawn.
+void DrawReferenceFaceGlyph(ImDrawList* dl, ImVec2 c, float r, int face, float alpha, bool active) {
+    const GlyphLookInfo look = ResolveGlyphLook();
+    face = face < 0 ? 0 : (face > 3 ? 3 : face);
+    static const char* kLetters[3][4] = { { "A", "B", "X", "Y" }, { "", "", "", "" }, { "B", "A", "Y", "X" } };
+    const bool white = GlyphThemeWhite();
+    ImU32 disc, ink;
+    if (active) {
+        disc = white ? IM_COL32(22, 26, 22, (int)(245.0f * alpha)) : IM_COL32(250, 249, 244, (int)(250.0f * alpha));
+        ink = white ? IM_COL32(250, 249, 244, (int)(255.0f * alpha)) : IM_COL32(18, 20, 18, (int)(255.0f * alpha));
+        dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.08f), r, IM_COL32(0, 0, 0, (int)(95.0f * alpha)), 32);
+        dl->AddCircleFilled(c, r, disc, 32);
+        dl->AddCircle(c, r, ThemeGold(alpha * 0.55f), 32, fmaxf(1.0f, r * 0.05f));
+    } else {
+        disc = white ? IM_COL32(246, 240, 224, (int)(105.0f * alpha)) : IM_COL32(8, 10, 9, (int)(118.0f * alpha));
+        ink = white ? IM_COL32(38, 40, 32, (int)(150.0f * alpha)) : IM_COL32(242, 240, 232, (int)(150.0f * alpha));
+        dl->AddCircleFilled(c, r, disc, 32);
+    }
+    if (look.family == 1 && look.mode != 0) {
+        const float k = r * 0.44f;
+        const float th = fmaxf(1.2f, r * 0.15f);
+        switch (face) {
+            case 0:
+                dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, th);
+                dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), ink, th);
+                break;
+            case 1: dl->AddCircle(c, k * 1.05f, ink, 20, th); break;
+            case 2: dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ink, 0.0f, 0, th); break;
+            default:
+                dl->AddTriangle(ImVec2(c.x, c.y - k * 1.1f), ImVec2(c.x + k * 1.05f, c.y + k * 0.8f),
+                                ImVec2(c.x - k * 1.05f, c.y + k * 0.8f), ink, th);
+                break;
+        }
+        return;
+    }
+    DrawTextCentered(dl, kLetters[look.family][face], c, r * 1.12f, ink);
+}
+void DrawReferencePill(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float alpha) {
+    const float radius = (mx.y - mn.y) * 0.5f;
+    dl->AddRectFilled(ImVec2(mn.x, mn.y + 2.0f), ImVec2(mx.x, mx.y + 2.0f),
+                      IM_COL32(0, 0, 0, (int)(80.0f * alpha)), radius);
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 190 : 168), radius);
+}
+
 // Button-swap prompt, like the remake reference: the bright circle sits on
 // whichever diamond point the action is really bound to (A Check at the
 // bottom by default, B Check on the right after a swap), the other three
@@ -544,10 +698,10 @@ const char* DoActionName(int a) {
 void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label, float H, float alpha,
                     bool faintDiamond = false, const char* labelB = nullptr) {
     float fs = H * 0.020f;
-    const float d = H * 0.030f; // diamond radius: BXY clearly gathered around A
+    const float d = H * 0.034f; // diamond radius, reference proportions
     const float gap = H * 0.009f;
-    const float h = H * 0.034f;
-    const float btnR = H * 0.016f;
+    const float h = H * 0.040f;
+    const float btnR = H * 0.019f;
     const float labelW = TextWidth(label, fs);
     // Diamond centre; face index 0 bottom, 1 right, 2 left, 3 top.
     const ImVec2 dc(c.x - labelW * 0.5f, c.y);
@@ -560,25 +714,19 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
         faintDiamond ? ImVec2(dc.x + offs[activeFace].x, dc.y + offs[activeFace].y) : ImVec2(dc.x, dc.y + d);
     const ImVec2 mn(bc.x - btnR - H * 0.004f, bc.y - h * 0.5f);
     const ImVec2 mx(bc.x + btnR + gap + labelW + H * 0.012f, bc.y + h * 0.5f);
-    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 165 : 105), h * 0.5f);
-    // Glyph family follows ReDemake Icon Layout / Button Icon Style:
-    // Xbox Y/X/B/A, PlayStation triangle/square/circle/cross, Switch X/Y/A/B.
+    DrawReferencePill(dl, mn, mx, alpha);
+    // Glyphs follow Button Icon Style / ReDemake Icon Layout through the
+    // one resolver: Xbox letters in family colours, PlayStation shapes,
+    // Switch letters, ReDemake light keys, or Original N64 discs.
     const int family = ButtonFamily();
-    static const char* kGlyphs[3][4] = { { "A", "B", "X", "Y" },
-                                         { "X", "O", "[]", "^" },
-                                         { "B", "A", "Y", "X" } };
-    const char* const* glyphs = kGlyphs[family < 0 ? 0 : (family > 2 ? 2 : family)];
     if (faintDiamond) {
-        const float ffs = H * 0.017f;
-        const float fr = H * 0.0115f;
+        const float fr = H * 0.0165f;
         for (int i = 0; i < 4; i++) {
             if (i == activeFace) {
                 continue;
             }
             const ImVec2 pt(dc.x + offs[i].x, dc.y + offs[i].y);
-            dl->AddCircleFilled(pt, fr, ThemePill(alpha, 150), 20);
-            dl->AddCircle(pt, fr, ThemeRing(alpha * 0.75f), 20, fmaxf(1.0f, fr * 0.09f));
-            DrawTextCentered(dl, glyphs[i], pt, ffs, ThemeInk(alpha * 0.92f));
+            DrawReferenceFaceGlyph(dl, pt, fr, i, alpha, false);
         }
         if (labelB != nullptr) {
             // Return label beside the point B is really bound to (the bottom
@@ -598,20 +746,22 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
             }
         }
     }
-    dl->AddCircleFilled(bc, btnR, ThemeDisc(alpha), 28);
-    dl->AddCircle(bc, btnR, ThemeRing(alpha), 28, fmaxf(1.0f, btnR * 0.09f));
-    char btnLabel[16];
-    float btnFs = fs;
     if (faintDiamond) {
-        snprintf(btnLabel, sizeof(btnLabel), "%s", glyphs[activeFace]);
+        DrawReferenceFaceGlyph(dl, bc, btnR, activeFace, alpha, true);
     } else {
+        // Non-diamond pill (kept for completeness): binding label on a
+        // theme disc, ring in the family accent of the bound face button.
+        dl->AddCircleFilled(bc, btnR, ThemeDisc(alpha), 28);
+        dl->AddCircle(bc, btnR, GlyphAccent(activeFace, alpha), 28, fmaxf(1.0f, btnR * 0.11f));
+        char btnLabel[16];
+        float btnFs = fs;
         snprintf(btnLabel, sizeof(btnLabel), "%s",
                  BindingLabel(activeMask, family, activeMask == BTN_B ? "B" : "A"));
         if (TextWidth(btnLabel, btnFs) > btnR * 1.7f) {
             btnFs *= (btnR * 1.7f) / TextWidth(btnLabel, btnFs);
         }
+        DrawTextCentered(dl, btnLabel, bc, btnFs, ThemeInk(alpha));
     }
-    DrawTextCentered(dl, btnLabel, bc, btnFs, ThemeInk(alpha));
     const float labelX = bc.x + btnR + gap;
     DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, bc.y), fs, ThemeInk(alpha));
 }
@@ -699,9 +849,11 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     const ImVec2 mx(mn.x + bw, mn.y + bh);
     const int a = (int)(255.0f * alpha);
     // Parchment: warm gradient, double border and corner flourishes.
+    dl->AddRectFilled(ImVec2(mn.x, mn.y + H * 0.008f), ImVec2(mx.x, mx.y + H * 0.008f),
+                      IM_COL32(0, 0, 0, (int)(90.0f * alpha)), H * 0.02f);
     dl->AddRectFilledMultiColor(mn, mx, IM_COL32(238, 222, 178, a), IM_COL32(232, 211, 162, a),
                                 IM_COL32(214, 188, 132, a), IM_COL32(222, 198, 146, a));
-    dl->AddRect(mn, mx, IM_COL32(122, 94, 52, a), 0.0f, 0, fmaxf(1.5f, H * 0.003f));
+    dl->AddRect(mn, mx, IM_COL32(150, 124, 64, a), H * 0.02f, 0, fmaxf(1.5f, H * 0.003f));
     const float inset = H * 0.012f;
     dl->AddRect(ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mx.y - inset),
                 IM_COL32(146, 116, 66, (int)(190.0f * alpha)), 0.0f, 0, fmaxf(1.0f, H * 0.0018f));
@@ -769,15 +921,21 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
             continue;
         }
         const ImVec2 c(staffLeft + noteGap * ((float)i + 0.9f), staffTop + lineGap * (float)kRow[btn] * 0.92f);
-        dl->AddCircleFilled(c, discR, ThemeDisc(alpha), 28);
-        dl->AddCircle(c, discR, ThemeRing(alpha), 28, fmaxf(1.0f, discR * 0.10f));
-        char label[16];
-        snprintf(label, sizeof(label), "%s", BindingLabel(kMask[btn], ButtonFamily(), kFallback[btn]));
-        float fs = discR * 1.15f;
-        if (TextWidth(label, fs) > discR * 1.65f) {
-            fs *= (discR * 1.65f) / TextWidth(label, fs);
+        const int face = LiveFaceButton(kMask[btn]);
+        if (face >= 0) {
+            // Note disc in the chosen icon style, at the bound face button.
+            DrawFaceGlyph(dl, c, discR, face, alpha);
+        } else {
+            dl->AddCircleFilled(c, discR, ThemeDisc(alpha), 28);
+            dl->AddCircle(c, discR, ThemeRing(alpha), 28, fmaxf(1.0f, discR * 0.10f));
+            char label[16];
+            snprintf(label, sizeof(label), "%s", BindingLabel(kMask[btn], ButtonFamily(), kFallback[btn]));
+            float fs = discR * 1.15f;
+            if (TextWidth(label, fs) > discR * 1.65f) {
+                fs *= (discR * 1.65f) / TextWidth(label, fs);
+            }
+            DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
         }
-        DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
     }
     if (!played) {
         // Hint and B Back inside the parchment, replacing the old pill.
@@ -789,9 +947,8 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
                          inkDark);
         const float r = fs * 0.72f;
         const float bx = mx.x - bw * 0.16f;
-        dl->AddCircleFilled(ImVec2(bx, hy), r, ThemeDisc(alpha), 24);
-        dl->AddCircle(ImVec2(bx, hy), r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.10f));
-        DrawTextCentered(dl, "B", ImVec2(bx, hy), fs * 0.9f, ThemeInk(alpha));
+        const int backFace = LiveFaceButton(BTN_B);
+        DrawFaceGlyph(dl, ImVec2(bx, hy), r, backFace >= 0 ? backFace : 1, alpha);
         DrawTextCentered(dl, "Back", ImVec2(bx + r + H * 0.008f + TextWidth("Back", fs) * 0.5f, hy), fs, inkDark);
     }
 }
@@ -812,7 +969,7 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     const float cy = vp->Pos.y + H * 0.93f;
     const ImVec2 mx(vp->Pos.x + W - H * 0.035f, cy + h * 0.5f);
     const ImVec2 mn(mx.x - w, cy - h * 0.5f);
-    dl->AddRectFilled(mn, mx, ThemePill(alpha, 205), h * 0.5f);
+    DrawElegantPill(dl, mn, mx, h * 0.5f, alpha, GlyphThemeWhite() ? 220 : 195);
     float x = mn.x + pad + r;
     // Procedural ocarina glyph (hint only; the real D-pad stays where it was).
     DrawOcarinaGlyph(dl, ImVec2(x, cy), r, alpha);
@@ -834,7 +991,7 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
 // dark strip with two "label (button)" pairs, e.g. Move L / Change View R
 // while exploring, Jump Y while climbing.
 void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, const char* label1,
-                    const char* btn1, const char* label2, const char* btn2) {
+                    const char* btn1, const char* label2, const char* btn2, int face1 = -1, int face2 = -1) {
     const float fs = H * 0.024f;
     const float h = H * 0.044f;
     const float r = h * 0.36f;
@@ -846,13 +1003,15 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.945f;
     const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
-    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 175 : 130), h * 0.28f);
+    DrawReferencePill(dl, mn, mx, alpha);
     const ImU32 white = ThemeInk(alpha);
     const ImU32 ink = ThemeInk(alpha);
     float x = mn.x + pad + TextWidth(label1, fs) * 0.5f;
     DrawTextCentered(dl, label1, ImVec2(x, cy), fs, white);
     x += TextWidth(label1, fs) * 0.5f + gap + r;
-    if (btn1[0] == 'L' || btn1[0] == 'R') {
+    if (face1 >= 0) {
+        DrawReferenceFaceGlyph(dl, ImVec2(x, cy), r, face1, alpha, true);
+    } else if (btn1[0] == 'L' || btn1[0] == 'R') {
         DrawStickGlyph(dl, ImVec2(x, cy), r, btn1, alpha);
     } else {
         dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
@@ -865,7 +1024,9 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     x += r + pairGap + TextWidth(label2, fs) * 0.5f;
     DrawTextCentered(dl, label2, ImVec2(x, cy), fs, white);
     x += TextWidth(label2, fs) * 0.5f + gap + r;
-    if (btn2[0] == 'L' || btn2[0] == 'R') {
+    if (face2 >= 0) {
+        DrawReferenceFaceGlyph(dl, ImVec2(x, cy), r, face2, alpha, true);
+    } else if (btn2[0] == 'L' || btn2[0] == 'R') {
         DrawStickGlyph(dl, ImVec2(x, cy), r, btn2, alpha);
     } else {
         dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
@@ -918,16 +1079,21 @@ void DrawHudRemakeLayout() {
     char btnA[16], btnB[16];
     snprintf(btnA, sizeof(btnA), "%s", BindingLabel(BTN_A, ButtonFamily(), "A"));
     snprintf(btnB, sizeof(btnB), "%s", BindingLabel(BTN_B, ButtonFamily(), "B"));
+    const int faceA = LiveFaceButton(BTN_A);
+    const int faceB = LiveFaceButton(BTN_B);
+    const int faceJump = LiveFaceButton(BTN_CDOWN);
     if (climbing) {
         if (nameA != nullptr) {
-            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", "Y");
+            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", "Y", faceA, faceJump >= 0 ? faceJump : 3);
         } else {
-            DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr);
+            DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr, faceJump >= 0 ? faceJump : 3);
         }
     } else if (special && (nameA != nullptr || nameB != nullptr)) {
         DrawBottomHint(dl, vp, W, H, alpha, nameA != nullptr ? nameA : nameB, nameA != nullptr ? btnA : btnB,
                        nameA != nullptr && nameB != nullptr ? nameB : nullptr,
-                       nameA != nullptr && nameB != nullptr ? btnB : nullptr);
+                       nameA != nullptr && nameB != nullptr ? btnB : nullptr,
+                       nameA != nullptr ? faceA : faceB,
+                       nameA != nullptr && nameB != nullptr ? faceB : -1);
     } else if (player != nullptr &&
                !(player->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE))) {
         static int sHintScene = -1;
@@ -951,7 +1117,8 @@ void DrawHudRemakeLayout() {
 // behind the native minimap (bottom-right), hearts/magic stay native top-left,
 // D-pad item cluster left, focused item with trigger label top-right.
 void DrawParchmentMinimap() {
-    if (CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4 || gPlayState == nullptr || sMenuOpen) {
+    if ((CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4 && !HudRemake_IsEnabled()) ||
+        gPlayState == nullptr || sMenuOpen) {
         return;
     }
     if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) {
@@ -967,11 +1134,12 @@ void DrawParchmentMinimap() {
     const float H = vp->Size.y;
     const ImVec2 mn(vp->Pos.x + W - H * 0.235f, vp->Pos.y + H * 0.66f);
     const ImVec2 mx(vp->Pos.x + W - H * 0.045f, vp->Pos.y + H * 0.90f);
-    dl->AddRectFilled(mn, mx, IM_COL32(214, 192, 138, (int)(52.0f * alpha)), H * 0.03f);
-    dl->AddRect(mn, mx, IM_COL32(190, 154, 92, (int)(170.0f * alpha)), H * 0.03f, 0, fmaxf(1.2f, H * 0.003f));
+    // Cyan minimap inside a thin gold rounded frame, translucent fill,
+    // soft shadow, gold north marker: Black dark glass, White parchment.
+    DrawElegantPill(dl, mn, mx, H * 0.022f, alpha, GlyphThemeWhite() ? 42 : 26);
     const ImVec2 c((mn.x + mx.x) * 0.5f, mn.y);
     dl->AddTriangleFilled(ImVec2(c.x, c.y - H * 0.016f), ImVec2(c.x - H * 0.012f, c.y + H * 0.004f),
-                          ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), IM_COL32(230, 201, 122, (int)(220.0f * alpha)));
+                          ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), ThemeGold(alpha));
 }
 
 // ---- Quick-select size slider -------------------------------------------------
@@ -1652,13 +1820,10 @@ const char* BindingLabel(int mask, int family, const char* fallback) {
 // Resolves the chosen style into the look to draw: which controller (1 Xbox, 2 PlayStation, 3 Switch) and whether
 // the ReDemake light keys are used. ReDemake has its own layout option: Default (light keys), Xbox, Switch.
 void ResolveLook(int style, int& look, bool& lightKeys) {
-    look = style;
-    lightKeys = false;
-    if (style == 4) {
-        const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
-        look = layout == 3 ? 3 : (layout == 2 ? 2 : 1); // 1 Xbox, 2 PlayStation, 3 Switch
-        lightKeys = layout == 0;
-    }
+    (void)style; // the resolver reads the same CVars; one source of truth
+    const GlyphLookInfo info = ResolveGlyphLook();
+    look = info.family + 1; // 1 Xbox, 2 PlayStation, 3 Switch
+    lightKeys = info.mode == 2;
 }
 
 int HudFace(int which) {
@@ -1694,39 +1859,13 @@ FaceLook GetFaceLook(int style, int face) {
     return style == 2 ? kPlay[face] : (style == 3 ? kSwitch[face] : kXbox[face]); // style 4 (ReDemake) = Xbox letters
 }
 
-void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha, bool redemake = false) {
-    (void)redemake; // the black/white glyph theme decides the disc now
-    const ImU32 col = ThemeInk(alpha);
-    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 24);
-    dl->AddCircle(c, r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.13f));
-    dl->AddCircle(c, r * 0.82f, GlyphThemeWhite() ? IM_COL32(22, 22, 26, (int)(90.0f * alpha))
-                                                  : IM_COL32(245, 245, 245, (int)(90.0f * alpha)),
-                  24, fmaxf(0.8f, r * 0.07f));
-    if (look.label != nullptr) {
-        ImFont* font = ImGui::GetFont();
-        const float fs = r * 1.35f;
-        const ImVec2 ts = font->CalcTextSizeA(fs, 1000.0f, 0.0f, look.label);
-        dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), col, look.label);
-        return;
-    }
-    const float k = r * 0.5f;
-    const float th = fmaxf(1.2f, r * 0.16f);
-    switch (look.shape) {
-        case 0: // cross
-            dl->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, th);
-            dl->AddLine(ImVec2(c.x - k, c.y + k), ImVec2(c.x + k, c.y - k), col, th);
-            break;
-        case 1: // circle
-            dl->AddCircle(c, k * 1.05f, col, 20, th);
-            break;
-        case 2: // square
-            dl->AddRect(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), col, 0.0f, 0, th);
-            break;
-        default: // triangle
-            dl->AddTriangle(ImVec2(c.x, c.y - k * 1.1f), ImVec2(c.x + k * 1.05f, c.y + k * 0.8f),
-                            ImVec2(c.x - k * 1.05f, c.y + k * 0.8f), col, th);
-            break;
-    }
+void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha, bool redemake = false,
+                    int face = 0) {
+    (void)look;
+    (void)redemake;
+    // Pause/dialog/C-slot icons use the exact same glyph as the diamond,
+    // bottom strip and ocarina discs: family colours/shapes always show.
+    DrawFaceGlyph(dl, c, r, face, alpha);
 }
 
 bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float alpha, bool ocarina = false);
@@ -1792,7 +1931,7 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
         glyph = ResolveGlyph(kMask[kind]);
     }
     if (glyph.face >= 0) {
-        DrawFaceSymbol(dl, c, r, GetFaceLook(look, glyph.face), alpha, redemake);
+        DrawFaceSymbol(dl, c, r, GetFaceLook(look, glyph.face), alpha, redemake, glyph.face);
         return true;
     }
     if (glyph.dpad >= 0) {
@@ -1825,7 +1964,7 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     const int a = (int)(255.0f * alpha);
     (void)redemake;
     dl->AddRectFilled(mn, mx, ThemeDisc(alpha), r * 0.85f);
-    dl->AddRect(mn, mx, ThemeRing(alpha), r * 0.85f, 0, fmaxf(1.0f, r * 0.13f));
+    dl->AddRect(mn, mx, redemake ? ThemeRing(alpha) : GlyphAccent(3, alpha), r * 0.85f, 0, fmaxf(1.0f, r * 0.13f));
     dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ThemeInk(alpha), text);
     return true;
 }
@@ -2019,4 +2158,39 @@ extern "C" void RemakeHud_BeginFrame(void) {
     sIconFront.swap(sIconBack);
     sIconBack.clear();
     sIconPublished = std::chrono::steady_clock::now();
+}
+
+// Live preview for Settings > Controls > Button Icons: draws the diamond
+// exactly as the HUD will, so changing style/layout/theme is visible in
+// the menu itself, immediately, before closing it.
+void RemakeHud_DrawIconPreview() {
+    const float h = 64.0f;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(180.0f, h));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 dc(origin.x + 44.0f, origin.y + h * 0.5f);
+    const float d = 19.0f;
+    const float r = 10.5f;
+    const ImVec2 offs[4] = { ImVec2(0.0f, d), ImVec2(d, 0.0f), ImVec2(-d, 0.0f), ImVec2(0.0f, -d) };
+    DrawReferencePill(dl, ImVec2(dc.x - r - 3.0f, dc.y + d - r - 3.0f),
+                      ImVec2(dc.x + d + 62.0f, dc.y + d + r + 3.0f), 1.0f);
+    for (int i = 0; i < 4; i++) {
+        DrawReferenceFaceGlyph(dl, ImVec2(dc.x + offs[i].x, dc.y + offs[i].y), i == 0 ? r + 2.0f : r, i, 1.0f,
+                               i == 0);
+    }
+    DrawTextCentered(dl, "Check", ImVec2(dc.x + d + 32.0f, dc.y + d), 13.0f, ThemeInk(1.0f));
+    const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
+    const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
+    const char* name = style == 0   ? "Original (N64)"
+                       : style == 1 ? "Xbox colours"
+                       : style == 2 ? "PlayStation shapes"
+                       : style == 3 ? "Switch letters"
+                       : layout == 0 ? "ReDemake light keys"
+                       : layout == 1 ? "ReDemake + Xbox colours"
+                       : layout == 2 ? "ReDemake + PlayStation shapes"
+                                     : "ReDemake + Switch letters";
+    const ImVec2 tp(origin.x + 84.0f, origin.y + 14.0f);
+    dl->AddText(tp, ImGui::GetColorU32(ImGuiCol_Text), name);
+    dl->AddText(ImVec2(tp.x, tp.y + 20.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                GlyphThemeWhite() ? "White theme - applies immediately" : "Black theme - applies immediately");
 }

@@ -173,17 +173,123 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
 // Climb hop on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER):
 // Y hops while still holding on, like the remake, instead of jumping off.
 // Ladders hop up/down only; climbable vines/walls also hop left/right
-// along the wall. The climbing state, facing and grip stay untouched;
-// only the position advances in a short arc, then vanilla climbing
-// resumes and handles the top/bottom dismount itself.
+// along the wall.
+//
+// Elegant hop, redesigned after the run #242 test videos. The old hop
+// added a decaying step straight to the position every frame: fastest on
+// the first frame, no anticipation, no arc away from the wall, the vanilla
+// climb animation translating on top of it, a fresh press restarting it
+// mid-flight, and no target validation, so it read as sliding/teleporting
+// along the wall, could hop past the vine edge and fall, and could hop
+// down through the floor at the bottom of a ladder. This version is a
+// small state machine with an absolute, eased trajectory:
+//
+//   Anticipate (3f)  dip slightly against the hop direction, squash
+//   Flight     (11f) smoothstep to the target, pulled away from the wall
+//                    in a shallow arc, slight stretch and lean back
+//   Settle     (3f)  tiny overshoot that damps out, grip sound on landing
+//
+// The direction is locked at the press; a press during flight is buffered
+// and chains into the next hop after settle, never restarting mid-air.
+// Position is set absolutely each frame, so the vanilla climb translation
+// cannot double up with the hop; the climb animation keeps cycling
+// underneath (hands reaching) and vanilla resumes from the target,
+// including its own top/bottom dismount. Downward targets are clamped
+// above the floor so a hop can never sink through it, and a hop that
+// would be shorter than a grip is refused instead of sliding.
+namespace {
+enum class HopPhase { Idle, Anticipate, Flight, Settle };
+struct ClimbHop {
+    HopPhase phase = HopPhase::Idle;
+    int frame = 0;
+    Vec3f start = { 0.0f, 0.0f, 0.0f };
+    Vec3f target = { 0.0f, 0.0f, 0.0f };
+    Vec3f dir = { 0.0f, 1.0f, 0.0f };
+    Vec3f normal = { 0.0f, 0.0f, 0.0f }; // away from the wall
+    float pullAway = 5.5f;
+    float baseScaleY = 0.0f;
+    int pendingKind = 0; // buffered direction: 0 none, 1 up, 2 down, 3 left, 4 right
+    int pendingFrames = 0;
+};
+ClimbHop sHop;
+constexpr int kAnticipateFrames = 3;
+constexpr int kFlightFrames = 11;
+constexpr int kSettleFrames = 3;
+
+float HopSmooth(float t) {
+    return t * t * (3.0f - 2.0f * t);
+}
+void HopCancel(Player* player) {
+    if (sHop.phase != HopPhase::Idle && player != nullptr && sHop.baseScaleY > 0.0f) {
+        player->actor.scale.y = sHop.baseScaleY;
+        player->actor.shape.rot.x = 0;
+    }
+    sHop = ClimbHop();
+}
+// Direction kind from the stick at press time. Ladders stay vertical.
+int HopKindFromStick(Player* player, PlayState* play, Input* input) {
+    const bool climbableWall =
+        player->av1.actionVar1 != 0 ||
+        (player->actor.wallPoly != nullptr &&
+         (SurfaceType_GetWallFlags(&play->colCtx, player->actor.wallPoly, player->actor.wallBgId) &
+          WALL_FLAG_CLIMBABLE));
+    const int stickX = input->rel.stick_x;
+    const int stickY = input->rel.stick_y;
+    if (climbableWall && ABS(stickX) > 30 && ABS(stickX) > ABS(stickY)) {
+        return stickX > 0 ? 4 : 3;
+    }
+    return stickY < -30 ? 2 : 1;
+}
+bool HopBegin(Player* player, PlayState* play, int kind) {
+    const float scale = player->ageProperties != nullptr ? player->ageProperties->unk_08 : 1.0f;
+    const s16 yaw = player->actor.shape.rot.y;
+    // Player forward is (sin yaw, cos yaw) toward the wall; the player's
+    // right hand side is (-cos yaw, sin yaw), away from the wall is back.
+    Vec3f dir = { 0.0f, 1.0f, 0.0f };
+    float distance = 27.0f * scale;
+    sHop.pullAway = 5.5f * scale;
+    if (kind == 2) {
+        dir.y = -1.0f;
+    } else if (kind == 3 || kind == 4) {
+        const float side = kind == 4 ? 1.0f : -1.0f;
+        dir = { -Math_CosS(yaw) * side, 0.0f, Math_SinS(yaw) * side };
+        distance = 24.0f * scale;
+        sHop.pullAway = 4.5f * scale;
+    }
+    Vec3f target = player->actor.world.pos;
+    target.x += dir.x * distance;
+    target.y += dir.y * distance;
+    target.z += dir.z * distance;
+    if (kind == 2) {
+        // Never hop through the floor: stop a grip above it and let the
+        // vanilla dismount take over from there.
+        const float minY = player->actor.floorHeight + 18.0f * scale;
+        if (target.y < minY) {
+            target.y = minY;
+        }
+        if (player->actor.world.pos.y - target.y < 7.0f * scale) {
+            return false; // already at the bottom; vanilla dismounts
+        }
+    }
+    if (kind == 1 && (player->actor.bgCheckFlags & BGCHECKFLAG_CEILING)) {
+        return false;
+    }
+    sHop.phase = HopPhase::Anticipate;
+    sHop.frame = 0;
+    sHop.start = player->actor.world.pos;
+    sHop.target = target;
+    sHop.dir = dir;
+    sHop.normal = { -Math_SinS(yaw), 0.0f, -Math_CosS(yaw) };
+    sHop.baseScaleY = player->actor.scale.y;
+    (void)play;
+    return true;
+}
+} // namespace
+
 static void TryClimbJump() {
-    static int sHopFrames = 0;
-    static float sHopDx = 0.0f;
-    static float sHopDy = 1.0f;
-    static float sHopDz = 0.0f;
     PlayState* play = gPlayState;
     if (play == nullptr) {
-        sHopFrames = 0;
+        sHop = ClimbHop();
         return;
     }
     Player* player = GET_PLAYER(play);
@@ -194,7 +300,7 @@ static void TryClimbJump() {
         (player->stateFlags2 & (PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN |
                                 PLAYER_STATE2_OCARINA_PLAYING)) ||
         play->csCtx.state != CS_STATE_IDLE || play->pauseCtx.state != 0 || gSaveContext.health <= 0) {
-        sHopFrames = 0;
+        HopCancel(player);
         return;
     }
     Input* input = &play->state.input[0];
@@ -203,43 +309,80 @@ static void TryClimbJump() {
                              CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsJump"), 1) &&
                              RemakeControls_ConsumeJumpPress(play);
     if (manualPress || remakePress) {
-        sHopFrames = 14;
-        sHopDx = 0.0f;
-        sHopDy = 1.0f;
-        sHopDz = 0.0f;
-        // Climbable vines/walls (WALL_FLAG_CLIMBABLE, av1 != 0) allow
-        // sideways hops; plain ladders stay up/down only.
-        const bool climbableWall =
-            player->av1.actionVar1 != 0 ||
-            (player->actor.wallPoly != nullptr &&
-             (SurfaceType_GetWallFlags(&play->colCtx, player->actor.wallPoly, player->actor.wallBgId) &
-              WALL_FLAG_CLIMBABLE));
-        const int stickX = input->rel.stick_x;
-        const int stickY = input->rel.stick_y;
-        if (climbableWall && ABS(stickX) > 30 && ABS(stickX) > ABS(stickY)) {
-            // Hop along the wall tangent, screen-right following the
-            // stick. Player forward is (sin yaw, cos yaw), so the
-            // player's right hand side is (-cos yaw, sin yaw).
-            const float side = stickX > 0 ? 1.0f : -1.0f;
-            const s16 yaw = player->actor.shape.rot.y;
-            sHopDx = -Math_CosS(yaw) * side;
-            sHopDy = 0.0f;
-            sHopDz = Math_SinS(yaw) * side;
+        const int kind = HopKindFromStick(player, play, input);
+        if (sHop.phase == HopPhase::Idle) {
+            HopBegin(player, play, kind);
         } else {
-            // Hop follows the stick: up climbs, down descends, neutral climbs.
-            sHopDy = stickY < -30 ? -1.0f : 1.0f;
+            // Buffered, not a restart: chains after settle (see below).
+            sHop.pendingKind = kind;
+            sHop.pendingFrames = 12;
         }
     }
-    if (sHopFrames > 0) {
-        // Arc: fast at first, easing out, about 30 units in total while
-        // still gripping the ladder/vine. No state or facing change.
-        const float t = (float)sHopFrames / 14.0f;
-        const float step = 1.2f + 2.6f * t;
-        player->actor.world.pos.x += sHopDx * step;
-        player->actor.world.pos.y += sHopDy * step;
-        player->actor.world.pos.z += sHopDz * step;
-        sHopFrames--;
+    if (sHop.pendingFrames > 0) {
+        sHop.pendingFrames--;
+        if (sHop.pendingFrames == 0) {
+            sHop.pendingKind = 0;
+        }
     }
+    if (sHop.phase == HopPhase::Idle) {
+        return;
+    }
+    sHop.frame++;
+    Vec3f pos = sHop.start;
+    float lean = 0.0f;
+    float stretch = 1.0f;
+    if (sHop.phase == HopPhase::Anticipate) {
+        const float t = (float)sHop.frame / (float)kAnticipateFrames;
+        const float dip = 1.8f * HopSmooth(t);
+        pos.x -= sHop.dir.x * dip;
+        pos.y -= sHop.dir.y * dip;
+        pos.z -= sHop.dir.z * dip;
+        stretch = 1.0f - 0.045f * HopSmooth(t);
+        if (sHop.frame >= kAnticipateFrames) {
+            sHop.phase = HopPhase::Flight;
+            sHop.frame = 0;
+        }
+    } else if (sHop.phase == HopPhase::Flight) {
+        const float t = (float)sHop.frame / (float)kFlightFrames;
+        const float e = HopSmooth(t);
+        const float arc = sinf(3.14159265f * t);
+        pos.x = sHop.start.x + (sHop.target.x - sHop.start.x) * e + sHop.normal.x * sHop.pullAway * arc;
+        pos.y = sHop.start.y + (sHop.target.y - sHop.start.y) * e;
+        pos.z = sHop.start.z + (sHop.target.z - sHop.start.z) * e + sHop.normal.z * sHop.pullAway * arc;
+        if (sHop.dir.y == 0.0f) {
+            pos.y += 3.0f * arc; // sideways hops rise a little, like a real re-grip
+        }
+        lean = arc;
+        stretch = 1.0f + 0.035f * arc;
+        if (sHop.frame >= kFlightFrames) {
+            sHop.phase = HopPhase::Settle;
+            sHop.frame = 0;
+            Player_PlaySfx(&player->actor, NA_SE_PL_CLIMB_CLIFF);
+        }
+    } else { // Settle
+        const float t = (float)sHop.frame / (float)kSettleFrames;
+        const float over = 1.1f * sinf(3.14159265f * t) * (1.0f - t);
+        pos = sHop.target;
+        pos.x += sHop.dir.x * over;
+        pos.y += sHop.dir.y * over;
+        pos.z += sHop.dir.z * over;
+        lean = 0.35f * (1.0f - t);
+        if (sHop.frame >= kSettleFrames) {
+            const int pending = sHop.pendingKind;
+            const Vec3f landed = sHop.target;
+            HopCancel(player);
+            player->actor.world.pos = landed;
+            if (pending != 0) {
+                HopBegin(player, play, pending);
+            }
+            return;
+        }
+    }
+    player->actor.world.pos = pos;
+    if (sHop.baseScaleY > 0.0f) {
+        player->actor.scale.y = sHop.baseScaleY * stretch;
+    }
+    player->actor.shape.rot.x = (s16)(-0x600 * lean);
 }
 
 static void RegisterManualJump() {
