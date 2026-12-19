@@ -362,7 +362,7 @@ void EnsureTexturesRegistered() {
 
 // Nota da pauta: botão do jogo (mesmas texturas da Quest Status) tingido como no jogo.
 // Se não existir, tenta gSongNoteTex; se também não existir, desenha um bloquinho.
-void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n) {
+void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n, float scale = 1.0f) {
     // Cores padrão do jogo: A azul, botões C amarelos
     ImU32 tint = (n == BN_A) ? IM_COL32(80, 150, 255, 255) : IM_COL32(255, 255, 50, 255);
 
@@ -371,7 +371,7 @@ void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n) {
         if ((int)n >= 0 && (int)n < 5) {
             auto btnTex = gui->GetTextureByName(kBtnTexNames[(int)n]);
             if (btnTex) {
-                const float half = 17.0f;
+                const float half = 17.0f * scale;
                 dl->AddImage(btnTex, ImVec2(c.x - half, c.y - half), ImVec2(c.x + half, c.y + half), ImVec2(0, 0),
                              ImVec2(1, 1), tint);
                 return;
@@ -380,7 +380,7 @@ void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n) {
         auto tex = gui->GetTextureByName("gSongNoteTex");
         if (tex) {
             ImVec2 sz = gui->GetTextureSize("gSongNoteTex");
-            const float h = 34.0f;
+            const float h = 34.0f * scale;
             float w = (sz.x > 0.0f && sz.y > 0.0f) ? h * sz.x / sz.y : h;
             dl->AddImage(tex, ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y + h * 0.5f),
                          ImVec2(0, 0), ImVec2(1, 1), tint);
@@ -391,8 +391,8 @@ void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n) {
     // Fallback: bloquinho com a letra/seta do botão
     const char* labels[] = { "A", "v", ">", "<", "^" };
     ImU32 fg = (n == BN_A) ? IM_COL32_WHITE : IM_COL32(40, 30, 10, 255);
-    dl->AddRectFilled(ImVec2(c.x - 13, c.y - 11), ImVec2(c.x + 13, c.y + 11), tint, 4.0f);
-    dl->AddRect(ImVec2(c.x - 13, c.y - 11), ImVec2(c.x + 13, c.y + 11), IM_COL32(40, 30, 20, 255), 4.0f, 0, 1.5f);
+    dl->AddRectFilled(ImVec2(c.x - 13*scale, c.y - 11*scale), ImVec2(c.x + 13*scale, c.y + 11*scale), tint, 4.0f);
+    dl->AddRect(ImVec2(c.x - 13*scale, c.y - 11*scale), ImVec2(c.x + 13*scale, c.y + 11*scale), IM_COL32(40, 30, 20, 255), 4.0f, 0, 1.5f);
     ImVec2 ts = ImGui::CalcTextSize(labels[n]);
     dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), fg, labels[n]);
 }
@@ -418,145 +418,95 @@ void DrawMenu() {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-
     const float W = vp->Size.x, H = vp->Size.y;
-    const ImU32 gold = IM_COL32(236, 200, 116, 255);
-    const ImU32 goldDim = IM_COL32(150, 118, 66, 255);
-    const ImU32 cream = IM_COL32(255, 244, 214, 255);
+    const bool white = CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
+    const ImU32 gold = white ? IM_COL32(150, 124, 64, 255) : IM_COL32(216, 184, 110, 255);
+    const ImU32 goldDim = white ? IM_COL32(170, 146, 92, 200) : IM_COL32(150, 118, 66, 200);
+    const ImU32 ink = white ? IM_COL32(52, 42, 26, 255) : IM_COL32(246, 240, 220, 255);
+    const ImU32 inkDim = white ? IM_COL32(110, 96, 70, 255) : IM_COL32(196, 186, 158, 255);
     const bool clicked = ImGui::IsMouseClicked(0);
     auto hitRect = [&](ImVec2 a, ImVec2 b) {
         return clicked && io.MousePos.x >= a.x && io.MousePos.x <= b.x && io.MousePos.y >= a.y &&
                io.MousePos.y <= b.y;
     };
+    auto textAt = [&](const char* t, ImVec2 pos, float fs, ImU32 col) {
+        dl->AddText(ImGui::GetFont(), fs, pos, col, t);
+    };
+    auto textW = [&](const char* t, float fs) { return ImGui::CalcTextSize(t).x * fs / ImGui::GetFontSize(); };
 
-    // ---- Mic pill (top right): level bars + settings gear ----
-    {
-        ImVec2 a(vp->Pos.x + W * 0.74f, vp->Pos.y + H * 0.035f);
-        ImVec2 b(vp->Pos.x + W * 0.965f, vp->Pos.y + H * 0.105f);
-        dl->AddRectFilled(a, b, IM_COL32(10, 12, 18, 205), (b.y - a.y) * 0.5f);
-        dl->AddRect(a, b, gold, (b.y - a.y) * 0.5f, 0, 2.0f);
-        const char* micText = CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "MIC" : "MIC OFF";
-        dl->AddText(ImVec2(a.x + 16, (a.y + b.y - ImGui::GetFontSize()) * 0.5f), cream, micText);
-        const float level = MicOcarina_GetLevel();
-        for (int i = 0; i < 8; i++) {
-            float bx = a.x + (b.x - a.x) * 0.34f + (float)i * (b.x - a.x) * 0.045f;
-            float bh = (b.y - a.y) * (0.22f + 0.07f * (float)i);
-            bool lit = level > (float)i / 8.0f;
-            dl->AddRectFilled(ImVec2(bx, (a.y + b.y) * 0.5f - bh * 0.5f),
-                              ImVec2(bx + (b.x - a.x) * 0.028f, (a.y + b.y) * 0.5f + bh * 0.5f),
-                              lit ? gold : IM_COL32(90, 78, 54, 255), 2.0f);
+    // Panel sits in the upper screen, clear of the parchment staff at the
+    // bottom and of the touch layout: nothing stacks any more.
+    ImVec2 pMin(vp->Pos.x + W * 0.13f, vp->Pos.y + H * 0.07f);
+    ImVec2 pMax(vp->Pos.x + W * 0.87f, vp->Pos.y + H * 0.68f);
+    dl->AddRectFilled(ImVec2(pMin.x, pMin.y + H * 0.008f), ImVec2(pMax.x, pMax.y + H * 0.008f),
+                      IM_COL32(0, 0, 0, 90), H * 0.024f);
+    if (white) {
+        dl->AddRectFilledMultiColor(pMin, pMax, IM_COL32(240, 226, 188, 242), IM_COL32(234, 214, 170, 242),
+                                    IM_COL32(216, 192, 140, 242), IM_COL32(226, 204, 156, 242));
+    } else {
+        dl->AddRectFilled(pMin, pMax, IM_COL32(10, 13, 11, 222), H * 0.024f);
+    }
+    dl->AddRect(pMin, pMax, gold, H * 0.024f, 0, fmaxf(1.2f, H * 0.0022f));
+    dl->AddRect(ImVec2(pMin.x + H * 0.010f, pMin.y + H * 0.010f), ImVec2(pMax.x - H * 0.010f, pMax.y - H * 0.010f),
+                goldDim, H * 0.018f, 0, 1.0f);
+
+    const float titleFs = H * 0.034f;
+    const char* title = "Ocarina Songs";
+    textAt(title, ImVec2((pMin.x + pMax.x - textW(title, titleFs)) * 0.5f, pMin.y + H * 0.022f), titleFs, gold);
+    const SongInfo& sel = kSongs[sSel];
+    const bool selLearned = IsSongLearned(sel);
+    const char* sub = selLearned ? sel.desc : "Not learned yet";
+    const float subFs = H * 0.021f;
+    textAt(sub, ImVec2((pMin.x + pMax.x - textW(sub, subFs)) * 0.5f, pMin.y + H * 0.066f), subFs, inkDim);
+
+    // Two-column list of every song: learned songs show name + note discs,
+    // unlearned stay an elegant "???" with no spoiler notes.
+    const float listTop = pMin.y + H * 0.108f;
+    const float rowH = (pMax.y - H * 0.062f - listTop) / 6.0f;
+    const float colW = (pMax.x - pMin.x - W * 0.05f) * 0.5f;
+    for (int i = 0; i < kSongCount; i++) {
+        const int col = i % 2, row = i / 2;
+        ImVec2 a(pMin.x + W * 0.025f + col * colW, listTop + row * rowH);
+        ImVec2 b(a.x + colW - W * 0.012f, a.y + rowH - H * 0.008f);
+        const bool learned = IsSongLearned(kSongs[i]);
+        if (i == sSel) {
+            dl->AddRectFilled(a, b, white ? IM_COL32(255, 250, 232, 150) : IM_COL32(216, 184, 110, 42),
+                              H * 0.014f);
+            dl->AddRect(a, b, gold, H * 0.014f, 0, fmaxf(1.2f, H * 0.002f));
         }
-        ImVec2 gear(b.x - (b.y - a.y) * 0.55f, (a.y + b.y) * 0.5f);
-        dl->AddCircle(gear, (b.y - a.y) * 0.24f, gold, 24, 2.5f);
-        dl->AddCircleFilled(gear, (b.y - a.y) * 0.09f, gold, 16);
+        const float iconR = rowH * 0.34f;
+        ImVec2 ic(a.x + iconR + W * 0.010f, (a.y + b.y) * 0.5f);
+        dl->AddCircleFilled(ic, iconR, learned ? kDiscColor : IM_COL32(52, 52, 58, 210), 28);
+        dl->AddCircle(ic, iconR, i == sSel ? gold : goldDim, 28, i == sSel ? 2.4f : 1.4f);
+        DrawSongIcon(dl, ic, iconR * 0.68f, i, learned ? kSongs[i].color : IM_COL32(120, 120, 128, 255));
+        const float nameFs = H * 0.023f;
+        textAt(learned ? kSongs[i].name : "???", ImVec2(ic.x + iconR + W * 0.012f, ic.y - nameFs * 0.52f), nameFs,
+               learned ? ink : inkDim);
+        if (learned) {
+            std::vector<BtnNote> notes = GetSongButtons(kSongs[i].songId);
+            const float nr = rowH * 0.20f;
+            float nx = b.x - W * 0.012f - nr - (float)(notes.size() - 1) * nr * 2.25f;
+            for (size_t n = 0; n < notes.size(); n++) {
+                ImVec2 c(nx + (float)n * nr * 2.25f, ic.y);
+                dl->AddCircleFilled(c, nr, white ? IM_COL32(246, 240, 224, 235) : IM_COL32(16, 18, 20, 235), 24);
+                dl->AddCircle(c, nr, goldDim, 24, 1.2f);
+                DrawNoteBlock(dl, c, notes[n], nr / 20.0f);
+            }
+        }
         if (hitRect(a, b)) {
-            CloseMenu();
-            SohGui_ToggleMenuFromPause(); // mic sensitivity / ducking settings
-            return;
-        }
-    }
-
-    // ---- Dark glass song panel (same language as pause Glass) ----
-    ImVec2 pMin(vp->Pos.x + W * 0.06f, vp->Pos.y + H * 0.66f);
-    ImVec2 pMax(vp->Pos.x + W * 0.94f, vp->Pos.y + H * 0.97f);
-    dl->AddRectFilled(pMin, pMax, IM_COL32(10, 12, 18, 185), 18.0f);
-    dl->AddRect(pMin, pMax, gold, 18.0f, 0, 2.5f);
-    dl->AddRect(ImVec2(pMin.x + 5, pMin.y + 5), ImVec2(pMax.x - 5, pMax.y - 5), goldDim, 14.0f, 0, 1.5f);
-    // Triforce on the top edge
-    {
-        float cx = (pMin.x + pMax.x) * 0.5f, ty = pMin.y, ts = H * 0.018f;
-        dl->AddTriangleFilled(ImVec2(cx, ty - ts), ImVec2(cx - ts, ty + ts), ImVec2(cx + ts, ty + ts), gold);
-        dl->AddTriangleFilled(ImVec2(cx - ts * 1.05f, ty + ts), ImVec2(cx - ts * 2.05f, ty + ts * 3),
-                              ImVec2(cx - ts * 0.05f, ty + ts * 3), gold);
-        dl->AddTriangleFilled(ImVec2(cx + ts * 1.05f, ty + ts), ImVec2(cx + ts * 0.05f, ty + ts * 3),
-                              ImVec2(cx + ts * 2.05f, ty + ts * 3), gold);
-    }
-
-    const SongInfo& s = kSongs[sSel];
-    const bool learned = IsSongLearned(s);
-    const char* title = learned ? s.name : "???";
-    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.020f), gold, title);
-    const char* sub = learned ? s.desc : "Lagu ini belum dipelajari / not learned yet";
-    dl->AddText(ImVec2(pMin.x + W * 0.035f, pMin.y + H * 0.062f), cream, sub);
-
-    // Note glyph chips for the selected song
-    if (learned) {
-        static const char* kNoteLabels[5] = { "A", "C-Down", "C-Right", "C-Left", "C-Up" };
-        std::vector<BtnNote> notes = GetSongButtons(s.songId);
-        float chipR = fminf(W, H) * 0.036f;
-        float startX = pMin.x + W * 0.42f;
-        float cy = pMin.y + H * 0.058f;
-        for (size_t i = 0; i < notes.size(); i++) {
-            ImVec2 c(startX + (float)i * chipR * 2.45f, cy);
-            if (c.x + chipR > pMax.x - W * 0.02f) {
-                break;
-            }
-            dl->AddCircleFilled(c, chipR, IM_COL32(16, 18, 26, 235), 32);
-            dl->AddCircle(c, chipR, gold, 32, 2.5f);
-            DrawNoteBlock(dl, c, notes[i]);
-            const char* label = (notes[i] >= BN_A && notes[i] <= BN_UP) ? kNoteLabels[notes[i]] : "?";
-            ImVec2 lsz = ImGui::CalcTextSize(label);
-            dl->AddText(ImVec2(c.x - lsz.x * 0.5f, c.y + chipR + 3), cream, label);
-        }
-    }
-
-    // Song chips row: tap = select (and listen when learned), locked = silhouette
-    {
-        float chipR = fminf(W, H) * 0.034f;
-        float rowY = pMin.y + H * 0.165f;
-        float startX = pMin.x + W * 0.075f;
-        float step = (pMax.x - pMin.x - W * 0.15f) / (float)(kSongCount - 1);
-        for (int i = 0; i < kSongCount; i++) {
-            ImVec2 c(startX + (float)i * step, rowY);
-            bool songLearned = IsSongLearned(kSongs[i]);
-            dl->AddCircleFilled(c, chipR, songLearned ? kDiscColor : IM_COL32(40, 40, 46, 200), 32);
-            dl->AddCircle(c, chipR, i == sSel ? gold : goldDim, 32, i == sSel ? 3.5f : 2.0f);
-            DrawSongIcon(dl, c, chipR * 0.68f, i,
-                         songLearned ? kSongs[i].color : IM_COL32(70, 70, 78, 255));
-            if (clicked) {
-                float dx = io.MousePos.x - c.x, dy = io.MousePos.y - c.y;
-                if (dx * dx + dy * dy <= chipR * chipR) {
-                    sSel = i;
-                    if (songLearned) {
-                        PlaySelectedMelody();
-                    }
-                }
+            sSel = i;
+            if (learned) {
+                PlaySelectedMelody();
             }
         }
     }
 
-    // Back pill (always exits) + Stop pill + hint
-    {
-        ImVec2 a(pMin.x + W * 0.02f, pMax.y - H * 0.075f);
-        ImVec2 b(a.x + W * 0.16f, pMax.y - H * 0.018f);
-        dl->AddRectFilled(a, b, IM_COL32(16, 18, 26, 235), (b.y - a.y) * 0.5f);
-        dl->AddRect(a, b, gold, (b.y - a.y) * 0.5f, 0, 2.0f);
-        const char* back = "< Back / Kembali";
-        ImVec2 bsz = ImGui::CalcTextSize(back);
-        dl->AddText(ImVec2((a.x + b.x - bsz.x) * 0.5f, (a.y + b.y - ImGui::GetFontSize()) * 0.5f), cream, back);
-        if (hitRect(a, b)) {
-            CloseMenu();
-            return;
-        }
-        ImVec2 sa(pMax.x - W * 0.18f, a.y);
-        ImVec2 sb(pMax.x - W * 0.02f, b.y);
-        dl->AddRectFilled(sa, sb, IM_COL32(90, 26, 26, 235), (sb.y - sa.y) * 0.5f);
-        dl->AddRect(sa, sb, gold, (sb.y - sa.y) * 0.5f, 0, 2.0f);
-        const char* stop = "Stop";
-        ImVec2 ssz = ImGui::CalcTextSize(stop);
-        dl->AddText(ImVec2((sa.x + sb.x - ssz.x) * 0.5f, (sa.y + sb.y - ImGui::GetFontSize()) * 0.5f), cream, stop);
-        if (hitRect(sa, sb)) {
-            if (sMelodyStarted) {
-                AudioOcarina_SetPlaybackSong(0, 0);
-                sMelodyStarted = false;
-            }
-            CloseMenu();
-            return;
-        }
-        const char* hint = "Tap lagu / not, atau tiup mic - D-Pad Left/Right pilih, Z dengarkan";
-        ImVec2 hsz = ImGui::CalcTextSize(hint);
-        dl->AddText(ImVec2((pMin.x + pMax.x - hsz.x) * 0.5f, (a.y + b.y - ImGui::GetFontSize()) * 0.5f), cream, hint);
-    }
+    // Footer: how to move, listen and close. Mic state stays a small cue.
+    const float footFs = H * 0.021f;
+    char foot[160];
+    snprintf(foot, sizeof(foot), "D-Pad: choose    Z: listen    B / D-Pad Up: close%s",
+             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic on" : "");
+    textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
 }
 
 } // namespace
@@ -595,7 +545,8 @@ void OcarinaSongMenuWindow::DrawElement() {
     sPrevStickDir = stickDir;
 
     // ---- Só funciona com a opção ligada, em gameplay e com a Ocarina ativa ----
-    bool enabled = CVarGetInteger(CVAR_OCA_MENU_NAME, 1) != 0; // ligado por padrão
+    bool enabled = CVarGetInteger(CVAR_OCA_MENU_NAME, 1) != 0 &&
+                   CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0;
     bool ready = IsGameplayReady();
     bool active = AudioOcarina_IsActive() != 0;
     bool ocarinaActive = enabled && ready && active;
@@ -636,10 +587,15 @@ void OcarinaSongMenuWindow::DrawElement() {
         return;
     }
     if (!sOpen) {
-        if (!RemakeControlsOverlay_IsMenuOpen()) {
+        // HUD Remake draws its own small idle hint (with the Songs cue);
+        // the old top hint would stack on top of it.
+        if (!RemakeControlsOverlay_IsMenuOpen() && !HudRemake_IsEnabled()) {
             DrawOpenHint();
         }
         return;
+    }
+    if (pressed & BTN_DDOWN) {
+        sSel = (sSel + 2) % kSongCount; // next row in the two-column list
     }
 
     if ((pressed & kBtnNext) || stickPressed > 0) {

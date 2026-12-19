@@ -18,6 +18,8 @@
 
 // Controller icon style (RemakeControlsOverlay.cpp): draws the symbol of an N64 button, returns 1 when handled
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
+// HUD Remake parchment staff replaces the vanilla staff / "You played" box.
+int HudRemake_HideVanillaOcarina(int msgMode);
 
 // #region SOH [NTSC] - Allows custom messages to work on japanese
 static bool sDisplayNextMessageAsEnglish = false;
@@ -956,6 +958,9 @@ void Message_HandleOcarina(PlayState* play) {
 
 // Taken from decomped N64 1.0 z_message https://decomp.me/scratch/462bn
 void Message_DrawTextJPN(PlayState* play, Gfx** gfxP) {
+    if (HudRemake_HideVanillaOcarina(play->msgCtx.msgMode)) {
+        return; // parchment staff shows this instead; timers run in the switch
+    }
     MessageContext* msgCtx = &play->msgCtx;
     Font* font = &play->msgCtx.font;
     u16 character;
@@ -1287,6 +1292,9 @@ void Message_DrawTextJPN(PlayState* play, Gfx** gfxP) {
  * been scrolled to so far.
  */
 void Message_DrawText(PlayState* play, Gfx** gfxP) {
+    if (HudRemake_HideVanillaOcarina(play->msgCtx.msgMode)) {
+        return; // parchment staff shows this instead; timers run in the switch
+    }
     MessageContext* msgCtx = &play->msgCtx;
     u16 lookAheadCharacter;
     u8 character;
@@ -4224,7 +4232,8 @@ void Message_DrawMain(PlayState* play, Gfx** p) {
         }
 
         if (msgCtx->msgMode >= MSGMODE_OCARINA_PLAYING && msgCtx->msgMode < MSGMODE_TEXT_AWAIT_NEXT &&
-            msgCtx->ocarinaAction != OCARINA_ACTION_FREE_PLAY && msgCtx->ocarinaAction != OCARINA_ACTION_CHECK_NOWARP) {
+            msgCtx->ocarinaAction != OCARINA_ACTION_FREE_PLAY && msgCtx->ocarinaAction != OCARINA_ACTION_CHECK_NOWARP &&
+            !HudRemake_HideVanillaOcarina(msgCtx->msgMode)) {
             Gfx_SetupDL_39Ptr(&gfx);
 
             gDPSetCombineLERP(gfx++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0, PRIMITIVE,

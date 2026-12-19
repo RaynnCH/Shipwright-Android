@@ -72,6 +72,33 @@ extern "C" int HudRemake_ShowContextPrompt(int action) {
            action < DO_ACTION_MAX;
 }
 
+// The parchment staff replaces the vanilla ocarina staff and the vanilla
+// "You played" textbox, so those vanilla draws are suppressed while HUD
+// Remake is on (only in the modes the staff actually covers; song
+// demonstrations keep the vanilla staff). Message state timers live in
+// the message switch, not in the draw, so suppressing the draw is safe.
+extern "C" int HudRemake_HideVanillaOcarina(int msgMode) {
+    if (!HudRemake_IsEnabled()) {
+        return 0;
+    }
+    switch (msgMode) {
+        case MSGMODE_OCARINA_STARTING:
+        case MSGMODE_OCARINA_PLAYING:
+        case MSGMODE_OCARINA_CORRECT_PLAYBACK:
+        // MSGMODE_OCARINA_FAIL keeps the vanilla red-X feedback box.
+        case MSGMODE_OCARINA_NOTES_DROP:
+        case MSGMODE_OCARINA_AWAIT_INPUT:
+        case MSGMODE_SONG_PLAYED:
+        case MSGMODE_SETUP_DISPLAY_SONG_PLAYED:
+        case MSGMODE_DISPLAY_SONG_PLAYED:
+        case MSGMODE_DISPLAY_SONG_PLAYED_TEXT_BEGIN:
+        case MSGMODE_DISPLAY_SONG_PLAYED_TEXT:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 extern "C" int RemakeControls_DpadEquipsActive(void) {
     return CVAR_REMAKE_CONTROLS_VALUE || HudRemake_IsEnabled() ||
            CVarGetInteger(CVAR_ENHANCEMENT("DpadEquips"), 0);
