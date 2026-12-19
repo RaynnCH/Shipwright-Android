@@ -831,6 +831,16 @@ void SohMenu::AddMenuSettings() {
             "Only for the ReDemake icon style: which glyph family the light keys use. Default and Xbox use Xbox "
             "letters, PlayStation uses cross / circle / square / triangle, Switch uses Switch letters. The glyph "
             "itself always follows your real binding."));
+    static const std::map<int32_t, const char*> glyphThemes = { { 0, "Black" }, { 1, "White" } };
+    AddWidget(path, "Controller Glyph Theme (HUD/UI)", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(glyphThemes).Tooltip(
+            "Black or white controller glyphs on the HUD/UI, following the Xbox/PlayStation default layout: "
+            "A Actions, B Put Away, Y Jump, X Attack (PlayStation cross / circle / triangle / square), "
+            "D-Pad shortcuts including the ocarina glyph, sticks for Move and Rotate Camera. Black is the dark "
+            "controller with light glyphs, White is light keys with dark glyphs. This only changes how the HUD/UI "
+            "glyphs are drawn, never the touch buttons, and the D-Pad stays in its original position."));
     AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
         .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "

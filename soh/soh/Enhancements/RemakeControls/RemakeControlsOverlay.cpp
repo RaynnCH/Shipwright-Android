@@ -163,10 +163,71 @@ float TextWidth(const char* text, float fs) {
 // Text centered on 'center' (horizontal and vertical), with a dark shadow.
 void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs, ImU32 col) {
     const ImVec2 p(center.x - TextWidth(text, fs) * 0.5f, center.y - fs * 0.5f);
-    const ImU32 shadow = IM_COL32(0, 0, 0, (col >> IM_COL32_A_SHIFT) & 0xFF);
+    const int lum = (int)(col & 0xFF) + (int)((col >> 8) & 0xFF) + (int)((col >> 16) & 0xFF);
+    const ImU32 shadow = lum > 380 ? IM_COL32(0, 0, 0, (col >> IM_COL32_A_SHIFT) & 0xFF)
+                                   : IM_COL32(255, 255, 255, ((col >> IM_COL32_A_SHIFT) & 0xFF) * 3 / 5);
     const float off = fmaxf(1.0f, fs * 0.05f);
     dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + off, p.y + off), shadow, text);
     dl->AddText(ImGui::GetFont(), fs, p, col, text);
+}
+
+// Controller glyph theme for the HUD/UI (not touch buttons): 0 = Black, the
+// dark controller of the Xbox/PlayStation default layout diagram, 1 = White.
+// Every glyph below is drawn procedurally in this palette; no diagram artwork
+// is copied. The D-pad keeps its original position either way.
+bool GlyphThemeWhite() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
+}
+ImU32 ThemeDisc(float alpha) {
+    return GlyphThemeWhite() ? IM_COL32(242, 240, 232, (int)(242.0f * alpha))
+                             : IM_COL32(14, 16, 22, (int)(242.0f * alpha));
+}
+ImU32 ThemeInk(float alpha) {
+    return GlyphThemeWhite() ? IM_COL32(22, 22, 26, (int)(255.0f * alpha))
+                             : IM_COL32(245, 245, 245, (int)(255.0f * alpha));
+}
+ImU32 ThemeRing(float alpha) {
+    return GlyphThemeWhite() ? IM_COL32(42, 42, 48, (int)(225.0f * alpha))
+                             : IM_COL32(230, 201, 122, (int)(225.0f * alpha));
+}
+ImU32 ThemePill(float alpha, int a) {
+    return GlyphThemeWhite() ? IM_COL32(242, 240, 232, (int)((float)a * alpha))
+                             : IM_COL32(10, 12, 18, (int)((float)a * alpha));
+}
+
+// Procedural ocarina glyph: tilted oval body, mouthpiece and finger holes,
+// drawn in the theme ink on a theme disc.
+void DrawOcarinaGlyph(ImDrawList* dl, ImVec2 c, float r, float alpha) {
+    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
+    dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
+    const ImU32 ink = ThemeInk(alpha);
+    const float rot = -0.38f;
+    const float cr = cosf(rot), sr = sinf(rot);
+    auto at = [&](float x, float y) { return ImVec2(c.x + x * cr - y * sr, c.y + x * sr + y * cr); };
+    ImVec2 body[24];
+    for (int i = 0; i < 24; i++) {
+        const float t = 6.2831853f * (float)i / 24.0f;
+        body[i] = at(r * 0.64f * cosf(t), r * 0.44f * sinf(t) + r * 0.10f);
+    }
+    dl->AddConvexPolyFilled(body, 24, ink);
+    const ImVec2 mouth[4] = { at(r * 0.28f, -r * 0.18f), at(r * 0.78f, -r * 0.52f), at(r * 0.92f, -r * 0.30f),
+                              at(r * 0.48f, r * 0.02f) };
+    dl->AddConvexPolyFilled(mouth, 4, ink);
+    const ImU32 hole = ThemeDisc(alpha);
+    const float hx[4] = { -0.38f, -0.13f, 0.13f, 0.38f };
+    for (int i = 0; i < 4; i++) {
+        dl->AddCircleFilled(at(r * hx[i], r * (0.02f + (i % 2) * 0.16f)), r * 0.085f, hole, 12);
+    }
+}
+
+// Procedural analogue-stick glyph (Move / Rotate Camera in the diagram):
+// outer gate ring, inner cap and the L/R letter.
+void DrawStickGlyph(ImDrawList* dl, ImVec2 c, float r, const char* label, float alpha) {
+    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
+    dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
+    dl->AddCircle(c, r * 0.72f, ThemeInk(alpha), 24, fmaxf(1.0f, r * 0.08f));
+    dl->AddCircleFilled(c, r * 0.46f, ThemeInk(alpha), 20);
+    DrawTextCentered(dl, label, c, r * 0.62f, ThemeDisc(alpha));
 }
 
 // Button names for the HUD: family 0 = Xbox, 1 = PlayStation, 2 = Nintendo. "Automatic" follows the first
@@ -258,10 +319,12 @@ void DrawCornerItem() {
 
     // Dark glass frame with a gold double border (one language with the
     // Glass pause and the touch controls).
-    dl->AddRectFilled(mn, mx, IM_COL32(13, 16, 24, (int)(225.0f * alpha)), round);
-    dl->AddRect(mn, mx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), round, 0, fmaxf(1.2f, size * 0.025f));
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, 225), round);
+    dl->AddRect(mn, mx, ThemeRing(alpha), round, 0, fmaxf(1.2f, size * 0.025f));
     dl->AddRect(ImVec2(mn.x + size * 0.045f, mn.y + size * 0.045f),
-                ImVec2(mx.x - size * 0.045f, mx.y - size * 0.045f), IM_COL32(150, 118, 66, (int)(170.0f * alpha)),
+                ImVec2(mx.x - size * 0.045f, mx.y - size * 0.045f),
+                GlyphThemeWhite() ? IM_COL32(120, 120, 128, (int)(170.0f * alpha))
+                                  : IM_COL32(150, 118, 66, (int)(170.0f * alpha)),
                 round * 0.8f, 0, fmaxf(1.0f, size * 0.015f));
 
     // Item icon (large, almost the size of the frame)
@@ -279,7 +342,7 @@ void DrawCornerItem() {
         char buf[8];
         snprintf(buf, sizeof(buf), "%d", ammo);
         const float fs = size * 0.40f;
-        ImU32 col = IM_COL32(255, 255, 255, a255);
+        ImU32 col = ThemeInk(alpha);
         if (ammo == 0) {
             col = IM_COL32(255, 90, 90, a255);
         } else if (full) {
@@ -297,10 +360,9 @@ void DrawCornerItem() {
         const float cy = mn.y - size * 0.08f - bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), bh * 0.5f);
-        dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.07f));
-        DrawTextCentered(dl, shoulderLabel, ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f),
-                         IM_COL32(255, 244, 214, a255));
+        dl->AddRectFilled(bmn, bmx, ThemeDisc(alpha), bh * 0.5f);
+        dl->AddRect(bmn, bmx, ThemeRing(alpha), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.07f));
+        DrawTextCentered(dl, shoulderLabel, ImVec2(c.x, cy), bh * (wide ? 0.72f : 0.85f), ThemeInk(alpha));
     }
 
     // Use-button label in a small dark box with a border, BELOW the frame
@@ -312,9 +374,9 @@ void DrawCornerItem() {
         const float cy = mx.y + size * 0.10f + bh * 0.5f;
         const ImVec2 bmn(c.x - bw * 0.5f, cy - bh * 0.5f);
         const ImVec2 bmx(c.x + bw * 0.5f, cy + bh * 0.5f);
-        dl->AddRectFilled(bmn, bmx, IM_COL32(16, 20, 28, (int)(230.0f * alpha)), bh * 0.5f);
-        dl->AddRect(bmn, bmx, IM_COL32(230, 201, 122, (int)(230.0f * alpha)), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.06f));
-        DrawTextCentered(dl, triggerLabel, ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), IM_COL32(235, 235, 235, a255));
+        dl->AddRectFilled(bmn, bmx, ThemeDisc(alpha), bh * 0.5f);
+        dl->AddRect(bmn, bmx, ThemeRing(alpha), bh * 0.5f, 0, fmaxf(1.0f, bh * 0.06f));
+        DrawTextCentered(dl, triggerLabel, ImVec2(c.x, cy), bh * (wide ? 0.55f : 0.62f), ThemeInk(alpha));
     }
 }
 
@@ -473,20 +535,16 @@ const char* DoActionName(int a) {
         default: return nullptr;
     }
 }
-// Each action label sits beside its own button in the diamond: the A label
-// (Open, Climb Down, ...) right of the A circle on the bottom row, and the
-// Attack label beside the attack button -- X on the left in ReDemake, B on
-// the right in every other preset. Attack only accompanies an A interaction
-// prompt; on its own it never raises a prompt while walking.
+// The A label (Open, Climb Down, ...) sits beside the A circle on the bottom
+// row of the faint diamond, like the remake reference. No Attack label:
+// the prompt only ever shows the interaction itself.
 void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label, float H, float alpha,
-                    bool faintDiamond = false, const char* attackLabel = nullptr, bool attackLeft = false) {
+                    bool faintDiamond = false) {
     // Small translucent pill behind the button circle and its label only,
-    // like the remake reference; the faint diamond and the Attack label
-    // sit outside it with no dark background of their own.
+    // like the remake reference; the faint diamond sits outside it.
     float fs = H * 0.020f;
     const float d = H * 0.015f;
     const float gap = H * 0.009f;
-    const float attackW = attackLabel != nullptr ? TextWidth(attackLabel, fs) : 0.0f;
     const float h = H * 0.034f;
     const float btnR = H * 0.016f;
     const float labelW = TextWidth(label, fs);
@@ -494,31 +552,21 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, const char* btn, const char* label
     ImVec2 dc(bc.x, bc.y - d);
     const ImVec2 mn(bc.x - btnR - H * 0.004f, bc.y - h * 0.5f);
     const ImVec2 mx(bc.x + btnR + gap + labelW + H * 0.012f, bc.y + h * 0.5f);
-    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(105.0f * alpha)), h * 0.5f);
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 165 : 105), h * 0.5f);
     if (faintDiamond) {
         const float ffs = H * 0.014f;
         const ImU32 faint = IM_COL32(255, 255, 255, (int)(36.0f * alpha));
-        const ImU32 lit = IM_COL32(255, 255, 255, (int)(210.0f * alpha));
         DrawTextCentered(dl, "Y", ImVec2(dc.x, dc.y - d), ffs, faint);
-        DrawTextCentered(dl, "X", ImVec2(dc.x - d, dc.y), ffs,
-                         attackLabel != nullptr && attackLeft ? lit : faint);
-        DrawTextCentered(dl, "B", ImVec2(dc.x + d, dc.y), ffs,
-                         attackLabel != nullptr && !attackLeft ? lit : faint);
-        if (attackLabel != nullptr) {
-            const float ax = attackLeft ? dc.x - d - gap - attackW * 0.5f
-                                        : dc.x + d + gap + attackW * 0.5f;
-            DrawTextCentered(dl, attackLabel, ImVec2(ax + H * 0.0015f, dc.y + H * 0.0015f), fs,
-                             IM_COL32(0, 0, 0, (int)(160.0f * alpha)));
-            DrawTextCentered(dl, attackLabel, ImVec2(ax, dc.y), fs,
-                             IM_COL32(255, 255, 255, (int)(235.0f * alpha)));
-        }
+        DrawTextCentered(dl, "X", ImVec2(dc.x - d, dc.y), ffs, faint);
+        DrawTextCentered(dl, "B", ImVec2(dc.x + d, dc.y), ffs, faint);
     }
-    dl->AddCircleFilled(bc, btnR, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
-    DrawTextCentered(dl, btn, bc, fs, IM_COL32(20, 20, 20, (int)(255.0f * alpha)));
+    dl->AddCircleFilled(bc, btnR, ThemeDisc(alpha), 28);
+    dl->AddCircle(bc, btnR, ThemeRing(alpha), 28, fmaxf(1.0f, btnR * 0.09f));
+    DrawTextCentered(dl, btn, bc, fs, ThemeInk(alpha));
     // A label beside the A circle itself (bottom row), not the diamond centre.
     const float labelX = bc.x + btnR + gap;
     DrawTextCentered(dl, label, ImVec2(labelX + TextWidth(label, fs) * 0.5f, faintDiamond ? bc.y : c.y), fs,
-                     IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+                     ThemeInk(alpha));
 }
 // Ocarina prompt, bottom-right like the reference: D-pad notes hint plus B Back.
 // Only while ocarina input is actually active; the D-pad itself is not moved.
@@ -532,6 +580,172 @@ bool OcarinaPromptActive() {
             return true;
         default:
             return false;
+    }
+}
+// Parchment ocarina staff, like the remake reference: a parchment box at the
+// bottom with "You played <song>!" and the entered notes as black/white
+// glyph-theme discs on staff lines, lettered by their live binding.
+// All artwork (parchment, corners, clef) is drawn procedurally here.
+const char* OcarinaSongName(int song) {
+    static const char* kNames[] = { "Minuet of Forest", "Bolero of Fire",   "Serenade of Water",
+                                    "Requiem of Spirit", "Nocturne of Shadow", "Prelude of Light",
+                                    "Saria's Song",      "Epona's Song",     "Zelda's Lullaby",
+                                    "Sun's Song",        "Song of Time",     "Song of Storms",
+                                    "Scarecrow's Song" };
+    return (song >= 0 && song < 13) ? kNames[song] : nullptr;
+}
+bool OcarinaSongPlayedMode() {
+    switch (gPlayState->msgCtx.msgMode) {
+        case MSGMODE_OCARINA_CORRECT_PLAYBACK:
+        case MSGMODE_SONG_PLAYED:
+        case MSGMODE_SETUP_DISPLAY_SONG_PLAYED:
+        case MSGMODE_DISPLAY_SONG_PLAYED:
+        case MSGMODE_DISPLAY_SONG_PLAYED_TEXT_BEGIN:
+        case MSGMODE_DISPLAY_SONG_PLAYED_TEXT:
+            return true;
+        default:
+            return false;
+    }
+}
+// Notes entered this session, tracked from the staff position the game
+// publishes (the game's own note buffer is file-static in z_message).
+int TrackOcarinaNotes(int* notes) {
+    static int sNotes[8] = {};
+    static int sCount = 0;
+    const int mode = gPlayState->msgCtx.msgMode;
+    if (mode == MSGMODE_OCARINA_STARTING || mode == MSGMODE_OCARINA_AWAIT_INPUT) {
+        if (gPlayState->msgCtx.ocarinaStaff == nullptr || gPlayState->msgCtx.ocarinaStaff->pos == 0) {
+            sCount = 0;
+        }
+    }
+    if (mode == MSGMODE_OCARINA_PLAYING && gPlayState->msgCtx.ocarinaStaff != nullptr) {
+        const int pos = gPlayState->msgCtx.ocarinaStaff->pos;
+        if (pos < sCount) {
+            sCount = pos;
+        }
+        while (sCount < pos && sCount < 8) {
+            sNotes[sCount++] = gPlayState->msgCtx.ocarinaStaff->buttonIndex;
+        }
+    }
+    for (int i = 0; i < sCount; i++) {
+        notes[i] = sNotes[i];
+    }
+    return sCount;
+}
+void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
+    const bool played = OcarinaSongPlayedMode();
+    const int song = gPlayState->msgCtx.lastPlayedSong;
+    int notes[8];
+    int count;
+    if (played && song >= 0 && song < OCARINA_SONG_MAX && gOcarinaSongButtons[song].numButtons > 0) {
+        count = gOcarinaSongButtons[song].numButtons;
+        if (count > 8) count = 8;
+        for (int i = 0; i < count; i++) {
+            notes[i] = gOcarinaSongButtons[song].buttonsIndex[i];
+        }
+    } else {
+        count = TrackOcarinaNotes(notes);
+    }
+    const float bw = fminf(W * 0.52f, H * 1.05f);
+    const float bh = H * 0.255f;
+    const ImVec2 mn(vp->Pos.x + (W - bw) * 0.5f, vp->Pos.y + H * 0.985f - bh);
+    const ImVec2 mx(mn.x + bw, mn.y + bh);
+    const int a = (int)(255.0f * alpha);
+    // Parchment: warm gradient, double border and corner flourishes.
+    dl->AddRectFilledMultiColor(mn, mx, IM_COL32(238, 222, 178, a), IM_COL32(232, 211, 162, a),
+                                IM_COL32(214, 188, 132, a), IM_COL32(222, 198, 146, a));
+    dl->AddRect(mn, mx, IM_COL32(122, 94, 52, a), 0.0f, 0, fmaxf(1.5f, H * 0.003f));
+    const float inset = H * 0.012f;
+    dl->AddRect(ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mx.y - inset),
+                IM_COL32(146, 116, 66, (int)(190.0f * alpha)), 0.0f, 0, fmaxf(1.0f, H * 0.0018f));
+    const ImU32 flourish = IM_COL32(122, 94, 52, (int)(210.0f * alpha));
+    const float cr = H * 0.020f;
+    const ImVec2 corners[4] = { ImVec2(mn.x + inset, mn.y + inset), ImVec2(mx.x - inset, mn.y + inset),
+                                ImVec2(mx.x - inset, mx.y - inset), ImVec2(mn.x + inset, mx.y - inset) };
+    for (int i = 0; i < 4; i++) {
+        const float sx = (i == 0 || i == 3) ? 1.0f : -1.0f;
+        const float sy = i < 2 ? 1.0f : -1.0f;
+        dl->AddCircle(ImVec2(corners[i].x + sx * cr * 0.55f, corners[i].y + sy * cr * 0.55f), cr * 0.42f, flourish,
+                      16, fmaxf(1.0f, H * 0.002f));
+        dl->AddBezierCubic(corners[i], ImVec2(corners[i].x + sx * cr * 1.5f, corners[i].y),
+                           ImVec2(corners[i].x + sx * cr * 1.5f, corners[i].y + sy * cr),
+                           ImVec2(corners[i].x + sx * cr * 0.9f, corners[i].y + sy * cr * 1.15f), flourish,
+                           fmaxf(1.0f, H * 0.002f), 12);
+    }
+    const ImU32 inkDark = IM_COL32(52, 40, 24, a);
+    // Title: "You played <song>!" with the song name in red, as the reference.
+    const float titleFs = H * 0.030f;
+    const char* songName = played ? OcarinaSongName(song) : nullptr;
+    if (songName != nullptr) {
+        char tail[64];
+        snprintf(tail, sizeof(tail), "%s!", songName);
+        const float w1 = TextWidth("You played ", titleFs);
+        const float w2 = TextWidth(tail, titleFs);
+        const float x0 = (mn.x + mx.x) * 0.5f - (w1 + w2) * 0.5f;
+        const float ty = mn.y + bh * 0.20f;
+        DrawTextCentered(dl, "You played ", ImVec2(x0 + w1 * 0.5f, ty), titleFs, inkDark);
+        DrawTextCentered(dl, tail, ImVec2(x0 + w1 + w2 * 0.5f, ty), titleFs, IM_COL32(178, 34, 34, a));
+    } else {
+        DrawTextCentered(dl, "Play the ocarina", ImVec2((mn.x + mx.x) * 0.5f, mn.y + bh * 0.20f), titleFs, inkDark);
+    }
+    // Staff lines and a procedural treble clef.
+    const float staffTop = mn.y + bh * 0.40f;
+    const float lineGap = bh * 0.095f;
+    const float staffLeft = mn.x + bw * 0.16f;
+    const float staffRight = mx.x - bw * 0.07f;
+    const ImU32 lineCol = IM_COL32(96, 76, 46, (int)(220.0f * alpha));
+    for (int i = 0; i < 5; i++) {
+        const float y = staffTop + lineGap * (float)i;
+        dl->AddLine(ImVec2(staffLeft, y), ImVec2(staffRight, y), lineCol, fmaxf(1.0f, H * 0.0018f));
+    }
+    const float clefX = mn.x + bw * 0.085f;
+    const float clefTop = staffTop - lineGap * 0.9f;
+    const float clefBot = staffTop + lineGap * 4.6f;
+    dl->AddBezierCubic(ImVec2(clefX, clefBot), ImVec2(clefX - bw * 0.035f, clefBot - lineGap * 1.2f),
+                       ImVec2(clefX + bw * 0.035f, staffTop + lineGap * 2.2f),
+                       ImVec2(clefX, staffTop + lineGap * 1.4f), flourish, fmaxf(1.5f, H * 0.0032f), 20);
+    dl->AddBezierCubic(ImVec2(clefX, staffTop + lineGap * 1.4f), ImVec2(clefX - bw * 0.02f, clefTop + lineGap),
+                       ImVec2(clefX + bw * 0.025f, clefTop), ImVec2(clefX, clefTop + lineGap * 0.7f), flourish,
+                       fmaxf(1.5f, H * 0.0032f), 20);
+    dl->AddCircle(ImVec2(clefX, staffTop + lineGap * 3.1f), lineGap * 0.62f, flourish, 20,
+                  fmaxf(1.5f, H * 0.003f));
+    // Entered notes: glyph-theme discs (black or white) lettered by binding.
+    // Row by pitch: A lowest, then C-Down, C-Right, C-Left, C-Up highest.
+    static const int kRow[5] = { 4, 3, 2, 1, 0 };
+    static const int kMask[5] = { BTN_A, BTN_CDOWN, BTN_CRIGHT, BTN_CLEFT, BTN_CUP };
+    static const char* kFallback[5] = { "A", "Y", "RB", "X", "RT" };
+    const float discR = lineGap * 0.78f;
+    const float noteGap = (staffRight - staffLeft) / 8.5f;
+    for (int i = 0; i < count; i++) {
+        const int btn = notes[i];
+        if (btn < 0 || btn > 4) {
+            continue;
+        }
+        const ImVec2 c(staffLeft + noteGap * ((float)i + 0.9f), staffTop + lineGap * (float)kRow[btn] * 0.92f);
+        dl->AddCircleFilled(c, discR, ThemeDisc(alpha), 28);
+        dl->AddCircle(c, discR, ThemeRing(alpha), 28, fmaxf(1.0f, discR * 0.10f));
+        char label[16];
+        snprintf(label, sizeof(label), "%s", BindingLabel(kMask[btn], ButtonFamily(), kFallback[btn]));
+        float fs = discR * 1.15f;
+        if (TextWidth(label, fs) > discR * 1.65f) {
+            fs *= (discR * 1.65f) / TextWidth(label, fs);
+        }
+        DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
+    }
+    if (!played) {
+        // Hint and B Back inside the parchment, replacing the old pill.
+        const float fs = H * 0.021f;
+        const float hy = mx.y - bh * 0.13f;
+        DrawOcarinaGlyph(dl, ImVec2(mn.x + bw * 0.055f, hy), fs * 0.72f, alpha);
+        DrawTextCentered(dl, "Notes: D-pad / Right stick",
+                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth("Notes: D-pad / Right stick", fs) * 0.5f, hy), fs,
+                         inkDark);
+        const float r = fs * 0.72f;
+        const float bx = mx.x - bw * 0.16f;
+        dl->AddCircleFilled(ImVec2(bx, hy), r, ThemeDisc(alpha), 24);
+        dl->AddCircle(ImVec2(bx, hy), r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.10f));
+        DrawTextCentered(dl, "B", ImVec2(bx, hy), fs * 0.9f, ThemeInk(alpha));
+        DrawTextCentered(dl, "Back", ImVec2(bx + r + H * 0.008f + TextWidth("Back", fs) * 0.5f, hy), fs, inkDark);
     }
 }
 void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
@@ -551,30 +765,27 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     const float cy = vp->Pos.y + H * 0.93f;
     const ImVec2 mx(vp->Pos.x + W - H * 0.035f, cy + h * 0.5f);
     const ImVec2 mn(mx.x - w, cy - h * 0.5f);
-    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(205.0f * alpha)), h * 0.5f);
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, 205), h * 0.5f);
     float x = mn.x + pad + r;
-    // D-pad plus in a white circle (hint only; the real D-pad stays where it was).
-    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
-    const float k = r * 0.58f;
-    const float t = r * 0.20f;
-    const ImU32 ink = IM_COL32(20, 20, 20, (int)(255.0f * alpha));
-    dl->AddRectFilled(ImVec2(x - t, cy - k), ImVec2(x + t, cy + k), ink);
-    dl->AddRectFilled(ImVec2(x - k, cy - t), ImVec2(x + k, cy + t), ink);
+    // Procedural ocarina glyph (hint only; the real D-pad stays where it was).
+    DrawOcarinaGlyph(dl, ImVec2(x, cy), r, alpha);
+    const ImU32 ink = ThemeInk(alpha);
     x += r + gap + TextWidth(notes, fs) * 0.5f;
-    DrawTextCentered(dl, notes, ImVec2(x, cy), fs, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+    DrawTextCentered(dl, notes, ImVec2(x, cy), fs, ink);
     x += TextWidth(notes, fs) * 0.5f + gap * 2.0f + r;
-    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 28);
+    dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 28);
+    dl->AddCircle(ImVec2(x, cy), r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
     float fsBtn = fs;
     if (TextWidth(btnB, fsBtn) > r * 1.7f) {
         fsBtn *= (r * 1.7f) / TextWidth(btnB, fsBtn);
     }
     DrawTextCentered(dl, btnB, ImVec2(x, cy), fsBtn, ink);
     x += r + gap + TextWidth(back, fs) * 0.5f;
-    DrawTextCentered(dl, back, ImVec2(x, cy), fs, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
+    DrawTextCentered(dl, back, ImVec2(x, cy), fs, ink);
 }
 // Bottom-centre context hint bar, as in the remake reference: a translucent
 // dark strip with two "label (button)" pairs, e.g. Move L / Change View R
-// while exploring, Let Go B / Jump Y while climbing.
+// while exploring, Jump Y while climbing.
 void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, const char* label1,
                     const char* btn1, const char* label2, const char* btn2) {
     const float fs = H * 0.024f;
@@ -583,24 +794,37 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     const float pad = H * 0.026f;
     const float gap = H * 0.010f;
     const float pairGap = H * 0.040f;
-    const float w = pad * 2.0f + TextWidth(label1, fs) + gap + r * 2.0f + pairGap + TextWidth(label2, fs) + gap +
-                    r * 2.0f;
+    const float w = pad * 2.0f + TextWidth(label1, fs) + gap + r * 2.0f +
+                    (label2 != nullptr ? pairGap + TextWidth(label2, fs) + gap + r * 2.0f : 0.0f);
     const float cx = vp->Pos.x + W * 0.5f;
     const float cy = vp->Pos.y + H * 0.945f;
     const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
-    dl->AddRectFilled(mn, mx, IM_COL32(10, 12, 18, (int)(130.0f * alpha)), h * 0.28f);
-    const ImU32 white = IM_COL32(255, 255, 255, (int)(235.0f * alpha));
-    const ImU32 ink = IM_COL32(20, 20, 20, (int)(255.0f * alpha));
+    dl->AddRectFilled(mn, mx, ThemePill(alpha, GlyphThemeWhite() ? 175 : 130), h * 0.28f);
+    const ImU32 white = ThemeInk(alpha);
+    const ImU32 ink = ThemeInk(alpha);
     float x = mn.x + pad + TextWidth(label1, fs) * 0.5f;
     DrawTextCentered(dl, label1, ImVec2(x, cy), fs, white);
     x += TextWidth(label1, fs) * 0.5f + gap + r;
-    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 24);
-    DrawTextCentered(dl, btn1, ImVec2(x, cy), fs * 0.82f, ink);
+    if (btn1[0] == 'L' || btn1[0] == 'R') {
+        DrawStickGlyph(dl, ImVec2(x, cy), r, btn1, alpha);
+    } else {
+        dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
+        dl->AddCircle(ImVec2(x, cy), r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.09f));
+        DrawTextCentered(dl, btn1, ImVec2(x, cy), fs * 0.82f, ink);
+    }
+    if (label2 == nullptr) {
+        return;
+    }
     x += r + pairGap + TextWidth(label2, fs) * 0.5f;
     DrawTextCentered(dl, label2, ImVec2(x, cy), fs, white);
     x += TextWidth(label2, fs) * 0.5f + gap + r;
-    dl->AddCircleFilled(ImVec2(x, cy), r, IM_COL32(245, 245, 245, (int)(255.0f * alpha)), 24);
-    DrawTextCentered(dl, btn2, ImVec2(x, cy), fs * 0.82f, ink);
+    if (btn2[0] == 'L' || btn2[0] == 'R') {
+        DrawStickGlyph(dl, ImVec2(x, cy), r, btn2, alpha);
+    } else {
+        dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
+        dl->AddCircle(ImVec2(x, cy), r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.09f));
+        DrawTextCentered(dl, btn2, ImVec2(x, cy), fs * 0.82f, ink);
+    }
 }
 void DrawHudRemakeLayout() {
     if (!HudRemake_IsEnabled() || gPlayState == nullptr || sMenuOpen) return;
@@ -610,9 +834,9 @@ void DrawHudRemakeLayout() {
     float W = vp->Size.x, H = vp->Size.y;
     float alpha = (float)gPlayState->interfaceCtx.healthAlpha / 255.0f;
     if (alpha <= 0.01f) alpha = 1.0f;
-    if (OcarinaPromptActive()) {
-        DrawOcarinaPrompt(dl, vp, W, H, alpha);
-        return; // no A/B context pills on top of the ocarina prompt
+    if (OcarinaPromptActive() || OcarinaSongPlayedMode()) {
+        DrawOcarinaStaff(dl, vp, W, H, alpha);
+        return; // no A/B context pills on top of the ocarina staff
     }
     // Context prompt pill near Link, lower-right of centre, interaction only.
     int actionA = gPlayState->interfaceCtx.unk_1F0;
@@ -623,28 +847,22 @@ void DrawHudRemakeLayout() {
     const char* nameB = (actionB == DO_ACTION_RETURN) ? DoActionName(actionB) : nullptr;
     const float cx = vp->Pos.x + W * 0.605f;
     const float cy = vp->Pos.y + H * 0.815f;
-    // Attack label beside its own button (X left in ReDemake, B right in
-    // other presets), only while the B action really is Attack and an A
-    // interaction prompt is up. Walking with sword out shows nothing.
-    const bool attack = nameA != nullptr && actionB == DO_ACTION_ATTACK;
-    const char* attackLabel = attack ? DoActionName(actionB) : nullptr;
-    const bool attackLeft = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) == 4;
     if (nameA && nameB) {
-        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true, attackLabel, attackLeft);
+        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true);
         DrawPromptPill(dl, ImVec2(cx, cy + H * 0.062f), "B", nameB, H, alpha);
     } else if (nameA) {
-        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true, attackLabel, attackLeft);
+        DrawPromptPill(dl, ImVec2(cx, cy), "A", nameA, H, alpha, true);
     } else if (nameB) {
         DrawPromptPill(dl, ImVec2(cx, cy), "B", nameB, H, alpha);
     }
-    // Bottom context hint: Let Go / Jump while climbing, otherwise the
+    // Bottom context hint: Jump while climbing, otherwise the
     // Move / Change View tutorial hint for the first seconds of a scene,
     // fading out like the reference instead of staying on screen.
     Player* player = GET_PLAYER(gPlayState);
     const bool climbing =
         player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE));
     if (climbing) {
-        DrawBottomHint(dl, vp, W, H, alpha, "Let Go", "B", "Jump", "Y");
+        DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr);
     } else if (player != nullptr &&
                !(player->stateFlags1 & (PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_IN_CUTSCENE))) {
         static int sHintScene = -1;
@@ -1407,18 +1625,13 @@ FaceLook GetFaceLook(int style, int face) {
 }
 
 void DrawFaceSymbol(ImDrawList* dl, ImVec2 c, float r, const FaceLook& look, float alpha, bool redemake = false) {
-    const int a = (int)(255.0f * alpha);
-    const ImU32 col = redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(look.r, look.g, look.b, a);
-    if (redemake) {
-        dl->AddCircleFilled(c, r, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), 24);
-    } else {
-        dl->AddCircleFilled(c, r, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), 24);
-    }
-    dl->AddCircle(c, r, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), 24, fmaxf(1.0f, r * 0.13f));
-    if (!redemake) {
-        dl->AddCircle(c, r * 0.82f, IM_COL32(look.r, look.g, look.b, (int)(150.0f * alpha)), 24,
-                      fmaxf(0.8f, r * 0.07f));
-    }
+    (void)redemake; // the black/white glyph theme decides the disc now
+    const ImU32 col = ThemeInk(alpha);
+    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 24);
+    dl->AddCircle(c, r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.13f));
+    dl->AddCircle(c, r * 0.82f, GlyphThemeWhite() ? IM_COL32(22, 22, 26, (int)(90.0f * alpha))
+                                                  : IM_COL32(245, 245, 245, (int)(90.0f * alpha)),
+                  24, fmaxf(0.8f, r * 0.07f));
     if (look.label != nullptr) {
         ImFont* font = ImGui::GetFont();
         const float fs = r * 1.35f;
@@ -1474,14 +1687,12 @@ enum IconKind { IK_A, IK_B, IK_C, IK_L, IK_R, IK_Z, IK_CUP, IK_CDOWN, IK_CLEFT, 
 // Start use the ReDemake layout names. Returns false for kinds that have no symbol (the original is kept).
 // D-pad badge: a plus-shaped pad with one arm lit. dir: 0 up, 1 down, 2 left, 3 right.
 void DrawDpadSymbol(ImDrawList* dl, ImVec2 c, float r, int dir, float alpha, bool redemake) {
-    if (redemake) {
-        dl->AddCircleFilled(c, r, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), 24);
-    } else {
-        dl->AddCircleFilled(c, r, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), 24);
-    }
-    dl->AddCircle(c, r, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), 24, fmaxf(1.0f, r * 0.13f));
-    const ImU32 base = redemake ? IM_COL32(165, 165, 165, (int)(255.0f * alpha)) : IM_COL32(105, 105, 112, (int)(255.0f * alpha));
-    const ImU32 lit = redemake ? IM_COL32(30, 30, 30, (int)(255.0f * alpha)) : IM_COL32(255, 255, 255, (int)(255.0f * alpha));
+    (void)redemake;
+    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 24);
+    dl->AddCircle(c, r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.13f));
+    const ImU32 base = GlyphThemeWhite() ? IM_COL32(175, 175, 175, (int)(255.0f * alpha))
+                                         : IM_COL32(105, 105, 112, (int)(255.0f * alpha));
+    const ImU32 lit = ThemeInk(alpha);
     const float k = r * 0.66f; // arm length
     const float w = r * 0.21f; // half width
     const ImVec2 mn[4] = { ImVec2(c.x - w, c.y - k), ImVec2(c.x - w, c.y), ImVec2(c.x - k, c.y - w), ImVec2(c.x, c.y - w) };
@@ -1542,14 +1753,10 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     const ImVec2 mn(c.x - hw, c.y - r * 0.85f);
     const ImVec2 mx(c.x + hw, c.y + r * 0.85f);
     const int a = (int)(255.0f * alpha);
-    if (redemake) {
-        dl->AddRectFilled(mn, mx, IM_COL32(235, 232, 222, (int)(235.0f * alpha)), r * 0.85f);
-    } else {
-        dl->AddRectFilled(mn, mx, IM_COL32(16, 20, 28, (int)(235.0f * alpha)), r * 0.85f);
-    }
-    dl->AddRect(mn, mx, IM_COL32(230, 201, 122, (int)(235.0f * alpha)), r * 0.85f, 0, fmaxf(1.0f, r * 0.13f));
-    dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
-                redemake ? IM_COL32(30, 30, 30, a) : IM_COL32(255, 255, 255, a), text);
+    (void)redemake;
+    dl->AddRectFilled(mn, mx, ThemeDisc(alpha), r * 0.85f);
+    dl->AddRect(mn, mx, ThemeRing(alpha), r * 0.85f, 0, fmaxf(1.0f, r * 0.13f));
+    dl->AddText(font, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ThemeInk(alpha), text);
     return true;
 }
 

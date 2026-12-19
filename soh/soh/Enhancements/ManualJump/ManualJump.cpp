@@ -17,6 +17,8 @@ void Player_Action_80842180(Player* player, PlayState* play); // untargeted walk
 s32 func_8083A4A8(Player* player, PlayState* play);
 s32 Player_ActionHandler_12(Player* player, PlayState* play);
 int Player_IsZTargeting(Player* player);
+int RemakeControls_ConsumeJumpPress(PlayState* play);
+int RemakeControls_IsEnabled(void);
 }
 
 #define CVAR_MANUAL_JUMP CVAR_ENHANCEMENT("ManualJump")
@@ -168,9 +170,53 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
     return false;
 }
 
+// Jump off a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER): turn
+// away from the wall, push off, and reuse the vanilla jump/fall action, so
+// air control is the game's own. No new animation. Y in RemakeControls and
+// the ManualJump button both trigger it.
+static void TryClimbJump() {
+    PlayState* play = gPlayState;
+    if (play == nullptr) {
+        return;
+    }
+    Player* player = GET_PLAYER(play);
+    if (player == nullptr || !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) ||
+        (player->stateFlags1 & (PLAYER_STATE1_LOADING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_DEAD |
+                                PLAYER_STATE1_TALKING | PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER |
+                                PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_HANGING_OFF_LEDGE)) ||
+        (player->stateFlags2 & (PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN |
+                                PLAYER_STATE2_OCARINA_PLAYING)) ||
+        play->csCtx.state != CS_STATE_IDLE || play->pauseCtx.state != 0 || gSaveContext.health <= 0) {
+        return;
+    }
+    Input* input = &play->state.input[0];
+    const bool manualPress = ManualJumpEnabled() && CHECK_BTN_ALL(input->press.button, BTN_CUSTOM_JUMP);
+    const bool remakePress = RemakeControls_IsEnabled() &&
+                             CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsJump"), 1) &&
+                             RemakeControls_ConsumeJumpPress(play);
+    if (!manualPress && !remakePress) {
+        return;
+    }
+    player->stateFlags1 &= ~(PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE);
+    player->stateFlags2 &= ~PLAYER_STATE2_STATIONARY_LADDER;
+    player->actor.parent = nullptr;
+    player->yaw += 0x8000;
+    player->actor.shape.rot.y = player->yaw;
+    player->linearVelocity = 3.5f;
+    player->fallStartHeight = player->actor.world.pos.y;
+    player->fallDistance = 0;
+    func_8083A4A8(player, play);
+    if (player->actor.velocity.y < 6.5f) {
+        player->actor.velocity.y = 6.5f;
+    }
+}
+
 static void RegisterManualJump() {
     ClearVaultPress();
     COND_HOOK(OnGameFrameUpdate, CVarGetInteger(CVAR_MANUAL_JUMP, 0), UpdateVaultPress);
+    COND_HOOK(OnPlayerUpdate,
+              CVarGetInteger(CVAR_MANUAL_JUMP, 0) || CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1),
+              TryClimbJump);
     COND_HOOK(OnPlayDestroy, true, ClearVaultPress);
     COND_VB_SHOULD(VB_PLAYER_AUTO_LEDGE_JUMP, CVarGetInteger(CVAR_MANUAL_JUMP, 0), {
         if (ManualJumpEnabled()) {
@@ -189,4 +235,5 @@ static void RegisterManualJump() {
     });
 }
 
-static RegisterShipInitFunc initFunc(RegisterManualJump, { CVAR_MANUAL_JUMP, CVAR_VAULT_MODE });
+static RegisterShipInitFunc initFunc(RegisterManualJump,
+                                     { CVAR_MANUAL_JUMP, CVAR_VAULT_MODE, CVAR_ENHANCEMENT("RemakeControls") });
