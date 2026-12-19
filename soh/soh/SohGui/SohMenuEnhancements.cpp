@@ -280,18 +280,26 @@ void MicCalibrationWidget(WidgetInfo& info) {
                             : state == 5 ? "Hearing sound"
                                          : "Listening (quiet)";
     ImGui::Text("Microphone: %s", stateText);
-    ImGui::ProgressBar(MicOcarina_GetLevel(), ImVec2(-1.0f, 0.0f), "level");
-    static const char* kButtons[5] = { "A (D4)", "C-Down (F4)", "C-Right (A4)", "C-Left (B4)", "C-Up (D5)" };
+    char levelLabel[32];
+    snprintf(levelLabel, sizeof(levelLabel), "level %d%%", (int)(MicOcarina_GetLevel() * 100.0f));
+    ImGui::ProgressBar(MicOcarina_GetLevel(), ImVec2(-1.0f, 0.0f), levelLabel);
+    static const char* kPitches[5] = { "D4", "F4", "A4", "B4", "D5" };
+    static const char* kReject[6] = { "accepted",   "too quiet", "noise gate",
+                                      "low confidence", "off pitch", "no clear pitch" };
     const int note = MicOcarina_GetNote();
     const float hz = MicOcarina_GetDebugHz();
-    const int cand = MicOcarina_GetCandidateNote();
-    if (hz > 0.0f) {
-        ImGui::Text("Detected: %.1f Hz -> %s  confidence %d%%  %+d cents", hz,
-                    (cand >= 0 && cand <= 4) ? kButtons[cand] : "-",
-                    (int)(MicOcarina_GetConfidence() * 100.0f), (int)MicOcarina_GetCentsOffset());
-        ImGui::TextDisabled(note >= 0 ? "Stable note accepted." : "Candidate only - hold it steadier to accept.");
+    const int raw = MicOcarina_GetRawCandidateNote();
+    const int reject = MicOcarina_GetRejectReason();
+    if (hz > 0.0f && raw >= 0 && raw <= 4) {
+        ImGui::Text("Heard: %.1f Hz -> %s  %+d cents  confidence %d%%", hz, kPitches[raw],
+                    (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f));
+        ImGui::TextDisabled("%s", note >= 0 ? "Stable note accepted."
+                                            : (reject >= 0 && reject <= 5 ? kReject[reject] : "candidate only"));
     } else {
-        ImGui::TextDisabled("Hum D, F, A or B to test. Quiet room noise is learned automatically.");
+        ImGui::TextDisabled("Hum B4 D5 A4 to test (Zelda's Lullaby). Status: %s.",
+                            (reject >= 0 && reject <= 5) ? kReject[reject] : "listening");
+        ImGui::TextDisabled("Humming an octave low (B3 D4 A3) reads B4 D4 A4: set Mic Octave Shift +1, "
+                            "or hum B4 D5 A4.");
     }
     if (CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0)) {
         ImGui::TextDisabled("Practice mode is on: notes are shown, never entered.");

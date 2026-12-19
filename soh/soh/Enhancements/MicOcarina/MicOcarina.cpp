@@ -63,6 +63,8 @@ std::atomic<bool> gTolerant{ false };
 std::atomic<int> gNoiseGate{ 35 };
 std::atomic<int> gStability{ 1 };
 std::atomic<int> gCandidate{ -1 };
+std::atomic<int> gRawCandidate{ -1 };
+std::atomic<int> gRejectReason{ 1 }; // 0 accepted, 1 quiet, 2 gate, 3 confidence, 4 off pitch, 5 no pitch
 std::atomic<float> gConfidence{ 0.0f };
 std::atomic<float> gCentsOffset{ 0.0f };
 std::atomic<float> gNoiseFloor{ 0.0f };
@@ -140,9 +142,12 @@ float DetectPitch(const std::vector<float>& x, float sr, float* outConfidence) {
 
 // Frequência -> índice da nota (0=D4, 1=F4, 2=A4, 3=B4, 4=D5), ou -1.
 // 'held' é a nota atualmente sustentada (histerese: tolera mais desvio enquanto segura).
-int FreqToNote(float hz, int held, float* outCents = nullptr) {
+int FreqToNote(float hz, int held, float* outCents = nullptr, int* outRaw = nullptr) {
     if (outCents != nullptr) {
         *outCents = 0.0f;
+    }
+    if (outRaw != nullptr) {
+        *outRaw = -1;
     }
     if (hz <= 0.0f) {
         return -1;
@@ -170,25 +175,33 @@ int FreqToNote(float hz, int held, float* outCents = nullptr) {
         }
     }
 
-    // Histerese: se já está segurando uma nota e o som continua perto dela, mantém.
-    if (held >= 0) {
-        int heldPc = held == 4 ? 0 : held; // D5 usa a mesma classe de altura do D4
-        if (pcDist(heldPc) <= 1.0f) {
-            bestIdx = heldPc;
-            bestDist = 0.0f;
-        }
-    }
+    // Raw nearest pitch (before hysteresis/off-pitch rejection) for the UI:
+    // cents always describe this pitch. D5 starts at the D4/D5 midpoint
+    // (midi 68), so a flat D5 or sharp D4 lands on the nearer register.
     if (outCents != nullptr) {
         float signedDist = pc - static_cast<float>(pcs[bestIdx]);
         if (signedDist > 6.0f) signedDist -= 12.0f;
         if (signedDist < -6.0f) signedDist += 12.0f;
         *outCents = signedDist * 100.0f;
     }
+    const int rawNote = (bestIdx == 0 && midi >= 68.0f) ? 4 : bestIdx;
+    if (outRaw != nullptr) {
+        *outRaw = rawNote;
+    }
+    // Histerese: se já está segurando uma nota e o som continua perto dela, mantém.
+    // 0.75 semitone (was 1.0) so B->D/A transitions do not stick to the held
+    // note; a D4<->D5 register change always switches (same pitch class).
+    if (held >= 0) {
+        int heldPc = held == 4 ? 0 : held; // D5 usa a mesma classe de altura do D4
+        if (pcDist(heldPc) <= 0.75f && !(heldPc == 0 && bestIdx == 0 && rawNote != held)) {
+            return held;
+        }
+    }
     // Fora de ~70 cents de qualquer nota válida: ignora, a não ser no modo tolerante (aceita a mais próxima).
     if (bestDist > 0.7f && !gTolerant.load()) {
         return -1;
     }
-    if (bestIdx == 0 && midi >= 72.0f) { // D agudo -> D5 (C-cima)
+    if (bestIdx == 0 && midi >= 68.0f) { // D agudo -> D5 (C-cima)
         return 4;
     }
     return bestIdx;
@@ -241,31 +254,59 @@ void Worker() {
         // a held hum cannot train the gate to reject itself. The user
         // sensitivity remains the floor; the gate can only raise it.
         const float userThr = gRmsThreshold.load();
-        if (!stale && rms < userThr * 1.8f && stable < 0) {
+        // Learn only from frames below the user's own threshold: learning up
+        // to 1.8x let quiet humming/game music raise the gate over itself.
+        if (!stale && rms < userThr && stable < 0) {
             ambientRms = ambientRms <= 0.0f ? rms : ambientRms * 0.97f + rms * 0.03f;
         }
         gNoiseFloor.store(ambientRms);
         const float gateMul = 1.0f + static_cast<float>(gNoiseGate.load()) / 100.0f * 3.0f;
-        const float thr = std::max(userThr, ambientRms * gateMul);
-        gLevel.store(rms > thr ? std::min(1.0f, std::max(0.18f, rms / (thr * 4.0f))) : 0.0f);
+        // Cap the adaptive gate at 1.6x the user threshold so room noise can
+        // never bury a hum the sensitivity setting was chosen to hear.
+        const float thr = std::min(std::max(userThr, ambientRms * gateMul), userThr * 1.6f);
+        // Level stays visible below the gate (small scale) instead of a flat
+        // 0% that looks like a dead microphone.
+        gLevel.store(rms > thr    ? std::min(1.0f, std::max(0.18f, rms / (thr * 4.0f)))
+                     : rms > 0.0005f ? std::min(0.17f, rms / thr * 0.17f)
+                                     : 0.0f);
         gState.store(rms > thr ? 5 : 4);
 
         int now = -1;
+        int raw = -1;
         float hz = 0.0f;
         float confidence = 0.0f;
         float cents = 0.0f;
-        if (rms > thr) {
+        int reject = 1; // too quiet
+        // Detect somewhat below the gate too, so the UI can show the raw
+        // pitch/cents/confidence and say why it was not accepted.
+        if (!stale && rms > userThr * 0.5f) {
             hz = DetectPitch(window, static_cast<float>(kSampleRate), &confidence);
-            now = FreqToNote(hz, stable, &cents);
-            // Breath/speech/speaker bleed can produce a period with low
-            // periodicity. Show it as a candidate, never vote it in.
-            if (confidence < 0.68f) {
+            now = FreqToNote(hz, stable, &cents, &raw);
+            // Confidence gate follows stability: Balanced 0.62 (was a flat
+            // 0.68 that rejected soft humming), Relaxed 0.55, Strict 0.70.
+            const int mode = gStability.load();
+            const float confThr = mode == 0 ? 0.55f : mode == 2 ? 0.70f : 0.62f;
+            if (rms <= thr) {
+                reject = rms <= userThr ? 1 : 2; // too quiet / noise gate
                 now = -1;
+            } else if (hz <= 0.0f || raw < 0) {
+                reject = 5; // no clear pitch
+                now = -1;
+            } else if (now < 0) {
+                reject = 4; // off pitch (>70 cents, tolerant mode off)
+            } else if (confidence < confThr) {
+                // Breath/speech/speaker bleed: shown raw, never voted in.
+                reject = 3; // low confidence
+                now = -1;
+            } else {
+                reject = 0; // accepted candidate
             }
         }
         gCandidate.store(now);
+        gRawCandidate.store(raw);
+        gRejectReason.store(reject);
         gConfidence.store(confidence);
-        gCentsOffset.store(now >= 0 ? cents : 0.0f);
+        gCentsOffset.store(raw >= 0 ? cents : 0.0f);
         gDebugHz.store(hz);
         gDebugMidi.store(hz > 0.0f ? 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
                                          12.0f * static_cast<float>(gOctaveShift.load())
@@ -315,6 +356,8 @@ void Worker() {
 
     gNote.store(-1);
     gCandidate.store(-1);
+    gRawCandidate.store(-1);
+    gRejectReason.store(1);
     gConfidence.store(0.0f);
     gCentsOffset.store(0.0f);
     gLevel.store(0.0f);
@@ -439,6 +482,8 @@ extern "C" void MicOcarina_SetOptions(int noiseGate, int stability) {
     gStability.store(std::min(2, std::max(0, stability)));
 }
 extern "C" int MicOcarina_GetCandidateNote(void) { return gCandidate.load(); }
+extern "C" int MicOcarina_GetRawCandidateNote(void) { return gRawCandidate.load(); }
+extern "C" int MicOcarina_GetRejectReason(void) { return gRejectReason.load(); }
 extern "C" float MicOcarina_GetConfidence(void) { return gConfidence.load(); }
 extern "C" float MicOcarina_GetCentsOffset(void) { return gCentsOffset.load(); }
 extern "C" float MicOcarina_GetNoiseFloor(void) { return gNoiseFloor.load(); }
@@ -474,6 +519,8 @@ extern "C" void MicOcarina_Stop(void) {
     }
     gNote.store(-1);
     gCandidate.store(-1);
+    gRawCandidate.store(-1);
+    gRejectReason.store(1);
     gConfidence.store(0.0f);
     gCentsOffset.store(0.0f);
     gDebugHz.store(0.0f);

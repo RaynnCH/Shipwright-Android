@@ -843,6 +843,16 @@ void SohMenu::AddMenuSettings() {
             "Black or white base for the HUD/UI glyph discs and pills. The family colours and shapes from "
             "Button Icon Style stay visible on top of either theme. HUD/UI only: touch buttons keep their "
             "position and only their label follows the icon style. Applies immediately."));
+    AddWidget(path, "HUD Icons Follow Binding (Auto)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudIconsFollowBinding"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "On (default): every HUD/UI icon shows the physical button really bound to the action, everywhere "
+            "at once - diamond prompt, bottom strip, dialog, pause, corner item, C slots and ocarina discs. "
+            "Example: bind B to X and the HUD shows X; bind C-Left to the right shoulder and it shows RB / R1 / "
+            "R in the chosen Button Icon Style. Off: static preset icons instead (A/X pair in ReDemake, A/B "
+            "elsewhere), whatever the binding says. The preview below shows B and C-Left as they resolve now "
+            "and warns about binding conflicts. Applies immediately, no restart."));
     AddWidget(path, "Button Icon Preview", WIDGET_CUSTOM)
         .RaceDisable(false)
         .CustomFunction([](WidgetInfo&) { RemakeHud_DrawIconPreview(); })

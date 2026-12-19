@@ -146,6 +146,10 @@ const char* TouchButtonName(int style, int index) {
 // Name of the touch button currently bound to an action, or nullptr when touch
 // controls are not in an integrated style or the action is unbound.
 const char* TouchBindingLabel(int action) {
+    // Auto off means static preset labels: do not follow the touch binding.
+    if (CVarGetInteger(CVAR_ENHANCEMENT("HudIconsFollowBinding"), 1) == 0) {
+        return nullptr;
+    }
     const int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
     if (style < 1 || style > 4) {
         return nullptr;

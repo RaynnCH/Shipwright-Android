@@ -461,42 +461,70 @@ int BuildRows(Row* rows) {
             { "Song of Time", QUEST_SONG_TIME, OCARINA_SONG_TIME },
             { "Song of Storms", QUEST_SONG_STORMS, OCARINA_SONG_STORMS },
         };
-        static char sSongHints[12][192];
+        static char sSongHints[12][256];
         for (int i = 0; i < 12; i++) {
             Row& r = rows[n++];
             const bool learned = CHECK_QUEST_ITEM(kSongRows[i].questItem);
             r.title = learned ? kSongRows[i].name : "???";
             if (learned) {
-                char* out = sSongHints[i];
-                size_t left = sizeof(sSongHints[i]);
-                out[0] = '\0';
+                // Pitch first, wide-spaced like discs on a staff (the mic
+                // sings these); N64 buttons are the secondary second line.
+                // Zelda's Lullaby reads "B4    D5    A4    B4    D5    A4".
+                const char* pitches[20];
+                const char* buttons[20];
+                int count = 0;
                 for (int note = 0; note < 20; note++) {
                     const int pitch = sOcarinaSongNotes[kSongRows[i].songId][note].pitch;
-                    const char* glyph = nullptr;
+                    const char* pitchName = nullptr;
+                    const char* button = nullptr;
                     if (pitch == OCARINA_PITCH_D4) {
-                        glyph = "A (D4)";
+                        pitchName = "D4";
+                        button = "A";
                     } else if (pitch == OCARINA_PITCH_F4) {
-                        glyph = "C-Down (F4)";
+                        pitchName = "F4";
+                        button = "C-Down";
                     } else if (pitch == OCARINA_PITCH_A4) {
-                        glyph = "C-Right (A4)";
+                        pitchName = "A4";
+                        button = "C-Right";
                     } else if (pitch == OCARINA_PITCH_B4) {
-                        glyph = "C-Left (B4)";
+                        pitchName = "B4";
+                        button = "C-Left";
                     } else if (pitch == OCARINA_PITCH_D5) {
-                        glyph = "C-Up (D5)";
+                        pitchName = "D5";
+                        button = "C-Up";
                     }
-                    if (glyph == nullptr) {
+                    if (pitchName == nullptr) {
                         if (note > 0 && pitch == OCARINA_PITCH_NONE &&
                             sOcarinaSongNotes[kSongRows[i].songId][note].length > 20) {
                             break; // end of song (short NONE entries are pauses)
                         }
                         continue;
                     }
-                    const int written = snprintf(out, left, "%s%s", out[0] != '\0' ? "  " : "", glyph);
-                    if (written < 0 || static_cast<size_t>(written) >= left) {
-                        break;
+                    pitches[count] = pitchName;
+                    buttons[count] = button;
+                    count++;
+                }
+                char* out = sSongHints[i];
+                size_t left = sizeof(sSongHints[i]);
+                out[0] = '\0';
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int note = 0; note < count; note++) {
+                        const int written =
+                            snprintf(out, left, "%s%s", note > 0 ? (pass == 0 ? "    " : "  ") : "",
+                                     pass == 0 ? pitches[note] : buttons[note]);
+                        if (written < 0 || static_cast<size_t>(written) >= left) {
+                            break;
+                        }
+                        out += written;
+                        left -= static_cast<size_t>(written);
                     }
-                    out += written;
-                    left -= static_cast<size_t>(written);
+                    if (pass == 0 && count > 0 && left > 1) {
+                        const int written = snprintf(out, left, "\n");
+                        if (written > 0 && static_cast<size_t>(written) < left) {
+                            out += written;
+                            left -= static_cast<size_t>(written);
+                        }
+                    }
                 }
                 r.hint = sSongHints[i];
             } else {

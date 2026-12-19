@@ -20,7 +20,8 @@ float MicOcarina_GetDebugHz(void);
 // Nota MIDI (fracionária, já com afinação e oitava aplicadas) da última frequência detectada; 0 se nenhuma.
 float MicOcarina_GetDebugMidi(void);
 
-// Intensidade do som captado: 0 = silêncio (abaixo do limiar de sensibilidade), 0.25..1 = som presente.
+// Intensidade do som captado: 0 = silêncio real, até ~0.17 = som abaixo do
+// limiar (ainda audível no indicador), 0.18..1 = acima do limiar.
 // Usado pelo indicador visual; vale 0 sempre que o microfone está fechado.
 float MicOcarina_GetLevel(void);
 
@@ -39,6 +40,18 @@ int MicOcarina_GetCandidateNote(void);
 float MicOcarina_GetConfidence(void);
 float MicOcarina_GetCentsOffset(void);
 float MicOcarina_GetNoiseFloor(void);
+
+// Raw nearest pitch before the level/confidence/off-pitch gates reject it
+// (-1 = no pitch detected). Cents/confidence/Hz describe this raw pitch, so
+// the UI can show what was heard even when it is not voted in. Note the
+// octave rule: humming B3 D4 A3 reads as B4 D4 A4; use octave shift +1 for
+// that register, or hum B4 D5 A4 directly (Zelda's Lullaby).
+int MicOcarina_GetRawCandidateNote(void);
+
+// Why the raw pitch is not (yet) a voted note:
+// 0 accepted/candidate, 1 too quiet, 2 noise gate, 3 low confidence,
+// 4 off pitch, 5 no clear pitch.
+int MicOcarina_GetRejectReason(void);
 
 // Encerra tudo (também é registrado via atexit).
 void MicOcarina_Stop(void);

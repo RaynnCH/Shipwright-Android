@@ -1358,11 +1358,11 @@ void SohInputEditorWindow::DrawOcarinaControlPanel() {
 
     ImGui::AlignTextToFramePadding();
     ImGui::BulletText("Notes");
-    DrawButtonLine("A (D4)", 0, BTN_CUSTOM_OCARINA_NOTE_D4);
-    DrawButtonLine(ICON_FA_ARROW_DOWN " (F4)", 0, BTN_CUSTOM_OCARINA_NOTE_F4);
-    DrawButtonLine(ICON_FA_ARROW_RIGHT " (A4)", 0, BTN_CUSTOM_OCARINA_NOTE_A4);
-    DrawButtonLine(ICON_FA_ARROW_LEFT " (B4)", 0, BTN_CUSTOM_OCARINA_NOTE_B4);
-    DrawButtonLine(ICON_FA_ARROW_UP " (D5)", 0, BTN_CUSTOM_OCARINA_NOTE_D5);
+    DrawButtonLine("D4 (A)", 0, BTN_CUSTOM_OCARINA_NOTE_D4);
+    DrawButtonLine("F4 (" ICON_FA_ARROW_DOWN ")", 0, BTN_CUSTOM_OCARINA_NOTE_F4);
+    DrawButtonLine("A4 (" ICON_FA_ARROW_RIGHT ")", 0, BTN_CUSTOM_OCARINA_NOTE_A4);
+    DrawButtonLine("B4 (" ICON_FA_ARROW_LEFT ")", 0, BTN_CUSTOM_OCARINA_NOTE_B4);
+    DrawButtonLine("D5 (" ICON_FA_ARROW_UP ")", 0, BTN_CUSTOM_OCARINA_NOTE_D5);
 
     ImGui::AlignTextToFramePadding();
     ImGui::BulletText("Disable song detection");

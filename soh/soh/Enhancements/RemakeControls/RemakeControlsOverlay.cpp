@@ -15,6 +15,7 @@
 #include <SDL2/SDL.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/cvar_prefixes.h"
+#include "soh/OTRGlobals.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -182,6 +183,9 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
 // it stays readable day and night. Every glyph is drawn procedurally in
 // this palette; no screenshot artwork is copied. The D-pad keeps its
 // original position either way.
+bool HudIconsFollowBinding() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("HudIconsFollowBinding"), 1) != 0;
+}
 bool GlyphThemeWhite() {
     return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
 }
@@ -237,6 +241,10 @@ void DrawElegantPill(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float radius, float a
 //   RemakeHudLayout only for ReDemake: 0 light keys (Xbox letters) /
 //                   1 Xbox colours / 2 PlayStation shapes / 3 Switch letters
 //   HudRemakeGlyphTheme 0 Black / 1 White: the disc/pill base colour.
+//   HudIconsFollowBinding (Auto, default on): on = every surface shows the
+//   physical button really bound to the action (B bound to X shows X,
+//   C-Left bound to R1/RB shows R1/RB in the chosen family); off = the
+//   static preset glyphs (HudFace A/B pair + static glyph per mask).
 // The family accent colour/shape is always drawn, so Xbox, PlayStation,
 // Switch, ReDemake light keys and Original never look identical. (Before
 // this revamp every style was drawn as the same theme disc with the same
@@ -477,7 +485,11 @@ void DrawCornerItem() {
 
     // Use-button label in a small dark box with a border, BELOW the frame
     {
-        const char* triggerLabel = HudRemake_ZrTag() ? "ZR" : BindingLabel(BTN_CUP, family, kTrigger[family]);
+        // The ZR tag is a static-preset label: with Auto on the live
+        // C-Up binding wins, so C-Up bound elsewhere never reads ZR.
+        const char* triggerLabel = (!HudIconsFollowBinding() && HudRemake_ZrTag())
+                                       ? "ZR"
+                                       : BindingLabel(BTN_CUP, family, kTrigger[family]);
         const bool wide = strlen(triggerLabel) > 2;
         const float bw = size * (wide ? 0.34f : 0.28f);
         const float bh = size * 0.24f;
@@ -711,12 +723,15 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
     // Diamond centre; face index 0 bottom, 1 right, 2 left, 3 top.
     const ImVec2 dc(c.x - labelW * 0.5f, c.y);
     const ImVec2 offs[4] = { ImVec2(0.0f, d), ImVec2(d, 0.0f), ImVec2(-d, 0.0f), ImVec2(0.0f, -d) };
-    int activeFace = LiveFaceButton(activeMask);
-    if (activeFace < 0 || activeFace > 3) {
-        activeFace = activeMask == BTN_B ? 1 : 0;
-    }
-    const ImVec2 bc =
-        faintDiamond ? ImVec2(dc.x + offs[activeFace].x, dc.y + offs[activeFace].y) : ImVec2(dc.x, dc.y + d);
+    const int liveFace = LiveFaceButton(activeMask);
+    const bool activeIsFace = liveFace >= 0 && liveFace <= 3;
+    const int activeFace = activeIsFace ? liveFace : (activeMask == BTN_B ? 1 : 0);
+    // A non-face binding (e.g. B on RB) has no diamond point: the pill
+    // sits at the bottom point and carries the binding label instead of
+    // pretending the action is on the preset face button.
+    const ImVec2 bc = (faintDiamond && activeIsFace)
+                          ? ImVec2(dc.x + offs[activeFace].x, dc.y + offs[activeFace].y)
+                          : ImVec2(dc.x, dc.y + d);
     const ImVec2 mn(bc.x - btnR - H * 0.004f, bc.y - h * 0.5f);
     const ImVec2 mx(bc.x + btnR + gap + labelW + H * 0.012f, bc.y + h * 0.5f);
     DrawReferencePill(dl, mn, mx, alpha);
@@ -736,11 +751,8 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
         if (labelB != nullptr) {
             // Return label beside the point B is really bound to (the bottom
             // point after an A/B swap), never a second pill below the diamond.
-            int returnFace = LiveFaceButton(BTN_B);
-            if (returnFace < 0 || returnFace > 3) {
-                returnFace = 1;
-            }
-            if (returnFace == activeFace) {
+            const int returnFace = LiveFaceButton(BTN_B);
+            if (returnFace < 0 || returnFace > 3 || returnFace == activeFace) {
                 DrawTextCentered(dl, labelB, ImVec2(mx.x + gap + TextWidth(labelB, fs) * 0.5f, bc.y), fs,
                                  ThemeInk(alpha));
             } else {
@@ -751,7 +763,7 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
             }
         }
     }
-    if (faintDiamond || LiveFaceButton(activeMask) >= 0) {
+    if (activeIsFace) {
         // Reference active disc (white, dark glyph; inverted in White),
         // glyph from the one resolver, so button swap moves the letter.
         DrawReferenceFaceGlyph(dl, bc, btnR, activeFace, alpha, true);
@@ -836,6 +848,109 @@ int TrackOcarinaNotes(int* notes) {
     }
     return sCount;
 }
+
+// Pitch is the primary label on every ocarina disc (D4/F4/A4/B4/D5); the
+// live binding is secondary, small under the pitch. Binding-first labels
+// made Zelda's Lullaby (B4 D5 A4) read as an unrelated button sequence.
+static const char* kPitchName[5] = { "D4", "F4", "A4", "B4", "D5" };
+static const int kNoteMask[5] = { BTN_A, BTN_CDOWN, BTN_CRIGHT, BTN_CLEFT, BTN_CUP };
+static const int kCustomNoteMask[5] = { BTN_CUSTOM_OCARINA_NOTE_D4, BTN_CUSTOM_OCARINA_NOTE_F4,
+                                        BTN_CUSTOM_OCARINA_NOTE_A4, BTN_CUSTOM_OCARINA_NOTE_B4,
+                                        BTN_CUSTOM_OCARINA_NOTE_D5 };
+static const char* kNoteFallback[5] = { "A", "Y", "RB", "X", "RT" };
+static const char* kCustomNoteFallback[5] = { "LB", "RB", "Y", "X", "A" };
+// The disc glyph must follow the preset that is really active: standard
+// ocarina reads the vanilla A/C bindings, Customize/ReDemake reads the
+// custom note bindings. Reading vanilla masks in both cases drew the
+// wrong button under every pitch in the ReDemake layout.
+int NoteMask(int note) {
+    return CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0) != 0 ? kCustomNoteMask[note]
+                                                                         : kNoteMask[note];
+}
+const char* NoteFallback(int note) {
+    return CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0) != 0 ? kCustomNoteFallback[note]
+                                                                         : kNoteFallback[note];
+}
+
+const char* MicRejectText(int reason) {
+    switch (reason) {
+        case 0: return "accepted";
+        case 1: return "too quiet";
+        case 2: return "noise gate";
+        case 3: return "low confidence";
+        case 4: return "off pitch";
+        default: return "no clear pitch";
+    }
+}
+bool MicPracticeOn() {
+    return CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 &&
+           CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) != 0;
+}
+// Practice guide: Zelda's Lullaby B4 D5 A4 x2, advanced only by stable-note
+// transitions (practice never enters a note). Wrong note restarts (a B4
+// counts as the new first note); completion holds until the next note.
+static const int kPracticeTarget[6] = { 3, 4, 2, 3, 4, 2 };
+int sPracticeStep = 0;
+int sPracticePrevStable = -1;
+int UpdatePracticeGuide() {
+    if (!MicPracticeOn() || gPlayState->msgCtx.msgMode == MSGMODE_OCARINA_STARTING) {
+        sPracticeStep = 0;
+        sPracticePrevStable = -1;
+        return sPracticeStep;
+    }
+    const int stable = MicOcarina_GetNote();
+    if (stable >= 0 && stable != sPracticePrevStable) {
+        if (sPracticeStep < 6 && stable == kPracticeTarget[sPracticeStep]) {
+            sPracticeStep++;
+        } else {
+            sPracticeStep = stable == kPracticeTarget[0] ? 1 : 0;
+        }
+    }
+    sPracticePrevStable = stable;
+    return sPracticeStep;
+}
+// One staff disc: pitch large, binding glyph/label small below it.
+void DrawPitchDisc(ImDrawList* dl, ImVec2 c, float r, int note, float alpha, bool candidate) {
+    if (candidate) {
+        dl->AddCircleFilled(c, r, IM_COL32(246, 244, 236, (int)(235.0f * alpha)), 28);
+        dl->AddCircle(c, r, ThemeAccent(alpha), 28, fmaxf(1.2f, r * 0.10f));
+    } else {
+        dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
+        dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.10f));
+    }
+    const ImU32 ink = candidate ? IM_COL32(24, 40, 28, (int)(255.0f * alpha)) : ThemeInk(alpha);
+    DrawTextCentered(dl, kPitchName[note], ImVec2(c.x, c.y - r * 0.30f), r * 0.92f, ink);
+    static const char* kDpadLabel[5] = { nullptr, "D-Down", "D-Right", "D-Left", "D-Up" };
+    const bool dpadNote = note > 0 && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0;
+    const int face = dpadNote ? -1 : LiveFaceButton(NoteMask(note));
+    if (face >= 0) {
+        DrawFaceGlyph(dl, ImVec2(c.x, c.y + r * 0.52f), r * 0.38f, face, alpha);
+    } else {
+        char label[16];
+        snprintf(label, sizeof(label), "%s",
+                 dpadNote ? kDpadLabel[note] : BindingLabel(NoteMask(note), ButtonFamily(), NoteFallback(note)));
+        float fs = r * 0.62f;
+        if (TextWidth(label, fs) > r * 1.25f) fs *= (r * 1.25f) / TextWidth(label, fs);
+        DrawTextCentered(dl, label, ImVec2(c.x, c.y + r * 0.52f), fs, ink);
+    }
+}
+// B Back glyph through the one resolver: face glyph when B is on a face
+// button (X after a B->X rebind with Auto on), binding label disc when it
+// is not, static preset face when Auto is off. Never a hardcoded B.
+void DrawBackGlyph(ImDrawList* dl, ImVec2 c, float r, float alpha) {
+    const int face = LiveFaceButton(BTN_B);
+    if (face >= 0) {
+        DrawFaceGlyph(dl, c, r, face, alpha);
+        return;
+    }
+    dl->AddCircleFilled(c, r, ThemeDisc(alpha), 24);
+    dl->AddCircle(c, r, ThemeRing(alpha), 24, fmaxf(1.0f, r * 0.10f));
+    char label[16];
+    snprintf(label, sizeof(label), "%s", BindingLabel(BTN_B, ButtonFamily(), "B"));
+    float fs = r * 1.05f;
+    if (TextWidth(label, fs) > r * 1.7f) fs *= (r * 1.7f) / TextWidth(label, fs);
+    DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
+}
 void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
     const bool played = OcarinaSongPlayedMode();
     const int song = gPlayState->msgCtx.lastPlayedSong;
@@ -891,6 +1006,29 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         const float ty = mn.y + bh * 0.20f;
         DrawTextCentered(dl, "You played ", ImVec2(x0 + w1 * 0.5f, ty), titleFs, inkDark);
         DrawTextCentered(dl, tail, ImVec2(x0 + w1 + w2 * 0.5f, ty), titleFs, IM_COL32(178, 34, 34, a));
+    } else if (!played && MicPracticeOn()) {
+        const int step = UpdatePracticeGuide();
+        DrawTextCentered(dl, step >= 6 ? "Practice: Zelda's Lullaby complete!" : "Practice: Zelda's Lullaby",
+                         ImVec2((mn.x + mx.x) * 0.5f, mn.y + bh * 0.16f), titleFs, inkDark);
+        // Target discs B4 D5 A4 B4 D5 A4: done filled, next ringed bright.
+        const float pr = bh * 0.052f;
+        const float pgap = pr * 2.7f;
+        const float px0 = (mn.x + mx.x) * 0.5f - pgap * 2.5f;
+        const float py = mn.y + bh * 0.305f;
+        for (int i = 0; i < 6; i++) {
+            const ImVec2 c(px0 + pgap * (float)i, py);
+            if (i < step) {
+                dl->AddCircleFilled(c, pr, IM_COL32(64, 160, 90, a), 24);
+                DrawTextCentered(dl, kPitchName[kPracticeTarget[i]], c, pr * 0.95f, IM_COL32(255, 255, 255, a));
+            } else if (i == step) {
+                dl->AddCircle(c, pr * 1.22f, IM_COL32(255, 214, 120, a), 24, fmaxf(1.5f, pr * 0.14f));
+                dl->AddCircleFilled(c, pr, IM_COL32(255, 252, 240, a), 24);
+                DrawTextCentered(dl, kPitchName[kPracticeTarget[i]], c, pr * 0.95f, inkDark);
+            } else {
+                dl->AddCircle(c, pr, flourish, 24, fmaxf(1.0f, pr * 0.09f));
+                DrawTextCentered(dl, kPitchName[kPracticeTarget[i]], c, pr * 0.95f, flourish);
+            }
+        }
     } else {
         DrawTextCentered(dl, "Play the ocarina", ImVec2((mn.x + mx.x) * 0.5f, mn.y + bh * 0.20f), titleFs, inkDark);
     }
@@ -915,11 +1053,9 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
                        fmaxf(1.5f, H * 0.0032f), 20);
     dl->AddCircle(ImVec2(clefX, staffTop + lineGap * 3.1f), lineGap * 0.62f, flourish, 20,
                   fmaxf(1.5f, H * 0.003f));
-    // Entered notes: glyph-theme discs (black or white) lettered by binding.
-    // Row by pitch: A lowest, then C-Down, C-Right, C-Left, C-Up highest.
+    // Entered notes: pitch-first discs, binding small below the pitch.
+    // Row by pitch: D4 lowest, then F4, A4, B4, D5 highest.
     static const int kRow[5] = { 4, 3, 2, 1, 0 };
-    static const int kMask[5] = { BTN_A, BTN_CDOWN, BTN_CRIGHT, BTN_CLEFT, BTN_CUP };
-    static const char* kFallback[5] = { "A", "Y", "RB", "X", "RT" };
     const float discR = lineGap * 0.95f;
     const float noteGap = (staffRight - staffLeft) / 8.5f;
     // Centre the note group on the staff instead of leaving it left-heavy
@@ -931,48 +1067,25 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
             continue;
         }
         const ImVec2 c(noteStartX + noteGap * (float)i, staffTop + lineGap * (float)kRow[btn] * 0.92f);
-        const int face = LiveFaceButton(kMask[btn]);
-        if (face >= 0) {
-            // Note disc in the chosen icon style, at the bound face button.
-            DrawFaceGlyph(dl, c, discR, face, alpha);
-        } else {
-            dl->AddCircleFilled(c, discR, ThemeDisc(alpha), 28);
-            dl->AddCircle(c, discR, ThemeRing(alpha), 28, fmaxf(1.0f, discR * 0.10f));
-            char label[16];
-            snprintf(label, sizeof(label), "%s", BindingLabel(kMask[btn], ButtonFamily(), kFallback[btn]));
-            // Shoulder/trigger bindings (RB, RT, ZR...) are real live
-            // bindings for C notes; fit the whole label inside the disc.
-            float fs = discR * 0.95f;
-            if (TextWidth(label, fs) > discR * 1.45f) {
-                fs *= (discR * 1.45f) / TextWidth(label, fs);
-            }
-            DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
-        }
+        DrawPitchDisc(dl, c, discR, btn, alpha, false);
     }
     // Microphone candidate: a glowing, not-yet-entered disc in the next
     // staff slot. It only becomes a real note after the stability vote,
     // so the player can see pitch/confidence without false entries.
     if (!played && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 && count < 8) {
-        const int cand = MicOcarina_GetCandidateNote();
+        // Raw pitch, shown even when a gate rejects it; only the accepted
+        // candidate gets the bright glow, rejected ones stay dim.
+        const int cand = MicOcarina_GetRawCandidateNote();
         const float conf = MicOcarina_GetConfidence();
+        const bool accepted = MicOcarina_GetRejectReason() == 0;
         if (cand >= 0 && cand <= 4) {
             const ImVec2 c(noteStartX + noteGap * (float)count,
                            staffTop + lineGap * (float)kRow[cand] * 0.92f);
             const float glow = discR * (1.25f + 0.35f * conf);
-            dl->AddCircle(c, glow, IM_COL32(64, 224, 128, (int)(150.0f * alpha * conf)), 32,
+            dl->AddCircle(c, glow,
+                          IM_COL32(64, 224, 128, (int)(150.0f * alpha * conf * (accepted ? 1.0f : 0.35f))), 32,
                           fmaxf(1.5f, discR * 0.12f));
-            dl->AddCircleFilled(c, discR, IM_COL32(246, 244, 236, (int)(235.0f * alpha)), 28);
-            dl->AddCircle(c, discR, ThemeAccent(alpha), 28, fmaxf(1.2f, discR * 0.10f));
-            const int face = LiveFaceButton(kMask[cand]);
-            if (face >= 0) {
-                DrawFaceGlyph(dl, c, discR * 0.82f, face, alpha);
-            } else {
-                char label[16];
-                snprintf(label, sizeof(label), "%s", BindingLabel(kMask[cand], ButtonFamily(), kFallback[cand]));
-                float fs = discR * 0.82f;
-                if (TextWidth(label, fs) > discR * 1.35f) fs *= (discR * 1.35f) / TextWidth(label, fs);
-                DrawTextCentered(dl, label, c, fs, IM_COL32(24, 40, 28, a));
-            }
+            DrawPitchDisc(dl, c, discR, cand, alpha * (accepted ? 1.0f : 0.75f), true);
         }
     }
     if (!played) {
@@ -980,26 +1093,32 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         const float fs = H * 0.026f;
         const float hy = mx.y - bh * 0.13f;
         DrawOcarinaGlyph(dl, ImVec2(mn.x + bw * 0.055f, hy), fs * 0.72f, alpha);
-        char hint[96];
+        char hint[128];
         if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
             const int st = MicOcarina_GetState();
+            const int raw = MicOcarina_GetRawCandidateNote();
+            const int level = (int)(MicOcarina_GetLevel() * 100.0f);
+            const char* mode = MicPracticeOn() ? "Practice" : "Mic";
             if (st == 2) snprintf(hint, sizeof(hint), "Mic permission denied - buttons still work");
             else if (st == 3) snprintf(hint, sizeof(hint), "Mic failed to open - buttons still work");
-            else if (CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) != 0)
-                snprintf(hint, sizeof(hint), "Mic practice %d%%   Songs: D-Pad Up",
-                         (int)(MicOcarina_GetConfidence() * 100.0f));
+            else if (raw >= 0 && raw <= 4)
+                snprintf(hint, sizeof(hint), "%s %d%% %s %+dc conf %d%% - %s", mode, level, kPitchName[raw],
+                         (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
+                         MicRejectText(MicOcarina_GetRejectReason()));
             else
-                snprintf(hint, sizeof(hint), "Mic listening %d%%   Songs: D-Pad Up",
-                         (int)(MicOcarina_GetConfidence() * 100.0f));
+                snprintf(hint, sizeof(hint), "%s %d%% - %s, hum B4 D5 A4", mode, level,
+                         MicRejectText(MicOcarina_GetRejectReason()));
         } else {
-            snprintf(hint, sizeof(hint), "Notes: D-pad / Right stick   Songs: D-Pad Up");
+            snprintf(hint, sizeof(hint), "%s",
+                         CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0
+                             ? "Notes: D-pad / Right stick   Songs: pause Quest"
+                             : "Notes: D-pad / Right stick   Songs: D-Pad Up");
         }
         DrawTextCentered(dl, hint,
                          ImVec2(mn.x + bw * 0.055f + fs + TextWidth(hint, fs) * 0.5f, hy), fs, inkDark);
         const float r = fs * 0.72f;
         const float bx = mx.x - bw * 0.16f;
-        const int backFace = LiveFaceButton(BTN_B);
-        DrawFaceGlyph(dl, ImVec2(bx, hy), r, backFace >= 0 ? backFace : 1, alpha);
+        DrawBackGlyph(dl, ImVec2(bx, hy), r, alpha);
         DrawTextCentered(dl, "Back", ImVec2(bx + r + H * 0.008f + TextWidth("Back", fs) * 0.5f, hy), fs, inkDark);
     }
 }
@@ -1008,27 +1127,46 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
 // (user request). One small elegant pill, bottom centre, clear of the
 // dialog prompt corner and of the user's own touch layout.
 void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
+    // D-Pad Up is the D5 note when D-pad ocarina is on, so it cannot also
+    // open the song menu; the pause Quest tab stays the song list there.
     const bool songs = CVarGetInteger(CVAR_ENHANCEMENT("OcarinaSongMenu"), 1) != 0 &&
-                       CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0;
-    static char mainBuf[64];
+                       CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0 &&
+                       CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0;
+    static char mainBuf[96];
     const char* main = "Play a note";
     if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
         const int st = MicOcarina_GetState();
-        const int cand = MicOcarina_GetCandidateNote();
-        static const char* kPitch[5] = { "D4", "F4", "A4", "B4", "D5" };
+        const int raw = MicOcarina_GetRawCandidateNote();
+        const int level = (int)(MicOcarina_GetLevel() * 100.0f);
         if (st == 2) main = "Mic permission denied";
         else if (st == 3) main = "Mic failed to open";
-        else if (cand >= 0 && cand <= 4) {
-            snprintf(mainBuf, sizeof(mainBuf), "%s %s %+dc %d%%",
-                     CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) ? "Practice" : "Mic",
-                     kPitch[cand], (int)MicOcarina_GetCentsOffset(),
-                     (int)(MicOcarina_GetConfidence() * 100.0f));
+        else if (MicPracticeOn()) {
+            const int step = UpdatePracticeGuide();
+            if (step >= 6) {
+                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda complete! %d%%", level);
+            } else if (raw >= 0 && raw <= 4) {
+                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda: %s next | %s %+dc %d%% %s",
+                         kPitchName[kPracticeTarget[step]], kPitchName[raw],
+                         (int)MicOcarina_GetCentsOffset(), level,
+                         MicRejectText(MicOcarina_GetRejectReason()));
+            } else {
+                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda: %s next | %d%% %s",
+                         kPitchName[kPracticeTarget[step]], level,
+                         MicRejectText(MicOcarina_GetRejectReason()));
+            }
+            main = mainBuf;
+        } else if (raw >= 0 && raw <= 4) {
+            snprintf(mainBuf, sizeof(mainBuf), "Mic %d%% %s %+dc conf %d%% %s", level, kPitchName[raw],
+                     (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
+                     MicRejectText(MicOcarina_GetRejectReason()));
             main = mainBuf;
         } else {
-            main = CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) ? "Mic practice - hum" : "Mic listening - hum";
+            snprintf(mainBuf, sizeof(mainBuf), "Mic %d%% %s - hum B4 D5 A4", level,
+                     MicRejectText(MicOcarina_GetRejectReason()));
+            main = mainBuf;
         }
     }
-    const char* sub = songs ? "Songs: D-Pad Up" : "Notes: D-pad / Right stick";
+    const char* sub = songs ? "Songs: D-Pad Up" : "Songs: pause Quest";
     const float fs = H * 0.027f;
     const float h = H * 0.062f;
     const float r = h * 0.36f;
@@ -1048,18 +1186,15 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     x += TextWidth(main, fs) * 0.5f + gap * 1.6f + TextWidth(sub, fs * 0.86f) * 0.5f;
     DrawTextCentered(dl, sub, ImVec2(x, cy), fs * 0.86f, ThemeGold(alpha));
     x += TextWidth(sub, fs * 0.86f) * 0.5f + gap * 1.6f + r;
-    const int backFace = LiveFaceButton(BTN_B);
-    DrawFaceGlyph(dl, ImVec2(x, cy), r, backFace >= 0 ? backFace : 1, alpha);
+    DrawBackGlyph(dl, ImVec2(x, cy), r, alpha);
     x += r + gap + TextWidth("Back", fs) * 0.5f;
     DrawTextCentered(dl, "Back", ImVec2(x, cy), fs, ink);
 }
 void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
-    const char* notes = "Notes: D-pad / Right stick   Songs: D-Pad Up";
+    const bool songs = CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0;
+    const char* notes = songs ? "Notes: D-pad / Right stick   Songs: D-Pad Up"
+                              : "Notes: D-pad / Right stick   Songs: pause Quest";
     const char* back = "Back";
-    const char* btnB = BindingLabel(BTN_B, ButtonFamily(), "B");
-    if (btnB[0] == 'X' || btnB[0] == 'Y') {
-        btnB = "B"; // Back is B in every preset; X is only ReDemake attack
-    }
     const float fs = H * 0.032f;
     const float h = H * 0.058f;
     const float r = h * 0.38f;
@@ -1078,13 +1213,7 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
     x += r + gap + TextWidth(notes, fs) * 0.5f;
     DrawTextCentered(dl, notes, ImVec2(x, cy), fs, ink);
     x += TextWidth(notes, fs) * 0.5f + gap * 2.0f + r;
-    dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 28);
-    dl->AddCircle(ImVec2(x, cy), r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.09f));
-    float fsBtn = fs;
-    if (TextWidth(btnB, fsBtn) > r * 1.7f) {
-        fsBtn *= (r * 1.7f) / TextWidth(btnB, fsBtn);
-    }
-    DrawTextCentered(dl, btnB, ImVec2(x, cy), fsBtn, ink);
+    DrawBackGlyph(dl, ImVec2(x, cy), r, alpha);
     x += r + gap + TextWidth(back, fs) * 0.5f;
     DrawTextCentered(dl, back, ImVec2(x, cy), fs, ink);
 }
@@ -1112,7 +1241,7 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     x += TextWidth(label1, fs) * 0.5f + gap + r;
     if (face1 >= 0) {
         DrawReferenceFaceGlyph(dl, ImVec2(x, cy), r, face1, alpha, true);
-    } else if (btn1[0] == 'L' || btn1[0] == 'R') {
+    } else if ((btn1[0] == 'L' || btn1[0] == 'R') && btn1[1] == '\0') {
         DrawStickGlyph(dl, ImVec2(x, cy), r, btn1, alpha);
     } else {
         dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
@@ -1127,7 +1256,7 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     x += TextWidth(label2, fs) * 0.5f + gap + r;
     if (face2 >= 0) {
         DrawReferenceFaceGlyph(dl, ImVec2(x, cy), r, face2, alpha, true);
-    } else if (btn2[0] == 'L' || btn2[0] == 'R') {
+    } else if ((btn2[0] == 'L' || btn2[0] == 'R') && btn2[1] == '\0') {
         DrawStickGlyph(dl, ImVec2(x, cy), r, btn2, alpha);
     } else {
         dl->AddCircleFilled(ImVec2(x, cy), r, ThemeDisc(alpha), 24);
@@ -1157,7 +1286,7 @@ void DrawHudRemakeLayout() {
         int probe[8];
         const bool staffAfterFirst =
             CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1) != 0;
-        if (!OcarinaSongPlayedMode() && staffAfterFirst && TrackOcarinaNotes(probe) == 0) {
+        if (!OcarinaSongPlayedMode() && staffAfterFirst && !MicPracticeOn() && TrackOcarinaNotes(probe) == 0) {
             DrawOcarinaIdleHint(dl, vp, W, H, alpha);
         } else {
             DrawOcarinaStaff(dl, vp, W, H, alpha);
@@ -1219,11 +1348,13 @@ void DrawHudRemakeLayout() {
     const int faceA = LiveFaceButton(BTN_A);
     const int faceB = LiveFaceButton(BTN_B);
     const int faceJump = LiveFaceButton(BTN_CDOWN);
+    char btnJump[16];
+    snprintf(btnJump, sizeof(btnJump), "%s", BindingLabel(BTN_CDOWN, ButtonFamily(), "Y"));
     if (climbing) {
         if (nameA != nullptr) {
-            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", "Y", faceA, faceJump >= 0 ? faceJump : 3);
+            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", btnJump, faceA, faceJump);
         } else {
-            DrawBottomHint(dl, vp, W, H, alpha, "Jump", "Y", nullptr, nullptr, faceJump >= 0 ? faceJump : 3);
+            DrawBottomHint(dl, vp, W, H, alpha, "Jump", btnJump, nullptr, nullptr, faceJump);
         }
     } else if (special && (nameA != nullptr || nameB != nullptr)) {
         DrawBottomHint(dl, vp, W, H, alpha, nameA != nullptr ? nameA : nameB, nameA != nullptr ? btnA : btnB,
@@ -1746,7 +1877,7 @@ void RemakeControlsOverlay_Draw() {
         // Sort key name follows the active binding: on touch it is whichever
         // button carries ItemDown (Y by default in ReDemake), not a static X.
         const char* sortKey = "X";
-        if (TouchHud_IsActive()) {
+        if (HudIconsFollowBinding() && TouchHud_IsActive()) {
             const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
             static const char* names[TouchHud::BindingCount] = { "A", "X", "LB", "Y", "D-Right", "C-Up", "LT", "B",
                                                                  "RB", "D-Up", "D-Down", "D-Left", "D-Right",
@@ -1787,8 +1918,11 @@ HudSlot sHudStart;
 HudSlot sHudC[3];
 int sHudFrame = 0;
 
-// Face index: 0 bottom, 1 right, 2 left, 3 top. C-item glyphs follow the physical
-// binding; the A/B pair follows the preset rule in HudFace below.
+// Face index: 0 bottom, 1 right, 2 left, 3 top. With Auto
+// (HudIconsFollowBinding, default on) every glyph follows the physical
+// binding, A/B included; with Auto off the static preset glyphs apply
+// (HudFace pair rule for A/B, static glyph per mask). One resolver,
+// ResolveGlyph, decides for every surface.
 
 // SDL button index of the first gamepad binding of an N64 button (SDL2 numbering: 9 LB, 10 RB, 11-14 D-pad
 // up / down / left / right), or -1 when there is none.
@@ -1889,9 +2023,12 @@ Glyph TouchSlotGlyph(int touchStyle, int index) {
     return g;
 }
 
+int HudFace(int which); // static A/B pair rule, defined below
+
 // Glyph for an N64 button from the binding that is really used: gamepad first
 // (SDL button or trigger/stick axis), then the touch slot bound to that action.
-Glyph ResolveGlyph(CONTROLLERBUTTONS_T mask) {
+// Empty when nothing is bound (callers then show their fallback / "not bound").
+Glyph ResolveLiveGlyph(CONTROLLERBUTTONS_T mask) {
     auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
     auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
     auto button = controller ? controller->GetButton(mask) : nullptr;
@@ -1946,14 +2083,50 @@ Glyph ResolveGlyph(CONTROLLERBUTTONS_T mask) {
 }
 
 
-// Face position (0 bottom, 1 right, 2 left, 3 top) of the live binding, or -1.
+// Static preset glyph per mask, used when Auto is off: the HudFace pair
+// for A/B (A/X in ReDemake, A/B elsewhere) and the preset names the HUD
+// always fell back to for the rest. Custom ocarina notes use the
+// Customize/ReDemake preset buttons.
+Glyph StaticGlyph(CONTROLLERBUTTONS_T mask) {
+    Glyph g;
+    switch (mask) {
+        case BTN_A: g.face = HudFace(1); return g;
+        case BTN_B: g.face = HudFace(0); return g;
+        case BTN_CDOWN: g.face = 3; return g;  // Y
+        case BTN_CLEFT: g.face = 2; return g;  // X
+        case BTN_CUP: return TextGlyph("RT", "R2", "ZR");
+        case BTN_CRIGHT: return TextGlyph("RB", "R1", "R");
+        case BTN_L: return TextGlyph("LB", "L1", "L");
+        case BTN_R: return TextGlyph("RB", "R1", "R");
+        case BTN_Z: return TextGlyph("LT", "L2", "ZL");
+        case BTN_START: return TextGlyph("Menu", "Opts", "+");
+        case BTN_CUSTOM_OCARINA_NOTE_D4: return TextGlyph("LB", "L1", "L");
+        case BTN_CUSTOM_OCARINA_NOTE_F4: return TextGlyph("RB", "R1", "R");
+        case BTN_CUSTOM_OCARINA_NOTE_A4: g.face = 3; return g; // Y
+        case BTN_CUSTOM_OCARINA_NOTE_B4: g.face = 2; return g; // X
+        case BTN_CUSTOM_OCARINA_NOTE_D5: g.face = 0; return g; // A
+        default: return g;
+    }
+}
+
+// The one resolver every HUD/UI surface goes through: Auto on = live
+// binding, Auto off = static preset glyph.
+Glyph ResolveGlyph(CONTROLLERBUTTONS_T mask) {
+    return HudIconsFollowBinding() ? ResolveLiveGlyph(mask) : StaticGlyph(mask);
+}
+
+bool GlyphIsBound(const Glyph& g) {
+    return g.face >= 0 || g.dpad >= 0 || g.text[0] != nullptr;
+}
+
+// Face position (0 bottom, 1 right, 2 left, 3 top) the HUD shows for a
+// mask through the resolver, or -1 when it is not a face button.
 int LiveFaceButton(int mask) {
     return ResolveGlyph((CONTROLLERBUTTONS_T)mask).face;
 }
 
-const char* BindingLabel(int mask, int family, const char* fallback) {
+const char* GlyphLabel(const Glyph& g, int family, const char* fallback) {
     static char buf[16];
-    const Glyph g = ResolveGlyph((CONTROLLERBUTTONS_T)mask);
     if (g.face >= 0) {
         if (family == 1) {
             return g.face == 0 ? "Cross" : (g.face == 1 ? "Circle" : (g.face == 2 ? "Square" : "Triangle"));
@@ -1971,6 +2144,89 @@ const char* BindingLabel(int mask, int family, const char* fallback) {
     return text != nullptr ? text : fallback;
 }
 
+// Label the HUD shows for a mask (live with Auto on, static preset with
+// Auto off), in the chosen glyph family.
+const char* BindingLabel(int mask, int family, const char* fallback) {
+    return GlyphLabel(ResolveGlyph((CONTROLLERBUTTONS_T)mask), family, fallback);
+}
+
+// Label of the physical binding itself, whatever Auto says; fallback
+// (use "not bound") when nothing is bound. For the settings preview.
+const char* LiveBindingLabel(int mask, int family, const char* fallback) {
+    const Glyph g = ResolveLiveGlyph((CONTROLLERBUTTONS_T)mask);
+    return GlyphIsBound(g) ? GlyphLabel(g, family, fallback) : fallback;
+}
+
+// Physical buttons bound to a mask, for the preview's conflict check:
+// every gamepad button/axis mapping (per port, so two pads never clash)
+// plus the touch slot bound to the action. Two important actions sharing
+// one physical button is a real conflict the player should see, not a
+// silent double-trigger.
+struct PhysicalKey {
+    char id[40];
+    char name[20];
+};
+int CollectPhysicalKeys(CONTROLLERBUTTONS_T mask, int family, PhysicalKey* out, int maxOut) {
+    int count = 0;
+    auto add = [&](const char* id, const char* name) {
+        for (int i = 0; i < count; i++) {
+            if (strcmp(out[i].id, id) == 0) return;
+        }
+        if (count < maxOut) {
+            snprintf(out[count].id, sizeof(out[count].id), "%s", id);
+            snprintf(out[count].name, sizeof(out[count].name), "%s", name);
+            count++;
+        }
+    };
+    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
+    auto button = controller ? controller->GetButton(mask) : nullptr;
+    if (button) {
+        for (const auto& entry : button->GetAllButtonMappings()) {
+            if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) {
+                continue;
+            }
+            int port = 0, bit = 0, sdl = 0;
+            char id[40];
+            if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3 && sdl >= 0) {
+                snprintf(id, sizeof(id), "pad%d-button%d", port, sdl);
+                // Name through the same glyph the HUD would draw for it.
+                Glyph g;
+                if (sdl <= 3) g.face = sdl;
+                else if (sdl >= 11 && sdl <= 14) g.dpad = sdl - 11;
+                else if (sdl == 9) g = TextGlyph("LB", "L1", "L");
+                else if (sdl == 10) g = TextGlyph("RB", "R1", "R");
+                else if (sdl == 6) g = TextGlyph("Menu", "Opts", "+");
+                else if (sdl == 4) g = TextGlyph("View", "Share", "-");
+                else if (sdl == 7) g = TextGlyph("L3", "L3", "LS");
+                else if (sdl == 8) g = TextGlyph("R3", "R3", "RS");
+                add(id, GlyphIsBound(g) ? GlyphLabel(g, family, "button") : "button");
+            } else if (sscanf(entry.first.c_str(), "P%d-B%d-SDLA%d", &port, &bit, &sdl) == 3 && sdl >= 0) {
+                snprintf(id, sizeof(id), "pad%d-axis%d", port, sdl);
+                const char* name = sdl == 4 ? (family == 1 ? "L2" : (family == 2 ? "ZL" : "LT"))
+                                   : sdl == 5 ? (family == 1 ? "R2" : (family == 2 ? "ZR" : "RT"))
+                                              : (sdl <= 1 ? "LS" : "RS");
+                add(id, name);
+            }
+        }
+    }
+    if (TouchHud_IsActive()) {
+        const int touchStyle = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+        for (int i = 0; i < TouchHud::BindingCount; i++) {
+            const int action = CVarGetInteger(TouchHud::BindingCvar(touchStyle, i),
+                                              TouchHud::DefaultAction(touchStyle, i));
+            const bool navi = mask == BTN_CUP && action == TouchHud::Navi;
+            if ((uint32_t)TouchHud::ActionMask(action) == (uint32_t)mask || navi) {
+                char id[40];
+                snprintf(id, sizeof(id), "touch-slot%d", i);
+                const Glyph g = TouchSlotGlyph(touchStyle, i);
+                add(id, GlyphIsBound(g) ? GlyphLabel(g, family, "touch button") : "touch button");
+            }
+        }
+    }
+    return count;
+}
+
 // Resolves the chosen style into the look to draw: which controller (1 Xbox, 2 PlayStation, 3 Switch) and whether
 // the ReDemake light keys are used. ReDemake has its own layout option: Default (light keys), Xbox, Switch.
 void ResolveLook(int style, int& look, bool& lightKeys) {
@@ -1981,8 +2237,9 @@ void ResolveLook(int style, int& look, bool& lightKeys) {
 }
 
 int HudFace(int which) {
-    // Pair rule: ReDemake is A/X, every other preset is A/B. Never A/Y, and
-    // never A/X outside ReDemake, whatever a stale saved binding says.
+    // Static pair rule (Auto off, and the unbound fallback): ReDemake is
+    // A/X, every other preset is A/B. With Auto on the live binding wins
+    // instead, so B bound to X shows X in every preset.
     if (which != 0) {
         return 0; // A
     }
@@ -2046,8 +2303,9 @@ void DrawHudSlotImpl(const HudSlot& slot, int which, int style, bool pauseMode) 
 // Icon kinds, in the order of the message font glyphs 0x9F.. ([A] [B] [C] [L] [R] [Z] [C-Up] [C-Down] [C-Left] [C-Right])
 enum IconKind { IK_A, IK_B, IK_C, IK_L, IK_R, IK_Z, IK_CUP, IK_CDOWN, IK_CLEFT, IK_CRIGHT, IK_START, IK_COUNT };
 
-// Draws the controller symbol for an N64 button. Face buttons come from the live binding; shoulders, triggers and
-// Start use the ReDemake layout names. Returns false for kinds that have no symbol (the original is kept).
+// Draws the controller symbol for an N64 button through the one resolver
+// (live binding with Auto on, static preset with Auto off). Returns false
+// for kinds that have no symbol (the original is kept).
 // D-pad badge: a plus-shaped pad with one arm lit. dir: 0 up, 1 down, 2 left, 3 right.
 void DrawDpadSymbol(ImDrawList* dl, ImVec2 c, float r, int dir, float alpha, bool redemake) {
     (void)redemake;
@@ -2079,9 +2337,9 @@ bool DrawKeyIcon(ImDrawList* dl, ImVec2 c, float r, int style, int kind, float a
     if (ocarina && (kind == IK_CUP || kind == IK_CDOWN || kind == IK_CLEFT || kind == IK_CRIGHT) &&
         CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
         glyph.dpad = kind == IK_CUP ? 0 : (kind == IK_CDOWN ? 1 : (kind == IK_CLEFT ? 2 : 3));
-    } else if (kind == IK_A || kind == IK_B) {
-        glyph.face = HudFace(kind == IK_B ? 0 : 1);
     } else if (kMask[kind] != 0) {
+        // A/B included: Auto on shows the bound button (B->X shows X in
+        // pause, dialog and C slots too), Auto off the static pair.
         glyph = ResolveGlyph(kMask[kind]);
     }
     if (glyph.face >= 0) {
@@ -2180,7 +2438,11 @@ extern "C" int RemakeHud_ButtonColor(int which, unsigned char* rgb) {
     if (style <= 0 || style == 4 || rgb == nullptr) {
         return 0;
     }
-    const FaceLook look = GetFaceLook(style, HudFace(which));
+    const int face = LiveFaceButton(which == 0 ? BTN_B : BTN_A);
+    if (face < 0) {
+        return 0; // bound to a non-face button: no face colour to tint with
+    }
+    const FaceLook look = GetFaceLook(style, face);
     rgb[0] = look.r;
     rgb[1] = look.g;
     rgb[2] = look.b;
@@ -2314,25 +2576,69 @@ extern "C" void RemakeHud_BeginFrame(void) {
     sIconPublished = std::chrono::steady_clock::now();
 }
 
-// Live preview for Settings > Controls > Button Icons: draws the diamond
-// exactly as the HUD will, so changing style/layout/theme is visible in
-// the menu itself, immediately, before closing it.
+// Live preview for Settings > Controls > Button Icons: the diamond as the
+// HUD will draw it, what B and C-Left resolve to right now (live binding
+// with Auto on, static preset with Auto off, "not bound" when nothing is
+// bound), the Auto state, and any binding conflict between important
+// actions sharing one physical button. Changing style/layout/theme/Auto
+// or rebinding is visible here immediately, before closing the menu.
 void RemakeHud_DrawIconPreview() {
-    const float h = 64.0f;
+    const int family = ButtonFamily();
+    const bool follow = HudIconsFollowBinding();
+    // Conflicts first, so the reserved height fits the lines drawn.
+    struct ConflictLine { char text[96]; };
+    ConflictLine conflicts[8];
+    int conflictCount = 0;
+    {
+        static const struct { int mask; const char* name; } kActions[] = {
+            { BTN_A, "A" }, { BTN_B, "B" }, { BTN_CLEFT, "C-Left" }, { BTN_CRIGHT, "C-Right" },
+            { BTN_CUP, "C-Up" }, { BTN_CDOWN, "C-Down" }, { BTN_L, "L" }, { BTN_R, "R" },
+            { BTN_Z, "Z" }, { BTN_START, "Start" },
+        };
+        PhysicalKey keys[10][8];
+        int keyCounts[10];
+        for (int i = 0; i < 10; i++) {
+            keyCounts[i] = CollectPhysicalKeys((CONTROLLERBUTTONS_T)kActions[i].mask, family, keys[i], 8);
+        }
+        for (int i = 0; i < 10 && conflictCount < 8; i++) {
+            for (int j = i + 1; j < 10 && conflictCount < 8; j++) {
+                for (int a = 0; a < keyCounts[i]; a++) {
+                    bool shared = false;
+                    for (int b = 0; b < keyCounts[j]; b++) {
+                        if (strcmp(keys[i][a].id, keys[j][b].id) == 0) shared = true;
+                    }
+                    if (shared) {
+                        snprintf(conflicts[conflictCount].text, sizeof(conflicts[0].text),
+                                 "Conflict: %s and %s both use %s", kActions[i].name, kActions[j].name,
+                                 keys[i][a].name);
+                        conflictCount++;
+                    }
+                }
+            }
+        }
+    }
+    const int shownConflicts = conflictCount > 4 ? 4 : conflictCount;
+    const float conflictH = (float)(shownConflicts + (conflictCount > 4 ? 1 : 0)) * 18.0f;
+    const float h = 138.0f + (conflictCount > 0 ? conflictH : 18.0f);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::Dummy(ImVec2(180.0f, h));
+    ImGui::Dummy(ImVec2(400.0f, h));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 dc(origin.x + 44.0f, origin.y + h * 0.5f);
+    const ImU32 textCol = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImU32 dimCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+    // Diamond with the point A really resolves to highlighted.
+    const ImVec2 dc(origin.x + 44.0f, origin.y + 36.0f);
     const float d = 19.0f;
     const float r = 10.5f;
     const ImVec2 offs[4] = { ImVec2(0.0f, d), ImVec2(d, 0.0f), ImVec2(-d, 0.0f), ImVec2(0.0f, -d) };
-    DrawReferencePill(dl, ImVec2(dc.x - r - 3.0f, dc.y + d - r - 3.0f),
-                      ImVec2(dc.x + d + 62.0f, dc.y + d + r + 3.0f), 1.0f);
+    const int aFace = LiveFaceButton(BTN_A);
+    const int active = (aFace >= 0 && aFace <= 3) ? aFace : 0;
+    const ImVec2 bc(dc.x + offs[active].x, dc.y + offs[active].y);
+    DrawReferencePill(dl, ImVec2(bc.x - r - 3.0f, bc.y - r - 3.0f), ImVec2(bc.x + r + 52.0f, bc.y + r + 3.0f), 1.0f);
     for (int i = 0; i < 4; i++) {
-        DrawReferenceFaceGlyph(dl, ImVec2(dc.x + offs[i].x, dc.y + offs[i].y), i == 0 ? r + 2.0f : r, i, 1.0f,
-                               i == 0);
+        DrawReferenceFaceGlyph(dl, ImVec2(dc.x + offs[i].x, dc.y + offs[i].y), i == active ? r + 2.0f : r, i, 1.0f,
+                               i == active);
     }
-    DrawTextCentered(dl, "Check", ImVec2(dc.x + d + 32.0f, dc.y + d), 13.0f, ThemeInk(1.0f));
+    DrawTextCentered(dl, "Check", ImVec2(bc.x + r + 27.0f, bc.y), 13.0f, ThemeInk(1.0f));
     const int style = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0);
     const int layout = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudLayout"), 0);
     const char* name = style == 0   ? "Original (N64)"
@@ -2343,8 +2649,84 @@ void RemakeHud_DrawIconPreview() {
                        : layout == 1 ? "ReDemake + Xbox colours"
                        : layout == 2 ? "ReDemake + PlayStation shapes"
                                      : "ReDemake + Switch letters";
-    const ImVec2 tp(origin.x + 84.0f, origin.y + 14.0f);
-    dl->AddText(tp, ImGui::GetColorU32(ImGuiCol_Text), name);
-    dl->AddText(ImVec2(tp.x, tp.y + 20.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled),
+    const ImVec2 tp(origin.x + 132.0f, origin.y + 4.0f);
+    dl->AddText(tp, textCol, name);
+    dl->AddText(ImVec2(tp.x, tp.y + 19.0f), dimCol,
                 GlyphThemeWhite() ? "White theme - applies immediately" : "Black theme - applies immediately");
+    dl->AddText(ImVec2(tp.x, tp.y + 38.0f), textCol,
+                follow ? "Auto: ON - follows live binding"
+                       : "Auto: OFF - static preset icons");
+    // B and C-Left rows: the glyph the HUD shows, plus the honest source.
+    const struct { int mask; const char* action; const char* fallback; } kRows[2] = {
+        { BTN_B, "B", "B" },
+        { BTN_CLEFT, "C-Left", "X" },
+    };
+    for (int i = 0; i < 2; i++) {
+        const float cy = origin.y + 84.0f + (float)i * 28.0f;
+        const Glyph shown = ResolveGlyph((CONTROLLERBUTTONS_T)kRows[i].mask);
+        const bool bound = GlyphIsBound(ResolveLiveGlyph((CONTROLLERBUTTONS_T)kRows[i].mask));
+        char actionLabel[16];
+        snprintf(actionLabel, sizeof(actionLabel), "%s ->", kRows[i].action);
+        dl->AddText(ImVec2(origin.x + 4.0f, cy - 7.0f), textCol, actionLabel);
+        const ImVec2 gc(origin.x + 62.0f, cy);
+        if (!follow || bound) {
+            if (shown.face >= 0) {
+                DrawFaceGlyph(dl, gc, 11.0f, shown.face, 1.0f);
+            } else if (shown.dpad >= 0) {
+                DrawDpadSymbol(dl, gc, 11.0f, shown.dpad, 1.0f, false);
+            } else {
+                const char* label = GlyphLabel(shown, family, kRows[i].fallback);
+                DrawElegantPill(dl, ImVec2(gc.x - 16.0f, gc.y - 11.0f), ImVec2(gc.x + 16.0f, gc.y + 11.0f), 11.0f,
+                                1.0f, GlyphThemeWhite() ? 225 : 205);
+                DrawTextCentered(dl, label, gc, strlen(label) > 2 ? 10.0f : 12.0f, ThemeInk(1.0f));
+            }
+        } else {
+            dl->AddCircle(gc, 11.0f, dimCol, 24, 1.5f);
+            DrawTextCentered(dl, "?", gc, 13.0f, dimCol);
+        }
+        char line[128];
+        if (follow && !bound) {
+            snprintf(line, sizeof(line), "not bound - bind %s in Controller Bindings", kRows[i].action);
+        } else if (follow) {
+            snprintf(line, sizeof(line), "%s (live binding)", LiveBindingLabel(kRows[i].mask, family, "not bound"));
+        } else {
+            snprintf(line, sizeof(line), "%s (static preset; live binding: %s)",
+                     BindingLabel(kRows[i].mask, family, kRows[i].fallback),
+                     LiveBindingLabel(kRows[i].mask, family, "not bound"));
+        }
+        dl->AddText(ImVec2(origin.x + 84.0f, cy - 7.0f), follow && !bound ? dimCol : textCol, line);
+    }
+    float ly = origin.y + 126.0f;
+    if (conflictCount == 0) {
+        dl->AddText(ImVec2(origin.x + 4.0f, ly), dimCol,
+                    "No binding conflicts among A/B/C/L/R/Z/Start.");
+    } else {
+        for (int i = 0; i < shownConflicts; i++) {
+            dl->AddText(ImVec2(origin.x + 4.0f, ly), IM_COL32(255, 170, 60, 255), conflicts[i].text);
+            ly += 18.0f;
+        }
+        if (conflictCount > 4) {
+            char more[48];
+            snprintf(more, sizeof(more), "+%d more conflicts", conflictCount - 4);
+            dl->AddText(ImVec2(origin.x + 4.0f, ly), IM_COL32(255, 170, 60, 255), more);
+        }
+    }
+}
+
+// Live ocarina preset preview for the input editor: the five pitch discs
+// exactly as the staff draws them for the preset that is active now
+// (standard A/C bindings, or Customize/ReDemake custom note bindings),
+// in the current Button Icon Style and Black/White theme.
+void RemakeHud_DrawOcarinaPreview() {
+    const float h = 58.0f;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(320.0f, h));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const bool custom = CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0) != 0;
+    dl->AddText(ImVec2(origin.x, origin.y), ImGui::GetColorU32(ImGuiCol_Text),
+                custom ? "Ocarina preset: Customize / ReDemake (pitch + bound button)"
+                       : "Ocarina preset: Standard (pitch + bound button)");
+    for (int i = 0; i < 5; i++) {
+        DrawPitchDisc(dl, ImVec2(origin.x + 26.0f + (float)i * 58.0f, origin.y + 38.0f), 17.0f, i, 1.0f, false);
+    }
 }

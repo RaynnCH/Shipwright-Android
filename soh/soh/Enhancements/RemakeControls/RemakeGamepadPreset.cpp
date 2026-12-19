@@ -1,6 +1,7 @@
 // Gamepad layout preset for Modern Item Switching (ported from ReDemake's "Apply Remake Layout").
 #include <imgui.h>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -127,6 +128,38 @@ const ButtonBind kOcarinaButtons[] = {
     { BTN_CUSTOM_OCARINA_NOTE_D5, SDL_CONTROLLER_BUTTON_A },             // C-Up (D5)
 };
 
+bool ApplyStandardOcarina(bool clearCustom) {
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return false;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
+    if (controller == nullptr) return false;
+    // Standard preset: Customize off, notes on the vanilla A/C bindings.
+    // Gamepad bindings themselves are not touched; Restore also clears
+    // the dormant custom note bindings so no stale LB/RB survives.
+    CVarSetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0);
+    if (clearCustom) {
+        for (const ButtonBind& b : kOcarinaButtons) {
+            auto button = controller->GetButton(b.bitmask);
+            if (button) button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
+        }
+    }
+    return true;
+}
+
+int LiveSdlButtonFor(CONTROLLERBUTTONS_T bitmask) {
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return -1;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
+    auto button = controller ? controller->GetButton(bitmask) : nullptr;
+    if (!button) return -1;
+    for (const auto& entry : button->GetAllButtonMappings()) {
+        if (entry.second == nullptr || entry.second->GetMappingType() != MAPPING_TYPE_GAMEPAD) continue;
+        int port = 0, bit = 0, sdl = -1;
+        if (sscanf(entry.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3) return sdl;
+    }
+    return -1;
+}
+
 bool ApplyOcarina() {
     const auto context = Ship::Context::GetRawInstance();
     if (!context || !context->GetControlDeck()) return false;
@@ -147,18 +180,53 @@ bool ApplyOcarina() {
 }
 } // namespace
 
+void RemakeHud_DrawOcarinaPreview();
+
 extern "C" void RemakeOcarinaPreset_Draw() {
     static double messageUntil = 0.0;
-    static bool failed = false;
+    static const char* message = "";
+    const bool custom = CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0) != 0;
+    ImGui::TextWrapped("Ocarina button preset (applies immediately, pitch first on every disc):");
+    if (ImGui::Button("Apply Standard Ocarina Layout")) {
+        message = ApplyStandardOcarina(false) ? "Standard ocarina layout applied: D4 A, F4 C-Down, A4 C-Right, "
+                                                "B4 C-Left, D5 C-Up."
+                                              : "Could not find the controller on port 1.";
+        messageUntil = ImGui::GetTime() + 4.0;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Turns Customize Ocarina Controls off. Notes follow the vanilla bindings:\n"
+                          "D4: A   F4: C-Down   A4: C-Right   B4: C-Left   D5: C-Up\n"
+                          "No gamepad binding is changed; the staff glyph follows the live A/C binding.");
+    }
+    ImGui::SameLine();
     if (ImGui::Button("Apply ReDemake Ocarina Layout")) {
-        failed = !ApplyOcarina();
+        message = ApplyOcarina() ? "ReDemake ocarina layout applied: D4 LB, F4 RB, A4 Y, B4 X, D5 A."
+                                 : "Could not find the controller on port 1.";
         messageUntil = ImGui::GetTime() + 4.0;
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Turns on Customize Ocarina Controls and sets the gamepad notes on port 1:\n"
-                          "A: LB   C-Down: RB   C-Right: Y   C-Left: X   C-Up: A\n"
-                          "Only the gamepad bindings of the five notes change.");
+                          "D4: LB   F4: RB   A4: Y   B4: X   D5: A\n"
+                          "Only the gamepad bindings of the five notes change. Back stays on the B button, "
+                          "so pair this with Apply Remake Gamepad Layout (B = put away).");
     }
-    if (ImGui::GetTime() < messageUntil)
-        ImGui::TextWrapped("%s", failed ? "Could not find the controller on port 1." : "ReDemake ocarina layout applied.");
+    ImGui::SameLine();
+    if (ImGui::Button("Restore Ocarina Layout")) {
+        message = ApplyStandardOcarina(true) ? "Ocarina layout restored to Standard; custom note bindings cleared."
+                                            : "Could not find the controller on port 1.";
+        messageUntil = ImGui::GetTime() + 4.0;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Back to the Standard layout and clears the custom note gamepad bindings.");
+    }
+    RemakeHud_DrawOcarinaPreview();
+    if (custom && LiveSdlButtonFor(BTN_B) >= 0 &&
+        LiveSdlButtonFor(BTN_B) == LiveSdlButtonFor(BTN_CUSTOM_OCARINA_NOTE_B4)) {
+        ImGui::TextWrapped("Warning: the B4 note and Back share the same physical button, so that note also "
+                           "puts the ocarina away. Apply Remake Gamepad Layout (B = put away) or rebind B4.");
+    }
+    if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0) {
+        ImGui::TextWrapped("D-pad ocarina is on: D-Pad Up plays D5, so the song menu stays in the pause Quest tab.");
+    }
+    if (ImGui::GetTime() < messageUntil) ImGui::TextWrapped("%s", message);
 }

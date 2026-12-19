@@ -363,38 +363,18 @@ void EnsureTexturesRegistered() {
 // Nota da pauta: botão do jogo (mesmas texturas da Quest Status) tingido como no jogo.
 // Se não existir, tenta gSongNoteTex; se também não existir, desenha um bloquinho.
 void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n, float scale = 1.0f) {
-    // Cores padrão do jogo: A azul, botões C amarelos
-    ImU32 tint = (n == BN_A) ? IM_COL32(80, 150, 255, 255) : IM_COL32(255, 255, 50, 255);
-
-    auto gui = GetFastGui();
-    if (gui != nullptr) {
-        if ((int)n >= 0 && (int)n < 5) {
-            auto btnTex = gui->GetTextureByName(kBtnTexNames[(int)n]);
-            if (btnTex) {
-                const float half = 17.0f * scale;
-                dl->AddImage(btnTex, ImVec2(c.x - half, c.y - half), ImVec2(c.x + half, c.y + half), ImVec2(0, 0),
-                             ImVec2(1, 1), tint);
-                return;
-            }
-        }
-        auto tex = gui->GetTextureByName("gSongNoteTex");
-        if (tex) {
-            ImVec2 sz = gui->GetTextureSize("gSongNoteTex");
-            const float h = 34.0f * scale;
-            float w = (sz.x > 0.0f && sz.y > 0.0f) ? h * sz.x / sz.y : h;
-            dl->AddImage(tex, ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y + h * 0.5f),
-                         ImVec2(0, 0), ImVec2(1, 1), tint);
-            return;
-        }
-    }
-
-    // Fallback: bloquinho com a letra/seta do botão
-    const char* labels[] = { "A", "v", ">", "<", "^" };
-    ImU32 fg = (n == BN_A) ? IM_COL32_WHITE : IM_COL32(40, 30, 10, 255);
-    dl->AddRectFilled(ImVec2(c.x - 13*scale, c.y - 11*scale), ImVec2(c.x + 13*scale, c.y + 11*scale), tint, 4.0f);
-    dl->AddRect(ImVec2(c.x - 13*scale, c.y - 11*scale), ImVec2(c.x + 13*scale, c.y + 11*scale), IM_COL32(40, 30, 20, 255), 4.0f, 0, 1.5f);
-    ImVec2 ts = ImGui::CalcTextSize(labels[n]);
-    dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), fg, labels[n]);
+    // Pitch-first disc, same language as the staff: the pitch is the
+    // label, never a bare A/C texture or an LB/RB binding name. The
+    // surrounding circle is drawn by DrawMenu in the Black/White theme.
+    static const char* kPitch[5] = { "D4", "F4", "A4", "B4", "D5" };
+    if ((int)n < 0 || (int)n >= 5) return;
+    const bool white = CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
+    const ImU32 ink = white ? IM_COL32(52, 42, 26, 255) : IM_COL32(246, 240, 220, 255);
+    const float fs = 17.0f * scale;
+    ImVec2 ts = ImGui::CalcTextSize(kPitch[(int)n]);
+    ts.x *= fs / ImGui::GetFontSize();
+    ts.y *= fs / ImGui::GetFontSize();
+    dl->AddText(ImGui::GetFont(), fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ink, kPitch[(int)n]);
 }
 
 // Dica discreta no rodapé enquanto a Ocarina está em uso e o menu está fechado
@@ -575,7 +555,9 @@ void OcarinaSongMenuWindow::DrawElement() {
         return;
     }
 
-    if (pressed & kBtnToggle) {
+    // D-Pad Up is the D5 note when D-pad ocarina playback is on; the
+    // note wins and the song list stays in the pause Quest tab.
+    if ((pressed & kBtnToggle) && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0) {
         if (sOpen) {
             CloseMenu();
         } else {
