@@ -412,9 +412,9 @@ void SongsHint(char* out, size_t size) {
                             ? LiveBindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, ButtonFamily(), "")
                             : BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, ButtonFamily(), "");
     if (label != nullptr && label[0] != '\0') {
-        snprintf(out, size, "Songs: %s", label);
+        snprintf(out, size, "Songs %s", label);
     } else {
-        snprintf(out, size, "Songs: pause Quest");
+        snprintf(out, size, "Songs: Quest");
     }
 }
 int LiveFaceButton(int mask);
@@ -933,7 +933,7 @@ int UpdatePracticeGuide() {
     return sPracticeStep;
 }
 // One staff disc: pitch large, binding glyph/label small below it.
-void DrawPitchDisc(ImDrawList* dl, ImVec2 c, float r, int note, float alpha, bool candidate) {
+void DrawPitchDisc(ImDrawList* dl, ImVec2 c, float r, int note, float alpha, bool candidate, bool latest = false) {
     if (candidate) {
         dl->AddCircleFilled(c, r, IM_COL32(246, 244, 236, (int)(235.0f * alpha)), 28);
         dl->AddCircle(c, r, ThemeAccent(alpha), 28, fmaxf(1.2f, r * 0.10f));
@@ -941,8 +941,11 @@ void DrawPitchDisc(ImDrawList* dl, ImVec2 c, float r, int note, float alpha, boo
         dl->AddCircleFilled(c, r, ThemeDisc(alpha), 28);
         dl->AddCircle(c, r, ThemeRing(alpha), 28, fmaxf(1.0f, r * 0.10f));
     }
+    if (latest && !candidate) {
+        dl->AddCircle(c, r * 1.14f, ThemeGold(alpha), 28, fmaxf(1.2f, r * 0.09f));
+    }
     const ImU32 ink = candidate ? IM_COL32(24, 40, 28, (int)(255.0f * alpha)) : ThemeInk(alpha);
-    DrawTextCentered(dl, kPitchName[note], ImVec2(c.x, c.y - r * 0.30f), r * 0.92f, ink);
+    DrawTextCentered(dl, kPitchName[note], ImVec2(c.x, c.y - r * 0.32f), r * 1.02f, ink);
     static const int kDpadMask[5] = { BTN_A, BTN_DDOWN, BTN_DRIGHT, BTN_DLEFT, BTN_DUP };
     static const char* kDpadLabel[5] = { nullptr, "D-Down", "D-Right", "D-Left", "D-Up" };
     const bool dpadNote = note > 0 && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0;
@@ -984,13 +987,13 @@ void NotesHint(char* out, size_t size) {
     char songsHint[40];
     SongsHint(songsHint, sizeof(songsHint));
     if (dpad && stick) {
-        snprintf(out, size, "Notes: D-pad / Right stick   %s", songsHint);
+        snprintf(out, size, "Notes D-pad/stick  |  %s", songsHint);
     } else if (dpad) {
-        snprintf(out, size, "Notes: D-pad   %s", songsHint);
+        snprintf(out, size, "Notes D-pad  |  %s", songsHint);
     } else if (stick) {
-        snprintf(out, size, "Notes: Right stick   %s", songsHint);
+        snprintf(out, size, "Notes stick  |  %s", songsHint);
     } else {
-        snprintf(out, size, "Notes: buttons   %s", songsHint);
+        snprintf(out, size, "Play a note  |  %s", songsHint);
     }
 }
 void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
@@ -1075,8 +1078,8 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         DrawTextCentered(dl, "Play the ocarina", ImVec2((mn.x + mx.x) * 0.5f, mn.y + bh * 0.20f), titleFs, inkDark);
     }
     // Staff lines and a procedural treble clef.
-    const float staffTop = mn.y + bh * 0.40f;
-    const float lineGap = bh * 0.095f;
+    const float staffTop = mn.y + bh * 0.355f;
+    const float lineGap = bh * 0.088f;
     const float staffLeft = mn.x + bw * 0.16f;
     const float staffRight = mx.x - bw * 0.07f;
     const ImU32 lineCol = IM_COL32(96, 76, 46, (int)(220.0f * alpha));
@@ -1096,67 +1099,88 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     dl->AddCircle(ImVec2(clefX, staffTop + lineGap * 3.1f), lineGap * 0.62f, flourish, 20,
                   fmaxf(1.5f, H * 0.003f));
     // Entered notes: pitch-first discs, binding small below the pitch.
-    // Row by pitch: D4 lowest, then F4, A4, B4, D5 highest.
-    static const int kRow[5] = { 4, 3, 2, 1, 0 };
-    const float discR = lineGap * 0.95f;
+    // One staff mapping, treble-clef true and pitch-proportional:
+    // D4 below the bottom line, F4 first space, A4 second space,
+    // B4 middle line, D5 fourth line. Low pitch sits low on screen,
+    // high pitch sits high; entered, candidate and song discs all
+    // read this same table so they can never disagree.
+    static const float kStaffSteps[5] = { 4.5f, 3.5f, 2.5f, 2.0f, 1.0f };
+    auto staffNoteY = [&](int note) { return staffTop + lineGap * kStaffSteps[note]; };
+    const float discR = lineGap * 0.84f;
     const float noteGap = (staffRight - staffLeft) / 8.5f;
-    // Centre the note group on the staff instead of leaving it left-heavy
-    // with a long empty tail (a 6-note song read as scattered discs).
-    const float noteStartX = (staffLeft + staffRight) * 0.5f - noteGap * (float)(count - 1) * 0.5f;
+    // Microphone candidate for the next slot, decided before layout so the
+    // whole group (entered + candidate) stays centred. A candidate equal
+    // to the note just entered is the same hum still sounding, not a new
+    // note: hiding it stops the staff reading as a doubled disc. It
+    // reappears after a gap, when a repeated note is really being played.
+    int cand = -1;
+    float candConf = 0.0f;
+    bool candAccepted = false;
+    if (!played && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 && count < 8) {
+        cand = MicOcarina_GetRawCandidateNote();
+        candConf = MicOcarina_GetConfidence();
+        candAccepted = MicOcarina_GetRejectReason() == 0;
+        if (candAccepted && count > 0 && cand == notes[count - 1]) {
+            cand = -1;
+        }
+    }
+    const int slots = count + (cand >= 0 && cand <= 4 ? 1 : 0);
+    const float noteStartX =
+        (staffLeft + staffRight) * 0.5f - noteGap * (float)(slots > 0 ? slots - 1 : 0) * 0.5f;
     for (int i = 0; i < count; i++) {
         const int btn = notes[i];
         if (btn < 0 || btn > 4) {
             continue;
         }
-        const ImVec2 c(noteStartX + noteGap * (float)i, staffTop + lineGap * (float)kRow[btn] * 0.92f);
-        DrawPitchDisc(dl, c, discR, btn, alpha, false);
+        const ImVec2 c(noteStartX + noteGap * (float)i, staffNoteY(btn));
+        DrawPitchDisc(dl, c, discR, btn, alpha, false, !played && i == count - 1);
     }
-    // Microphone candidate: a glowing, not-yet-entered disc in the next
-    // staff slot. It only becomes a real note after the stability vote,
-    // so the player can see pitch/confidence without false entries.
-    if (!played && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 && count < 8) {
-        // Raw pitch, shown even when a gate rejects it; only the accepted
-        // candidate gets the bright glow, rejected ones stay dim.
-        const int cand = MicOcarina_GetRawCandidateNote();
-        const float conf = MicOcarina_GetConfidence();
-        const bool accepted = MicOcarina_GetRejectReason() == 0;
-        if (cand >= 0 && cand <= 4) {
-            const ImVec2 c(noteStartX + noteGap * (float)count,
-                           staffTop + lineGap * (float)kRow[cand] * 0.92f);
-            const float glow = discR * (1.25f + 0.35f * conf);
-            dl->AddCircle(c, glow,
-                          IM_COL32(64, 224, 128, (int)(150.0f * alpha * conf * (accepted ? 1.0f : 0.35f))), 32,
-                          fmaxf(1.5f, discR * 0.12f));
-            DrawPitchDisc(dl, c, discR, cand, alpha * (accepted ? 1.0f : 0.75f), true);
-        }
+    if (cand >= 0 && cand <= 4) {
+        const ImVec2 c(noteStartX + noteGap * (float)count, staffNoteY(cand));
+        const float glow = discR * (1.25f + 0.35f * candConf);
+        dl->AddCircle(c, glow,
+                      IM_COL32(64, 224, 128, (int)(150.0f * alpha * candConf * (candAccepted ? 1.0f : 0.35f))),
+                      32, fmaxf(1.5f, discR * 0.12f));
+        DrawPitchDisc(dl, c, discR, cand, alpha * (candAccepted ? 1.0f : 0.75f), true);
     }
     if (!played) {
         // Hint and B Back inside the parchment, replacing the old pill.
         const float fs = H * 0.026f;
         const float hy = mx.y - bh * 0.13f;
         DrawOcarinaGlyph(dl, ImVec2(mn.x + bw * 0.055f, hy), fs * 0.72f, alpha);
-        char hint[128];
+        // One short guide line only: "Mic D4 +1c 95%  |  Songs L3" on
+        // the left, Back on the right. The long diagnostic sentence used
+        // to run under the touch Start/Back buttons and read as clutter;
+        // full diagnostics live in Mic calibration / Practice.
+        char hint[96];
+        char songsHint[40];
+        SongsHint(songsHint, sizeof(songsHint));
         if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
             const int st = MicOcarina_GetState();
             const int raw = MicOcarina_GetRawCandidateNote();
-            const int level = (int)(MicOcarina_GetLevel() * 100.0f);
-            const char* mode = MicPracticeOn() ? "Practice" : "Mic";
-            if (st == 2) snprintf(hint, sizeof(hint), "Mic permission denied - buttons still work");
-            else if (st == 3) snprintf(hint, sizeof(hint), "Mic failed to open - buttons still work");
-            else if (raw >= 0 && raw <= 4)
-                snprintf(hint, sizeof(hint), "%s %d%% %s %+dc conf %d%% - %s", mode, level, kPitchName[raw],
+            if (st == 2) snprintf(hint, sizeof(hint), "Mic denied  |  %s", songsHint);
+            else if (st == 3) snprintf(hint, sizeof(hint), "Mic failed  |  %s", songsHint);
+            else if (raw >= 0 && raw <= 4 && MicOcarina_GetRejectReason() == 0)
+                snprintf(hint, sizeof(hint), "Mic %s %+dc %d%%  |  %s", kPitchName[raw],
                          (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
-                         MicRejectText(MicOcarina_GetRejectReason()));
+                         songsHint);
+            else if (raw >= 0 && raw <= 4)
+                snprintf(hint, sizeof(hint), "Mic %s %s  |  %s", kPitchName[raw],
+                         MicRejectText(MicOcarina_GetRejectReason()), songsHint);
             else
-                snprintf(hint, sizeof(hint), "%s %d%% - %s, hum B4 D5 A4", mode, level,
-                         MicRejectText(MicOcarina_GetRejectReason()));
+                snprintf(hint, sizeof(hint), "Mic: hum a note  |  %s", songsHint);
         } else {
             NotesHint(hint, sizeof(hint));
         }
-        DrawTextCentered(dl, hint,
-                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth(hint, fs) * 0.5f, hy), fs, inkDark);
         const float r = fs * 0.72f;
         const float bx = mx.x - bw * 0.16f;
+        const float hintLeft = mn.x + bw * 0.055f + fs * 1.15f;
+        const float hintAvail = (bx - r - H * 0.020f) - hintLeft;
+        float hintFs = fs;
+        if (TextWidth(hint, hintFs) > hintAvail && TextWidth(hint, hintFs) > 0.0f) {
+            hintFs *= hintAvail / TextWidth(hint, hintFs);
+        }
+        DrawTextCentered(dl, hint, ImVec2(hintLeft + TextWidth(hint, hintFs) * 0.5f, hy), hintFs, inkDark);
         DrawBackGlyph(dl, ImVec2(bx, hy), r, alpha);
         DrawTextCentered(dl, "Back", ImVec2(bx + r + H * 0.008f + TextWidth("Back", fs) * 0.5f, hy), fs, inkDark);
     }
@@ -1175,38 +1199,36 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
         const int st = MicOcarina_GetState();
         const int raw = MicOcarina_GetRawCandidateNote();
-        const int level = (int)(MicOcarina_GetLevel() * 100.0f);
-        if (st == 2) main = "Mic permission denied";
-        else if (st == 3) main = "Mic failed to open";
+        if (st == 2) main = "Mic denied";
+        else if (st == 3) main = "Mic failed";
         else if (MicPracticeOn()) {
             const int step = UpdatePracticeGuide();
             if (step >= 6) {
-                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda complete! %d%%", level);
+                snprintf(mainBuf, sizeof(mainBuf), "Practice complete!");
             } else if (raw >= 0 && raw <= 4) {
-                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda: %s next | %s %+dc %d%% %s",
-                         kPitchName[kPracticeTarget[step]], kPitchName[raw],
-                         (int)MicOcarina_GetCentsOffset(), level,
-                         MicRejectText(MicOcarina_GetRejectReason()));
+                snprintf(mainBuf, sizeof(mainBuf), "Practice %s next | %s %+dc",
+                         kPracticeTarget[step] >= 0 ? kPitchName[kPracticeTarget[step]] : "?",
+                         kPitchName[raw], (int)MicOcarina_GetCentsOffset());
             } else {
-                snprintf(mainBuf, sizeof(mainBuf), "Practice Zelda: %s next | %d%% %s",
-                         kPitchName[kPracticeTarget[step]], level,
-                         MicRejectText(MicOcarina_GetRejectReason()));
+                snprintf(mainBuf, sizeof(mainBuf), "Practice %s next",
+                         kPitchName[kPracticeTarget[step]]);
             }
             main = mainBuf;
+        } else if (raw >= 0 && raw <= 4 && MicOcarina_GetRejectReason() == 0) {
+            snprintf(mainBuf, sizeof(mainBuf), "Mic %s %+dc %d%%", kPitchName[raw],
+                     (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f));
+            main = mainBuf;
         } else if (raw >= 0 && raw <= 4) {
-            snprintf(mainBuf, sizeof(mainBuf), "Mic %d%% %s %+dc conf %d%% %s", level, kPitchName[raw],
-                     (int)MicOcarina_GetCentsOffset(), (int)(MicOcarina_GetConfidence() * 100.0f),
+            snprintf(mainBuf, sizeof(mainBuf), "Mic %s %s", kPitchName[raw],
                      MicRejectText(MicOcarina_GetRejectReason()));
             main = mainBuf;
         } else {
-            snprintf(mainBuf, sizeof(mainBuf), "Mic %d%% %s - hum B4 D5 A4", level,
-                     MicRejectText(MicOcarina_GetRejectReason()));
-            main = mainBuf;
+            main = "Mic: hum a note";
         }
     }
     char songsHint[40];
     SongsHint(songsHint, sizeof(songsHint));
-    const char* sub = songs ? songsHint : "Songs: pause Quest";
+    const char* sub = songs ? songsHint : "Songs: Quest";
     const float fs = H * 0.027f;
     const float h = H * 0.062f;
     const float r = h * 0.36f;
@@ -1307,27 +1329,51 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
     }
 }
 
-// Dedicated touch button for Show Ocarina Songs: elegant ocarina disc,
-// Black/White theme, adjustable in Settings > Touch Controls. Default
-// top-right area clear of the SoH N64 layout; only while the ocarina is
-// out unless Always is on. Tap toggles the panel, never plays a note.
+// Dedicated touch button for Show Ocarina Songs: a labelled capsule
+// (ocarina glyph + music note + "Songs"), big enough to find and tap,
+// Black/White theme, adjustable in Settings > Touch Controls. The old
+// small unlabelled disc at the right edge was easy to miss entirely.
+// Default right-middle, clear of the staff and the SoH N64 layout; only
+// while the ocarina is out unless Always is on. Tap toggles the panel,
+// never plays a note.
 void DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, bool ocarina) {
     if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1) == 0) return;
     if (!ocarina && CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"), 0) == 0) return;
-    const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 85) / 100.0f;
-    const float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 93) / 100.0f;
-    const float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 42) / 100.0f;
-    const float r = H * 0.038f;
-    const ImVec2 c(vp->Pos.x + W * px, vp->Pos.y + H * py);
+    const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95) / 100.0f;
+    const float sizeScale = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"), 100) / 100.0f;
+    const float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 90) / 100.0f;
+    const float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 38) / 100.0f;
+    const float bh = H * 0.088f * sizeScale;
+    const float bw = H * 0.205f * sizeScale;
+    ImVec2 c(vp->Pos.x + W * px, vp->Pos.y + H * py);
+    // Keep the whole capsule on screen whatever X/Y the user saved.
+    c.x = fminf(fmaxf(c.x, vp->Pos.x + bw * 0.52f), vp->Pos.x + W - bw * 0.52f);
+    c.y = fminf(fmaxf(c.y, vp->Pos.y + bh * 0.55f), vp->Pos.y + H - bh * 0.55f);
+    const ImVec2 mn(c.x - bw * 0.5f, c.y - bh * 0.5f);
+    const ImVec2 mx(c.x + bw * 0.5f, c.y + bh * 0.5f);
     const float a = alpha * opacity;
-    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.08f), r, IM_COL32(0, 0, 0, (int)(90.0f * a)), 32);
-    dl->AddCircleFilled(c, r, ThemeDisc(a), 32);
-    dl->AddCircle(c, r, ThemeRing(a), 32, fmaxf(1.2f, r * 0.07f));
-    dl->AddCircle(c, r * 0.82f, ThemeGold(a * 0.55f), 32, 1.0f);
-    DrawOcarinaGlyph(dl, c, r * 0.62f, a);
+    dl->AddRectFilled(ImVec2(mn.x, mn.y + bh * 0.07f), ImVec2(mx.x, mx.y + bh * 0.07f),
+                      IM_COL32(0, 0, 0, (int)(95.0f * a)), bh * 0.5f);
+    DrawElegantPill(dl, mn, mx, bh * 0.5f, a, GlyphThemeWhite() ? 235 : 225);
+    const float iconR = bh * 0.34f;
+    DrawOcarinaGlyph(dl, ImVec2(mn.x + bh * 0.52f, c.y), iconR, a);
+    const float fs = bh * 0.42f;
+    const float labelX = mn.x + bh * 1.02f;
+    DrawTextCentered(dl, "Songs", ImVec2(labelX + TextWidth("Songs", fs) * 0.5f, c.y), fs, ThemeInk(a));
+    // Small procedural music note after the label.
+    const ImVec2 noteHead(mx.x - bh * 0.42f, c.y + bh * 0.16f);
+    dl->AddCircleFilled(noteHead, bh * 0.11f, ThemeGold(a), 16);
+    dl->AddLine(ImVec2(noteHead.x + bh * 0.10f, noteHead.y), ImVec2(noteHead.x + bh * 0.10f, c.y - bh * 0.24f),
+                ThemeGold(a), fmaxf(1.5f, bh * 0.045f));
+    dl->AddBezierCubic(ImVec2(noteHead.x + bh * 0.10f, c.y - bh * 0.24f),
+                       ImVec2(noteHead.x + bh * 0.30f, c.y - bh * 0.20f),
+                       ImVec2(noteHead.x + bh * 0.30f, c.y - bh * 0.02f),
+                       ImVec2(noteHead.x + bh * 0.12f, c.y + bh * 0.02f), ThemeGold(a),
+                       fmaxf(1.5f, bh * 0.045f), 10);
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const float dx = mouse.x - c.x, dy = mouse.y - c.y;
-    if (ImGui::IsMouseClicked(0) && dx * dx + dy * dy <= r * r * 1.44f) {
+    const float hitPad = bh * 0.18f;
+    if (ImGui::IsMouseClicked(0) && mouse.x >= mn.x - hitPad && mouse.x <= mx.x + hitPad &&
+        mouse.y >= mn.y - hitPad && mouse.y <= mx.y + hitPad) {
         OcarinaSongMenu_Toggle();
     }
 }

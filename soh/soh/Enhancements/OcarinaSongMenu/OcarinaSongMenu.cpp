@@ -432,7 +432,7 @@ void DrawOpenHint() {
     snprintf(songsLabel, sizeof(songsLabel), "%s",
              RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
     snprintf(backLabel, sizeof(backLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
-    snprintf(textBuf, sizeof(textBuf), "Show Ocarina Songs (%s): Song Menu   |   Back / %s: put ocarina away",
+    snprintf(textBuf, sizeof(textBuf), "Songs %s  |  Back %s",
              songsLabel, backLabel);
     const char* text = textBuf;
     ImVec2 ts = ImGui::CalcTextSize(text);
@@ -538,17 +538,13 @@ void DrawMenu() {
     // (D-pad directions, Z, B, Show Songs). Mic state stays a small cue.
     const float footFs = H * 0.021f;
     char foot[224];
-    char dLeft[16], dRight[16], dDown[16], zLabel[16], bLabel[16], songsLabel[16];
-    snprintf(dLeft, sizeof(dLeft), "%s", RemakeHud_BindingLabel(BTN_DLEFT, "D-Left"));
-    snprintf(dRight, sizeof(dRight), "%s", RemakeHud_BindingLabel(BTN_DRIGHT, "D-Right"));
-    snprintf(dDown, sizeof(dDown), "%s", RemakeHud_BindingLabel(BTN_DDOWN, "D-Down"));
+    char zLabel[16], bLabel[16], songsLabel[16];
     snprintf(zLabel, sizeof(zLabel), "%s", RemakeHud_BindingLabel(BTN_Z, "LT"));
     snprintf(bLabel, sizeof(bLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
     snprintf(songsLabel, sizeof(songsLabel), "%s",
              RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
-    snprintf(foot, sizeof(foot), "%s/%s/%s: choose    %s: listen    %s / %s: close%s", dLeft, dRight, dDown,
-             zLabel, bLabel, songsLabel,
-             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic paused" : "");
+    snprintf(foot, sizeof(foot), "D-pad choose  |  %s listen  |  %s/%s close%s", zLabel, bLabel, songsLabel,
+             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "  |  Mic paused" : "");
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
 }
 

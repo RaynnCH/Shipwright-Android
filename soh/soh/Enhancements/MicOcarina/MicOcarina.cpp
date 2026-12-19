@@ -154,55 +154,35 @@ int FreqToNote(float hz, int held, float* outCents = nullptr, int* outRaw = null
     }
     float midi = 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
                  12.0f * static_cast<float>(gOctaveShift.load());
-    static const int pcs[4] = { 2, 5, 9, 11 }; // D, F, A, B
-
-    float pc = std::fmod(midi, 12.0f);
-    if (pc < 0.0f) {
-        pc += 12.0f;
-    }
-    auto pcDist = [&](int i) {
-        float dist = std::fabs(pc - static_cast<float>(pcs[i]));
-        return std::min(dist, 12.0f - dist);
-    };
-
+    // Register-aware targets (midi): D4 F4 A4 B4 D5. Pitch-class-only
+    // matching made a low B3 hum appear as B4 near the top of the staff
+    // and a high F5 wrap down to F4, which read as swapped. A note now
+    // only counts in its real register (Mic Octave Shift moves the
+    // register for voices that hum an octave lower).
+    static const float kTargetMidi[5] = { 62.0f, 65.0f, 69.0f, 71.0f, 74.0f };
     int bestIdx = -1;
     float bestDist = 1e9f;
-    for (int i = 0; i < 4; i++) {
-        float dist = pcDist(i);
+    for (int i = 0; i < 5; i++) {
+        float dist = std::fabs(midi - kTargetMidi[i]);
         if (dist < bestDist) {
             bestDist = dist;
             bestIdx = i;
         }
     }
-
-    // Raw nearest pitch (before hysteresis/off-pitch rejection) for the UI:
-    // cents always describe this pitch. D5 starts at the D4/D5 midpoint
-    // (midi 68), so a flat D5 or sharp D4 lands on the nearer register.
     if (outCents != nullptr) {
-        float signedDist = pc - static_cast<float>(pcs[bestIdx]);
-        if (signedDist > 6.0f) signedDist -= 12.0f;
-        if (signedDist < -6.0f) signedDist += 12.0f;
-        *outCents = signedDist * 100.0f;
+        *outCents = (midi - kTargetMidi[bestIdx]) * 100.0f;
     }
-    const int rawNote = (bestIdx == 0 && midi >= 68.0f) ? 4 : bestIdx;
+    // Raw candidate for the UI only near a real target; far-register
+    // humming shows no disc instead of a misleading swapped one.
     if (outRaw != nullptr) {
-        *outRaw = rawNote;
+        *outRaw = bestDist <= 1.5f ? bestIdx : -1;
     }
-    // Histerese: se já está segurando uma nota e o som continua perto dela, mantém.
-    // 0.75 semitone (was 1.0) so B->D/A transitions do not stick to the held
-    // note; a D4<->D5 register change always switches (same pitch class).
-    if (held >= 0) {
-        int heldPc = held == 4 ? 0 : held; // D5 usa a mesma classe de altura do D4
-        if (pcDist(heldPc) <= 0.75f && !(heldPc == 0 && bestIdx == 0 && rawNote != held)) {
-            return held;
-        }
+    // Hysteresis: holding a note tolerates a little more drift.
+    if (held >= 0 && held <= 4 && std::fabs(midi - kTargetMidi[held]) <= 0.75f) {
+        return held;
     }
-    // Fora de ~70 cents de qualquer nota válida: ignora, a não ser no modo tolerante (aceita a mais próxima).
-    if (bestDist > 0.7f && !gTolerant.load()) {
+    if (bestDist > 0.7f && !(gTolerant.load() && bestDist <= 1.5f)) {
         return -1;
-    }
-    if (bestIdx == 0 && midi >= 68.0f) { // D agudo -> D5 (C-cima)
-        return 4;
     }
     return bestIdx;
 }

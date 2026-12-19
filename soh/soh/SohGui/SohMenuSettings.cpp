@@ -1146,11 +1146,42 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(CheckboxOptions().Tooltip("Inverts the vertical direction of Swipe To Look."));
+    AddWidget(path, "Ocarina Songs Button", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Songs Button Preview", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .CustomFunction([](WidgetInfo&) {
+            // Live mock of the in-game capsule at the chosen size/opacity,
+            // so the button is recognisable before entering gameplay.
+            const float scale = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"), 100) / 100.0f;
+            const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95) / 100.0f;
+            const bool white = CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            const float bh = 44.0f * scale, bw = 104.0f * scale;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const int a = (int)(235.0f * opacity);
+            dl->AddRectFilled(pos, ImVec2(pos.x + bw, pos.y + bh),
+                              white ? IM_COL32(246, 240, 224, a) : IM_COL32(16, 18, 20, a), bh * 0.5f);
+            dl->AddRect(pos, ImVec2(pos.x + bw, pos.y + bh), IM_COL32(216, 184, 110, a), bh * 0.5f, 0, 1.6f);
+            dl->AddCircleFilled(ImVec2(pos.x + bh * 0.52f, pos.y + bh * 0.5f), bh * 0.30f,
+                                white ? IM_COL32(52, 42, 26, a) : IM_COL32(246, 240, 220, a), 24);
+            const char* label = "Songs";
+            const float fs = bh * 0.42f;
+            ImVec2 ts = ImGui::CalcTextSize(label);
+            ts.x *= fs / ImGui::GetFontSize();
+            ts.y *= fs / ImGui::GetFontSize();
+            dl->AddText(ImGui::GetFont(), fs,
+                        ImVec2(pos.x + bh * 1.02f, pos.y + (bh - ts.y) * 0.5f),
+                        white ? IM_COL32(52, 42, 26, a) : IM_COL32(246, 240, 220, a), label);
+            ImGui::Dummy(ImVec2(bw, bh + 6.0f));
+            ImGui::TextWrapped("In game it sits at the right middle while the ocarina is out. Tap it to "
+                               "open/close the song list; it never plays a note.");
+        })
+        .HideInSearch(true);
     AddWidget(path, "Show Ocarina Songs Touch Button", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Elegant ocarina touch button that opens/closes the song menu while the ocarina is out. "
+            "Labelled Songs capsule that opens/closes the song menu while the ocarina is out. "
             "It never plays a note. You can also assign any touch slot to Show Ocarina Songs in Touch "
             "Button Assignments, or bind L3/LS click in Controller Bindings."));
     AddWidget(path, "Show Ocarina Songs Button Always", WIDGET_CVAR_CHECKBOX)
@@ -1163,19 +1194,37 @@ void SohMenu::AddMenuSettings() {
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
-        .Options(IntSliderOptions().Min(15).Max(100).DefaultValue(85).Format("%d%%").ShowButtons(true));
+        .Options(IntSliderOptions().Min(15).Max(100).DefaultValue(95).Format("%d%%").ShowButtons(true));
     AddWidget(path, "Show Ocarina Songs Button X", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
-        .Options(IntSliderOptions().Min(4).Max(96).DefaultValue(93).Format("%d%%").ShowButtons(true).Tooltip(
-            "Horizontal position. Default 93% (right edge, clear of the SoH N64 layout)."));
+        .Options(IntSliderOptions().Min(4).Max(96).DefaultValue(90).Format("%d%%").ShowButtons(true).Tooltip(
+            "Horizontal position. Default 90% (right middle, clear of the SoH N64 layout)."));
     AddWidget(path, "Show Ocarina Songs Button Y", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
-        .Options(IntSliderOptions().Min(6).Max(94).DefaultValue(42).Format("%d%%").ShowButtons(true).Tooltip(
-            "Vertical position. Default 42% (right middle)."));
+        .Options(IntSliderOptions().Min(6).Max(94).DefaultValue(38).Format("%d%%").ShowButtons(true).Tooltip(
+            "Vertical position. Default 38% (right middle, above the face buttons)."));
+    AddWidget(path, "Show Ocarina Songs Button Size", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
+        .Options(IntSliderOptions().Min(70).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "Size of the Songs capsule. Default 100%."));
+    AddWidget(path, "Reset Songs Button Position", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1);
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"), 0);
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 95);
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchSize"), 100);
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 90);
+            CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 38);
+        })
+        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
+            "Back to the labelled capsule at the right middle, only while the ocarina is out."));
     AddWidget(path, "Disable Touch Controls", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.Disabled"))
         .RaceDisable(false)
