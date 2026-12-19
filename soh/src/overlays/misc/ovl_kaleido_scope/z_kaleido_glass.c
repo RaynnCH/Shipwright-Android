@@ -34,6 +34,9 @@ s16 OTRGetRectDimensionFromRightEdge(f32 v);
 void SohGui_ToggleMenuFromPause(void);
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
+// Auto HUD resolver (RemakeControlsOverlay.cpp): copy the label at once.
+const char* RemakeHud_BindingLabel(int mask, const char* fallback);
+const char* RemakeHud_NoteLabel(int note, const char* fallback);
 int QuestLog_IsOpen(void);
 void QuestLog_OpenFromPause(void);
 
@@ -565,13 +568,19 @@ static void GlassDrawTitle(PlayState* play, u8 alpha) {
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
     KaleidoScope_FontDraw(play, GlassTabLabel(active), -1, (left + 12) * 4, 8, 120, 255, 248, 230, alpha);
-    // L / R chips flanking the tabs
-    GlassRailRect(0, &tx0, &ty0, &tx1, &ty1);
-    GlassFill(play, tx0 - 20, ty0 + 1, tx0 - 5, ty1 - 1, 236, 230, 214, alpha);
-    GlassTextFit(play, "L", tx0 - 12, ty0 + 5, 13, 72, 30, 28, 24, alpha);
-    GlassRailRect(GLASS_RAIL_COUNT - 1, &tx0, &ty0, &tx1, &ty1);
-    GlassFill(play, tx1 + 5, ty0 + 1, tx1 + 20, ty1 - 1, 236, 230, 214, alpha);
-    GlassTextFit(play, "R", tx1 + 12, ty0 + 5, 13, 72, 30, 28, 24, alpha);
+    // Tab-switch chips flanking the tabs: label follows the L/R binding
+    // (Auto on), static preset with Auto off, "?" when unbound.
+    {
+        char labelL[16], labelR[16];
+        snprintf(labelL, sizeof(labelL), "%s", RemakeHud_BindingLabel(BTN_L, "L"));
+        snprintf(labelR, sizeof(labelR), "%s", RemakeHud_BindingLabel(BTN_R, "R"));
+        GlassRailRect(0, &tx0, &ty0, &tx1, &ty1);
+        GlassFill(play, tx0 - 20, ty0 + 1, tx0 - 5, ty1 - 1, 236, 230, 214, alpha);
+        GlassTextFit(play, labelL, tx0 - 12, ty0 + 5, 13, 72, 30, 28, 24, alpha);
+        GlassRailRect(GLASS_RAIL_COUNT - 1, &tx0, &ty0, &tx1, &ty1);
+        GlassFill(play, tx1 + 5, ty0 + 1, tx1 + 20, ty1 - 1, 236, 230, 214, alpha);
+        GlassTextFit(play, labelR, tx1 + 12, ty0 + 5, 13, 72, 30, 28, 24, alpha);
+    }
     for (i = 0; i < GLASS_RAIL_COUNT; i++) {
         s32 x0, y0, x1, y1;
         bool isActive = (i == active);
@@ -628,16 +637,21 @@ static void GlassDrawHearts(PlayState* play, u8 alpha) {
         }
         GlassHeart(play, left + 16 + col * 12, 216 + row * 11, 5, fill, alpha);
     }
-    // A Setuju / B Kembali hints bottom-right
+    // Agree / Back hints bottom-right: discs follow the A/B binding.
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
-    GlassDisc(play, right - 118, 222, 7, 24, 120, 70, alpha);
-    GlassRing(play, right - 118, 222, 8, 1, 236, 200, 116, alpha);
-    GlassTextFit(play, "A", right - 118, 218, 12, 76, 255, 255, 255, alpha);
-    GlassTextFit(play, GlassText("Agree", "Setuju"), right - 88, 218, 44, 78, 236, 226, 196, alpha);
-    GlassDisc(play, right - 58, 222, 7, 140, 40, 40, alpha);
-    GlassRing(play, right - 58, 222, 8, 1, 236, 200, 116, alpha);
-    GlassTextFit(play, "B", right - 58, 218, 12, 76, 255, 255, 255, alpha);
+    {
+        char labelA[16], labelB[16];
+        snprintf(labelA, sizeof(labelA), "%s", RemakeHud_BindingLabel(BTN_A, "A"));
+        snprintf(labelB, sizeof(labelB), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
+        GlassDisc(play, right - 118, 222, 7, 24, 120, 70, alpha);
+        GlassRing(play, right - 118, 222, 8, 1, 236, 200, 116, alpha);
+        GlassTextFit(play, labelA, right - 118, 218, 12, 76, 255, 255, 255, alpha);
+        GlassTextFit(play, GlassText("Agree", "Setuju"), right - 88, 218, 44, 78, 236, 226, 196, alpha);
+        GlassDisc(play, right - 58, 222, 7, 140, 40, 40, alpha);
+        GlassRing(play, right - 58, 222, 8, 1, 236, 200, 116, alpha);
+        GlassTextFit(play, labelB, right - 58, 218, 12, 76, 255, 255, 255, alpha);
+    }
     GlassTextFit(play, GlassText("Back", "Kembali"), right - 26, 218, 48, 78, 236, 226, 196, alpha);
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
@@ -966,30 +980,21 @@ static void GlassDrawEquipment(PlayState* play, u8 alpha) {
 }
 
 
-// One ocarina note as a gold-ring chip with an arrow glyph (A = letter chip).
+// One ocarina note as a gold-ring chip: the bound button label in the
+// pitch colour (Auto on follows the active ocarina preset binding).
 static void GlassNoteChip(PlayState* play, s32 cx, s32 cy, s32 pitch, u8 alpha) {
-    s32 i;
+    s32 note = pitch == 2 ? 0 : (pitch == 5 ? 1 : (pitch == 9 ? 2 : (pitch == 11 ? 3 : 4)));
+    static const u8 kRgb[5][3] = { { 140, 200, 255 }, { 140, 220, 255 }, { 170, 255, 170 },
+                                   { 255, 170, 90 }, { 255, 220, 90 } };
+    char label[16];
+    snprintf(label, sizeof(label), "%s", RemakeHud_NoteLabel(note, "A"));
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
     GlassDisc(play, cx, cy, 6, 24, 28, 38, alpha);
     GlassRing(play, cx, cy, 7, 1, 236, 200, 116, alpha);
-    for (i = 0; i < 4; i++) {
-        s32 w = 3 - i;
-        if (pitch == 14) { // C-Up
-            GlassFill(play, cx - w, cy - 3 + i, cx + w + 1, cy - 2 + i, 255, 220, 90, alpha);
-        } else if (pitch == 5) { // C-Down
-            GlassFill(play, cx - w, cy + 3 - i, cx + w + 1, cy + 4 - i, 140, 220, 255, alpha);
-        } else if (pitch == 11) { // C-Left
-            GlassFill(play, cx - 3 + i, cy - w, cx - 2 + i, cy + w + 1, 255, 170, 90, alpha);
-        } else if (pitch == 9) { // C-Right
-            GlassFill(play, cx + 3 - i, cy - w, cx + 4 - i, cy + w + 1, 170, 255, 170, alpha);
-        }
-    }
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
-    if (pitch == 2) { // A button
-        GlassTextFit(play, "A", cx, cy - 4, 10, 70, 140, 200, 255, alpha);
-    }
+    GlassTextFit(play, label, cx, cy - 4, 11, 62, kRgb[note][0], kRgb[note][1], kRgb[note][2], alpha);
 }
 
 static void GlassDrawSongs(PlayState* play, u8 alpha) {

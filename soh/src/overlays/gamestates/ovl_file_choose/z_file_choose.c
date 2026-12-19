@@ -30,6 +30,7 @@
 
 // Controller icon style (RemakeControlsOverlay.cpp)
 int RemakeHud_Style(void);
+int RemakeHud_IconsActive(void);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 int RemakeHud_Text(const char* text, int x, int y, int height, int alpha, int r, int g, int b);
 void RemakeHud_BeginFrame(void);
@@ -3089,7 +3090,7 @@ void FileChoose_Main(GameState* thisx) {
     RemakeHud_BeginFrame();
     bool remakeControlsText = false;
     if (((this->configMode <= CM_NAME_ENTRY_TO_MAIN) || (this->configMode >= CM_UNUSED_DELAY)) &&
-        gSaveContext.language == LANGUAGE_ENG && RemakeHud_Style() != 0) {
+        gSaveContext.language == LANGUAGE_ENG && RemakeHud_IconsActive()) {
         const int a = this->controlsAlpha;
         remakeControlsText = RemakeHud_Icon(0, 96, 204, 16, a) != 0;
         if (remakeControlsText) {

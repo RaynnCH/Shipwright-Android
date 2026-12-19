@@ -400,28 +400,41 @@ void EnsureTexturesRegistered() {
     }
 }
 
-// Nota da pauta: botão do jogo (mesmas texturas da Quest Status) tingido como no jogo.
-// Se não existir, tenta gSongNoteTex; se também não existir, desenha um bloquinho.
+// Nota da pauta: pitch-first disc, same language as the staff, with the
+// bound button small under the pitch (active ocarina preset, Auto HUD).
 void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n, float scale = 1.0f) {
-    // Pitch-first disc, same language as the staff: the pitch is the
-    // label, never a bare A/C texture or an LB/RB binding name. The
-    // surrounding circle is drawn by DrawMenu in the Black/White theme.
     static const char* kPitch[5] = { "D4", "F4", "A4", "B4", "D5" };
     if ((int)n < 0 || (int)n >= 5) return;
     const bool white = CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
     const ImU32 ink = white ? IM_COL32(52, 42, 26, 255) : IM_COL32(246, 240, 220, 255);
-    const float fs = 17.0f * scale;
-    ImVec2 ts = ImGui::CalcTextSize(kPitch[(int)n]);
-    ts.x *= fs / ImGui::GetFontSize();
-    ts.y *= fs / ImGui::GetFontSize();
-    dl->AddText(ImGui::GetFont(), fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), ink, kPitch[(int)n]);
+    const ImU32 inkDim = white ? IM_COL32(110, 96, 70, 255) : IM_COL32(196, 186, 158, 255);
+    auto centered = [&](const char* text, float cy, float fs, ImU32 col) {
+        ImVec2 ts = ImGui::CalcTextSize(text);
+        ts.x *= fs / ImGui::GetFontSize();
+        ts.y *= fs / ImGui::GetFontSize();
+        dl->AddText(ImGui::GetFont(), fs, ImVec2(c.x - ts.x * 0.5f, cy - ts.y * 0.5f), col, text);
+    };
+    centered(kPitch[(int)n], c.y - 6.0f * scale, 15.0f * scale, ink);
+    char label[16];
+    snprintf(label, sizeof(label), "%s", RemakeHud_NoteLabel((int)n, ""));
+    float fs = 10.5f * scale;
+    const float w = ImGui::CalcTextSize(label).x * fs / ImGui::GetFontSize();
+    if (w > 30.0f * scale && w > 0.0f) fs *= (30.0f * scale) / w;
+    centered(label, c.y + 7.5f * scale, fs, inkDim);
 }
 
 // Dica discreta no rodapé enquanto a Ocarina está em uso e o menu está fechado
 void DrawOpenHint() {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const char* text = "Show Ocarina Songs (L3): Song Menu   |   Back / B: put ocarina away";
+    char textBuf[128];
+    char songsLabel[16], backLabel[16];
+    snprintf(songsLabel, sizeof(songsLabel), "%s",
+             RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
+    snprintf(backLabel, sizeof(backLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
+    snprintf(textBuf, sizeof(textBuf), "Show Ocarina Songs (%s): Song Menu   |   Back / %s: put ocarina away",
+             songsLabel, backLabel);
+    const char* text = textBuf;
     ImVec2 ts = ImGui::CalcTextSize(text);
     const float padX = 16.0f, padY = 8.0f;
     float cx = vp->Pos.x + vp->Size.x * 0.5f;
@@ -521,10 +534,20 @@ void DrawMenu() {
         }
     }
 
-    // Footer: how to move, listen and close. Mic state stays a small cue.
+    // Footer: how to move, listen and close, with the bound buttons
+    // (D-pad directions, Z, B, Show Songs). Mic state stays a small cue.
     const float footFs = H * 0.021f;
-    char foot[160];
-    snprintf(foot, sizeof(foot), "D-Pad: choose    Z: listen    B / Show Songs: close%s",
+    char foot[224];
+    char dLeft[16], dRight[16], dDown[16], zLabel[16], bLabel[16], songsLabel[16];
+    snprintf(dLeft, sizeof(dLeft), "%s", RemakeHud_BindingLabel(BTN_DLEFT, "D-Left"));
+    snprintf(dRight, sizeof(dRight), "%s", RemakeHud_BindingLabel(BTN_DRIGHT, "D-Right"));
+    snprintf(dDown, sizeof(dDown), "%s", RemakeHud_BindingLabel(BTN_DDOWN, "D-Down"));
+    snprintf(zLabel, sizeof(zLabel), "%s", RemakeHud_BindingLabel(BTN_Z, "LT"));
+    snprintf(bLabel, sizeof(bLabel), "%s", RemakeHud_BindingLabel(BTN_B, "B"));
+    snprintf(songsLabel, sizeof(songsLabel), "%s",
+             RemakeHud_BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, "L3"));
+    snprintf(foot, sizeof(foot), "%s/%s/%s: choose    %s: listen    %s / %s: close%s", dLeft, dRight, dDown,
+             zLabel, bLabel, songsLabel,
              CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic paused" : "");
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
 }

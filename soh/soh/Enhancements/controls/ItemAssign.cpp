@@ -15,6 +15,7 @@ extern "C" {
 int RemakeControls_IsEnabled(void);
 int RemakeControls_DpadEquipsActive(void);
 int RemakeHud_ButtonFamily(void);
+const char* RemakeHud_BindingLabel(int mask, const char* fallback);
 
 // Defined in BombArrows.cpp (C linkage)
 unsigned char BombArrows_HandleEquipCommit(PlayState* play, unsigned short targetButtonIndex, unsigned short* item,
@@ -182,35 +183,24 @@ extern "C" const char* ItemAssign_TargetLabel(int target) {
             return label;
         }
     }
-    if (ItemAssign_IsFocusTarget(target)) {
-        // The focus item is used with the right trigger of the chosen family.
-        switch (RemakeHud_ButtonFamily()) {
-            case 1:
-                return "R2";
-            case 2:
-                return "ZR";
-            default:
-                return "RT";
-        }
+    // Gamepad/keyboard path: the chip shows the button really bound to
+    // the target (focus = C-Up carrier, C slots, D-pad pins), in the
+    // chosen glyph family. Auto off: static preset; unbound: "?".
+    static char label[24];
+    const int mask = ItemAssign_IsFocusTarget(target) ? BTN_CUP
+                     : target == 0                    ? BTN_CLEFT
+                     : target == 1                    ? BTN_CDOWN
+                     : target == 2                    ? BTN_CRIGHT
+                     : target == 3                    ? BTN_DUP
+                     : target == 4                    ? BTN_DDOWN
+                     : target == 5                    ? BTN_DLEFT
+                     : target == 6                    ? BTN_DRIGHT
+                                                      : 0;
+    if (mask == 0) {
+        return "";
     }
-    switch (target) {
-        case 0:
-            return "C-Left";
-        case 1:
-            return "C-Down";
-        case 2:
-            return "C-Right";
-        case 3:
-            return "D-Up";
-        case 4:
-            return "D-Down";
-        case 5:
-            return "D-Left";
-        case 6:
-            return "D-Right";
-        default:
-            return "";
-    }
+    snprintf(label, sizeof(label), "%s", RemakeHud_BindingLabel(mask, "RT"));
+    return label;
 }
 
 extern "C" int ItemAssign_TargetForPress(unsigned int pressButton, int dpadAssignAllowed) {

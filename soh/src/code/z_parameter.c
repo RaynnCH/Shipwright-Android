@@ -97,6 +97,7 @@ int HudRemake_ShowContextPrompt(int action);
 void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 // HUD button style (RemakeControlsOverlay.cpp)
 int RemakeHud_Style(void);
+int RemakeHud_IconsActive(void);
 int RemakeHud_ButtonColor(int which, unsigned char* rgb);
 void RemakeHud_SetB(int cx, int cy, int radius, int alpha);
 void RemakeHud_SetA(int cx, int cy, int radius, int alpha);
@@ -4258,7 +4259,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     gDPSetCombineMode(OVERLAY_DISP++, G_CC_MODULATEIA_PRIM, G_CC_MODULATEIA_PRIM);
     gDPSetPrimColor(OVERLAY_DISP++, 0, 0, bButtonColor.r, bButtonColor.g, bButtonColor.b,
                     (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ||
-                            HudRemake_HideAB() || RemakeHud_Style() != 0
+                            HudRemake_HideAB() || RemakeHud_IconsActive()
                         ? 0
                         : interfaceCtx->bAlpha);
     gDPSetEnvColor(OVERLAY_DISP++, 0, 0, 0, 255);
@@ -4266,7 +4267,7 @@ void Interface_DrawItemButtons(PlayState* play) {
     OVERLAY_DISP = Gfx_TextureIA8(OVERLAY_DISP, gButtonBackgroundTex, BBtn_Size, BBtn_Size, PosX_BtnB, PosY_BtnB,
                                   BBtnScaled, BBtnScaled, BBtn_factor, BBtn_factor);
     // HUD button style: where the B (attack) circle is, so the overlay can draw the controller symbol on it
-    if (RemakeHud_Style() != 0 && PosX_BtnB > -1000) {
+    if (RemakeHud_IconsActive() && PosX_BtnB > -1000) {
         RemakeHud_SetB(PosX_BtnB + BBtnScaled / 2, PosY_BtnB + BBtnScaled / 2, BBtnScaled / 2,
                        (TouchHud_IsActive() && !interfaceCtx->unk_1FA) || ControllerHud_IsActive() ||
                                HudRemake_HideAB()
@@ -4301,7 +4302,7 @@ void Interface_DrawItemButtons(PlayState* play) {
                                 R_ITEM_BTN_DD(3) << 1, R_ITEM_BTN_DD(3) << 1);
     }
 
-    if (RemakeHud_Style() != 0 && !hideCButtons && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
+    if (RemakeHud_IconsActive() && !hideCButtons && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
         RemakeHud_SetC(0, C_Left_BTN_Pos[0] + CLeftScaled / 2, C_Left_BTN_Pos[1] + CLeftScaled / 2, CLeftScaled / 2,
                        interfaceCtx->cLeftAlpha);
         RemakeHud_SetC(1, C_Down_BTN_Pos[0] + CDownScaled / 2, C_Down_BTN_Pos[1] + CDownScaled / 2, CDownScaled / 2,
@@ -4320,7 +4321,7 @@ void Interface_DrawItemButtons(PlayState* play) {
             gSPWideTextureRectangle(OVERLAY_DISP++, PosX_StartBtn << 2, PosY_StartBtn << 2,
                                     (PosX_StartBtn + StartBTN_W_Scaled) << 2, (PosY_StartBtn + StartBTN_H_Scaled) << 2,
                                     G_TX_RENDERTILE, 0, 0, StartBTN_W_factor, StartBTN_H_factor);
-            if (RemakeHud_Style() != 0 && PosX_StartBtn > -1000) {
+            if (RemakeHud_IconsActive() && PosX_StartBtn > -1000) {
                 RemakeHud_SetStart(PosX_StartBtn + StartBTN_W_Scaled / 2, PosY_StartBtn + StartBTN_H_Scaled / 2,
                                    StartBTN_W_Scaled / 2, interfaceCtx->startAlpha);
             }
@@ -6013,14 +6014,14 @@ void Interface_Draw(PlayState* play) {
             RemakeHud_SetA(0, 0, 0, 0);
         }
         gDPSetPrimColor(OVERLAY_DISP++, 0, 0, aButtonColor.r, aButtonColor.g, aButtonColor.b,
-                        hudRemakeHideA || RemakeHud_Style() != 0 ? 0 : interfaceCtx->aAlpha);
+                        hudRemakeHideA || RemakeHud_IconsActive() ? 0 : interfaceCtx->aAlpha);
         if (fullUi && !hudRemakeHideA && !TouchHud_IsActive() && !ControllerHud_IsActive()) {
             Interface_DrawActionButton(play, PosX_BtnA, PosY_BtnA);
             // HUD button style: the circle is centred at (x + 23, y + 23) in HUD units, radius about 15
-            if (RemakeHud_Style() != 0 && PosX_BtnA > -1000) {
+            if (RemakeHud_IconsActive() && PosX_BtnA > -1000) {
                 RemakeHud_SetA(PosX_BtnA + 23, PosY_BtnA + 23, 15, interfaceCtx->aAlpha);
             }
-        } else if (ControllerHud_IsActive() && RemakeHud_Style() != 0) {
+        } else if (ControllerHud_IsActive() && RemakeHud_IconsActive()) {
             RemakeHud_SetA(0, 0, 0, 0);
         }
         gDPPipeSync(OVERLAY_DISP++);

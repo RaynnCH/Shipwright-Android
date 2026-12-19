@@ -337,8 +337,16 @@ final class IntegratedTouchView extends View {
         int okColor = mode == 1 ? 0xff346bcc : mode == 3 ? 0xff426e54 : 0xff22707b;
         int backColor = mode == 4 ? 0xff537397 : mode == 1 ? 0xff38a05f
                 : mode == 3 ? 0xff85535b : 0xffa13d42;
-        drawChromeButton(canvas, chromeOk, "A", "OK", okColor, chromeAction == 2);
-        drawChromeButton(canvas, chromeBack, mode == 4 ? "X" : "B", "Back", backColor, chromeAction == 1);
+        // Icons follow the touch slot carrying the A/B action (button swap
+        // included), in the HUD glyph family; static identity as fallback.
+        drawChromeButton(canvas, chromeOk, chromeIcon(TouchBindings.ACTION_A, "A"), "OK", okColor,
+                chromeAction == 2);
+        drawChromeButton(canvas, chromeBack, chromeIcon(TouchBindings.SWORD_B, mode == 4 ? "X" : "B"), "Back",
+                backColor, chromeAction == 1);
+    }
+    private String chromeIcon(int action, String fallback) {
+        for (Control c : controls) if (c.action == action) return glyphLabel(c);
+        return fallback;
     }
     private void drawChromeButton(Canvas canvas, RectF bounds, String icon, String label, int color, boolean pressed) {
         float cx = bounds.left + 18*unit, cy = bounds.centerY(), r = 13*unit;
@@ -993,7 +1001,8 @@ final class IntegratedTouchView extends View {
                 case "b": face = 2; break;
                 case "cd": face = 3; break;
                 case "l": face = 1; break;
-                case "cl": case "z": shoulder = "LB"; break;
+                case "cl": shoulder = "LB"; break;
+                case "z": shoulder = "LT"; break;
                 case "r": shoulder = "RB"; break;
                 case "fairy": shoulder = "RT"; break;
             }

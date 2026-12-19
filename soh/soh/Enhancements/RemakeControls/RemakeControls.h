@@ -25,6 +25,12 @@ void RemakeControls_SetNaviIcon(int x, int y, int alpha, int lit);
 // HUD button style: 0 = original (N64), 1 = Xbox, 2 = PlayStation, 3 = Switch, 4 = ReDemake light keys.
 // The preset only picks the glyph family; the glyph itself follows the physical binding.
 int RemakeHud_Style(void);
+// 1 when button icons draw: chosen style, or Original with Auto on.
+int RemakeHud_IconsActive(void);
+// Binding label through the one resolver (copy at once; shared buffer).
+const char* RemakeHud_BindingLabel(int mask, const char* fallback);
+// Ocarina note label (0 D4 .. 4 D5) for the active preset.
+const char* RemakeHud_NoteLabel(int note, const char* fallback);
 int RemakeHud_Icon(int kind, int x, int y, int size, int alpha);
 void RemakeHud_BeginFrame(void);
 int RemakeHud_Text(const char* text, int x, int y, int height, int alpha, int r, int g, int b);
