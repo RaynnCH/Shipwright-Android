@@ -107,6 +107,7 @@ static const std::map<int32_t, const char*> touchActionMap = {
     {TouchHud::DpadLeft, "Extra Item 3 / D-pad Left"}, {TouchHud::DpadRight, "Extra Item 4 / D-pad Right"},
     {TouchHud::ToggleMap, "Toggle minimap"},
     {TouchHud::ManualJump, "Manual Jump"}, {TouchHud::Sprint, "Sprint"},
+    {TouchHud::ShowOcarinaSongs, "Show Ocarina Songs"},
     {TouchHud::Modifier1, "Modifier 1 / M1"},
     {TouchHud::Modifier2, "Modifier 2 / M2 (reset by default)"},
 };
@@ -1141,6 +1142,36 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(CheckboxOptions().Tooltip("Inverts the vertical direction of Swipe To Look."));
+    AddWidget(path, "Show Ocarina Songs Touch Button", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Elegant ocarina touch button that opens/closes the song menu while the ocarina is out. "
+            "It never plays a note. You can also assign any touch slot to Show Ocarina Songs in Touch "
+            "Button Assignments, or bind L3/LS click in Controller Bindings."));
+    AddWidget(path, "Show Ocarina Songs Button Always", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Off (default): the button only appears while the ocarina is out. On: always visible in gameplay."));
+    AddWidget(path, "Show Ocarina Songs Button Opacity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
+        .Options(IntSliderOptions().Min(15).Max(100).DefaultValue(85).Format("%d%%").ShowButtons(true));
+    AddWidget(path, "Show Ocarina Songs Button X", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
+        .Options(IntSliderOptions().Min(4).Max(96).DefaultValue(93).Format("%d%%").ShowButtons(true).Tooltip(
+            "Horizontal position. Default 93% (right edge, clear of the SoH N64 layout)."));
+    AddWidget(path, "Show Ocarina Songs Button Y", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1); })
+        .Options(IntSliderOptions().Min(6).Max(94).DefaultValue(42).Format("%d%%").ShowButtons(true).Tooltip(
+            "Vertical position. Default 42% (right middle)."));
     AddWidget(path, "Disable Touch Controls", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.Disabled"))
         .RaceDisable(false)

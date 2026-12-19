@@ -332,6 +332,7 @@ OTRGlobals::OTRGlobals() {
         BTN_CUSTOM_JUMP,
         BTN_CUSTOM_SPRINT,
         BTN_CUSTOM_MAP,
+        BTN_CUSTOM_SHOW_OCARINA_SONGS,
     }));
     context->InitControlDeck(controlDeck);
 #if defined(__IOS__) && !defined(__TVOS__)

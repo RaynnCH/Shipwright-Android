@@ -1351,6 +1351,11 @@ void SohInputEditorWindow::DrawOcarinaControlPanel() {
     SohGui::mSohMenu->MenuDrawItem(rightStickOcarina, THEME_COLOR);
     CVarCheckbox("Customize Ocarina Controls", CVAR_SETTING("CustomOcarina.Enabled"), checkOpt);
     RemakeOcarinaPreset_Draw();
+    ImGui::AlignTextToFramePadding();
+    ImGui::BulletText("Show Ocarina Songs (recommended: L3 / LS click)");
+    DrawButtonLine("Show Ocarina Songs", 0, BTN_CUSTOM_SHOW_OCARINA_SONGS);
+    ImGui::TextWrapped("Opens the song menu while the ocarina is out. L3/LS click is recommended: it is not a note, "
+                       "item, sprint or camera button. R3/RS click also works. D-Pad Up never opens it, so no note sounds.");
 
     if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Enabled"), 0)) {
         ImGui::BeginDisabled();

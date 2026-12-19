@@ -261,6 +261,8 @@ static void DrawItemSwitchGuide() {
 namespace {
 // Live microphone calibration: level meter + detected note while this page is
 // open, so sensitivity can be set without taking the ocarina out in game.
+extern "C" int RemakeShowOcarinaSongs_ApplyL3();
+extern "C" int RemakeShowOcarinaSongs_Clear();
 void MicCalibrationWidget(WidgetInfo& info) {
     (void)info;
     if (!CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0)) {
@@ -2479,13 +2481,29 @@ void SohMenu::AddMenuReDemake() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Idle ocarina shows one small hint pill; the parchment staff only appears after your first note. "
             "Off brings the staff up as soon as the ocarina is out."));
-    AddWidget(path, "Ocarina Song Menu (D-Pad Up)", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Ocarina Song Menu (Show Ocarina Songs binding)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "While the ocarina is out, D-Pad Up opens the song panel above the staff: learned songs with "
-            "their notes, unlearned songs as ???. B or D-Pad Up closes it; note input is never blocked."));
+            "While the ocarina is out, the Show Ocarina Songs binding (default L3 / LS click, rebind it in "
+            "Settings > Controls > Controller Bindings > Ocarina Controls, or assign a touch slot to Show "
+            "Ocarina Songs) opens the song panel: learned songs with their notes, unlearned songs as ???. "
+            "Press it again or B to close; note input pauses while the panel is open and the button never "
+            "plays a note. D-Pad Up never opens it, so opening the menu can never sound a note."));
+    AddWidget(path, "Apply Show Ocarina Songs On L3 (Recommended)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Callback([](WidgetInfo&) { RemakeShowOcarinaSongs_ApplyL3(); })
+        .Options(ButtonOptions().Tooltip(
+            "Binds Show Ocarina Songs to L3 / LS click on port 1. L3 is not a note, item, sprint or camera "
+            "button, so it never disturbs playing. R3 / RS click can be bound instead in Controller Bindings."));
+    AddWidget(path, "Restore Show Ocarina Songs Binding", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Callback([](WidgetInfo&) { RemakeShowOcarinaSongs_Clear(); })
+        .Options(ButtonOptions().Tooltip(
+            "Clears the gamepad binding for Show Ocarina Songs. The song list is always in the pause Quest tab."));
     AddWidget(path, "Ocarina Microphone (Opt-In)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Microphone Ocarina Playback", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("CustomOcarina.Microphone"))

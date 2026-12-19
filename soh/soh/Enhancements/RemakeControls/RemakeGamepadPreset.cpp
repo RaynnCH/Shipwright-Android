@@ -39,6 +39,7 @@ const ButtonBind kButtons[] = {
     { BTN_L, SDL_CONTROLLER_BUTTON_B },                  // B: put away
     { BTN_R, SDL_CONTROLLER_BUTTON_BACK },               // View (Back): shield (the original function of R)
     { BTN_START, SDL_CONTROLLER_BUTTON_START },          // Menu (Start): open menu
+    { BTN_CUSTOM_SHOW_OCARINA_SONGS, SDL_CONTROLLER_BUTTON_LEFTSTICK }, // L3: Show Ocarina Songs
 };
 const AxisBind kAxes[] = {
     { BTN_Z, SDL_CONTROLLER_AXIS_TRIGGERLEFT },    // LT: target / shield
@@ -181,6 +182,31 @@ bool ApplyOcarina() {
 } // namespace
 
 void RemakeHud_DrawOcarinaPreview();
+
+
+extern "C" int RemakeShowOcarinaSongs_ApplyL3() {
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return 0;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
+    auto button = controller ? controller->GetButton(BTN_CUSTOM_SHOW_OCARINA_SONGS) : nullptr;
+    if (!button) return 0;
+    button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
+    Bind(button, std::make_shared<Ship::SDLButtonToButtonMapping>(
+                     kPort, BTN_CUSTOM_SHOW_OCARINA_SONGS,
+                     static_cast<int32_t>(SDL_CONTROLLER_BUTTON_LEFTSTICK)));
+    CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 1);
+    return 1;
+}
+extern "C" int RemakeShowOcarinaSongs_Clear() {
+    const auto context = Ship::Context::GetRawInstance();
+    if (!context || !context->GetControlDeck()) return 0;
+    auto controller = context->GetControlDeck()->GetControllerByPort(kPort);
+    auto button = controller ? controller->GetButton(BTN_CUSTOM_SHOW_OCARINA_SONGS) : nullptr;
+    if (!button) return 0;
+    button->ClearAllButtonMappingsForDeviceType(Ship::PhysicalDeviceType::SDLGamepad);
+    CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 1);
+    return 1;
+}
 
 extern "C" void RemakeOcarinaPreset_Draw() {
     static double messageUntil = 0.0;

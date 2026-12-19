@@ -31,6 +31,7 @@ extern "C" {
 #include "functions.h"
 extern PlayState* gPlayState;
 int OcarinaSongMenu_IsOpen(void);
+void OcarinaSongMenu_Toggle(void);
 }
 
 
@@ -394,6 +395,17 @@ int ButtonFamily() {
 // Follows the opacity of the original HUD's C-left (fades and darkens along with the HUD).
 bool sMenuOpen = false;
 const char* BindingLabel(int mask, int family, const char* fallback);
+int ButtonFamily();
+// "Songs: L3" from the live Show Ocarina Songs binding (Auto HUD), with
+// pause Quest named only when nothing is bound to the action.
+void SongsHint(char* out, size_t size) {
+    const char* label = BindingLabel(BTN_CUSTOM_SHOW_OCARINA_SONGS, ButtonFamily(), "");
+    if (label != nullptr && label[0] != '\0') {
+        snprintf(out, size, "Songs: %s", label);
+    } else {
+        snprintf(out, size, "Songs: pause Quest");
+    }
+}
 int LiveFaceButton(int mask);
 void DrawCornerItem() {
     // Fine adjustment (fractions of screen height)
@@ -1109,10 +1121,9 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
                 snprintf(hint, sizeof(hint), "%s %d%% - %s, hum B4 D5 A4", mode, level,
                          MicRejectText(MicOcarina_GetRejectReason()));
         } else {
-            snprintf(hint, sizeof(hint), "%s",
-                         CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) != 0
-                             ? "Notes: D-pad / Right stick   Songs: pause Quest"
-                             : "Notes: D-pad / Right stick   Songs: D-Pad Up");
+            char songsHint[40];
+            SongsHint(songsHint, sizeof(songsHint));
+            snprintf(hint, sizeof(hint), "Notes: D-pad / Right stick   %s", songsHint);
         }
         DrawTextCentered(dl, hint,
                          ImVec2(mn.x + bw * 0.055f + fs + TextWidth(hint, fs) * 0.5f, hy), fs, inkDark);
@@ -1130,8 +1141,7 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     // D-Pad Up is the D5 note when D-pad ocarina is on, so it cannot also
     // open the song menu; the pause Quest tab stays the song list there.
     const bool songs = CVarGetInteger(CVAR_ENHANCEMENT("OcarinaSongMenu"), 1) != 0 &&
-                       CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0 &&
-                       CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0;
+                       CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0;
     static char mainBuf[96];
     const char* main = "Play a note";
     if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
@@ -1166,7 +1176,9 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
             main = mainBuf;
         }
     }
-    const char* sub = songs ? "Songs: D-Pad Up" : "Songs: pause Quest";
+    char songsHint[40];
+    SongsHint(songsHint, sizeof(songsHint));
+    const char* sub = songs ? songsHint : "Songs: pause Quest";
     const float fs = H * 0.027f;
     const float h = H * 0.062f;
     const float r = h * 0.36f;
@@ -1191,9 +1203,11 @@ void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, fl
     DrawTextCentered(dl, "Back", ImVec2(x, cy), fs, ink);
 }
 void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
-    const bool songs = CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0;
-    const char* notes = songs ? "Notes: D-pad / Right stick   Songs: D-Pad Up"
-                              : "Notes: D-pad / Right stick   Songs: pause Quest";
+    char songsHint[40];
+    SongsHint(songsHint, sizeof(songsHint));
+    char notesBuf[96];
+    snprintf(notesBuf, sizeof(notesBuf), "Notes: D-pad / Right stick   %s", songsHint);
+    const char* notes = notesBuf;
     const char* back = "Back";
     const float fs = H * 0.032f;
     const float h = H * 0.058f;
@@ -1264,6 +1278,31 @@ void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float a
         DrawTextCentered(dl, btn2, ImVec2(x, cy), fs * 0.82f, ink);
     }
 }
+
+// Dedicated touch button for Show Ocarina Songs: elegant ocarina disc,
+// Black/White theme, adjustable in Settings > Touch Controls. Default
+// top-right area clear of the SoH N64 layout; only while the ocarina is
+// out unless Always is on. Tap toggles the panel, never plays a note.
+void DrawShowSongsTouchButton(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, bool ocarina) {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouch"), 1) == 0) return;
+    if (!ocarina && CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchAlways"), 0) == 0) return;
+    const float opacity = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchOpacity"), 85) / 100.0f;
+    const float px = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchX"), 93) / 100.0f;
+    const float py = CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsTouchY"), 42) / 100.0f;
+    const float r = H * 0.038f;
+    const ImVec2 c(vp->Pos.x + W * px, vp->Pos.y + H * py);
+    const float a = alpha * opacity;
+    dl->AddCircleFilled(ImVec2(c.x, c.y + r * 0.08f), r, IM_COL32(0, 0, 0, (int)(90.0f * a)), 32);
+    dl->AddCircleFilled(c, r, ThemeDisc(a), 32);
+    dl->AddCircle(c, r, ThemeRing(a), 32, fmaxf(1.2f, r * 0.07f));
+    dl->AddCircle(c, r * 0.82f, ThemeGold(a * 0.55f), 32, 1.0f);
+    DrawOcarinaGlyph(dl, c, r * 0.62f, a);
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const float dx = mouse.x - c.x, dy = mouse.y - c.y;
+    if (ImGui::IsMouseClicked(0) && dx * dx + dy * dy <= r * r * 1.44f) {
+        OcarinaSongMenu_Toggle();
+    }
+}
 void DrawHudRemakeLayout() {
     if (!HudRemake_IsEnabled() || gPlayState == nullptr || sMenuOpen) return;
     if (gSaveContext.gameMode != GAMEMODE_NORMAL || gPlayState->pauseCtx.state != 0) return;
@@ -1275,6 +1314,7 @@ void DrawHudRemakeLayout() {
     if (OcarinaPromptActive() || OcarinaSongPlayedMode()) {
         // Song menu panel owns the upper screen; staff/hint stay out of
         // its way so nothing stacks. Fail keeps the vanilla red-X box.
+        DrawShowSongsTouchButton(dl, vp, W, H, alpha, true);
         if (OcarinaSongMenu_IsOpen()) {
             return;
         }
@@ -1293,6 +1333,7 @@ void DrawHudRemakeLayout() {
         }
         return; // no A/B context pills on top of the ocarina staff
     }
+    DrawShowSongsTouchButton(dl, vp, W, H, alpha, false);
     // Dialog open: the gameplay diamond and hint bar disappear; the
     // textbox owns the bottom of the screen. The only prompt is one
     // readable pill at the bottom-right corner of the dialog box, clear
@@ -2105,6 +2146,7 @@ Glyph StaticGlyph(CONTROLLERBUTTONS_T mask) {
         case BTN_CUSTOM_OCARINA_NOTE_A4: g.face = 3; return g; // Y
         case BTN_CUSTOM_OCARINA_NOTE_B4: g.face = 2; return g; // X
         case BTN_CUSTOM_OCARINA_NOTE_D5: g.face = 0; return g; // A
+        case BTN_CUSTOM_SHOW_OCARINA_SONGS: return TextGlyph("L3", "L3", "LS");
         default: return g;
     }
 }
@@ -2594,14 +2636,15 @@ void RemakeHud_DrawIconPreview() {
             { BTN_A, "A" }, { BTN_B, "B" }, { BTN_CLEFT, "C-Left" }, { BTN_CRIGHT, "C-Right" },
             { BTN_CUP, "C-Up" }, { BTN_CDOWN, "C-Down" }, { BTN_L, "L" }, { BTN_R, "R" },
             { BTN_Z, "Z" }, { BTN_START, "Start" },
+            { BTN_CUSTOM_SHOW_OCARINA_SONGS, "Show Ocarina Songs" },
         };
-        PhysicalKey keys[10][8];
-        int keyCounts[10];
-        for (int i = 0; i < 10; i++) {
+        PhysicalKey keys[11][8];
+        int keyCounts[11];
+        for (int i = 0; i < 11; i++) {
             keyCounts[i] = CollectPhysicalKeys((CONTROLLERBUTTONS_T)kActions[i].mask, family, keys[i], 8);
         }
-        for (int i = 0; i < 10 && conflictCount < 8; i++) {
-            for (int j = i + 1; j < 10 && conflictCount < 8; j++) {
+        for (int i = 0; i < 11 && conflictCount < 8; i++) {
+            for (int j = i + 1; j < 11 && conflictCount < 8; j++) {
                 for (int a = 0; a < keyCounts[i]; a++) {
                     bool shared = false;
                     for (int b = 0; b < keyCounts[j]; b++) {
@@ -2699,7 +2742,7 @@ void RemakeHud_DrawIconPreview() {
     float ly = origin.y + 126.0f;
     if (conflictCount == 0) {
         dl->AddText(ImVec2(origin.x + 4.0f, ly), dimCol,
-                    "No binding conflicts among A/B/C/L/R/Z/Start.");
+                    "No binding conflicts among A/B/C/L/R/Z/Start/Show Songs.");
     } else {
         for (int i = 0; i < shownConflicts; i++) {
             dl->AddText(ImVec2(origin.x + 4.0f, ly), IM_COL32(255, 170, 60, 255), conflicts[i].text);

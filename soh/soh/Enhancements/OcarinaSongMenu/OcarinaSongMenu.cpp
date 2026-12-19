@@ -2,6 +2,7 @@
 #include "libultraship/libultra/controller.h"
 #include <ship/Context.h>
 #include <libultraship/controller/controldeck/ControlDeck.h>
+#include <ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h>
 #include <fast/Fast3dGui.h>
 #include <imgui.h>
 #include <cmath>
@@ -40,7 +41,7 @@ namespace {
 #define CVAR_OCA_MENU_NAME CVAR_ENHANCEMENT("OcarinaSongMenu")
 
 // Botões de controle usados pelo menu (mude aqui se quiser outro mapeamento)
-constexpr int kBtnToggle = BTN_DUP; // abre/fecha o menu (D-Up: not an item/note slot; D-Down is a pinned item)
+constexpr int kBtnToggle = BTN_DUP; // legacy only; never used to open (it can sound a note)
 constexpr int kBtnPrev = BTN_DLEFT;
 constexpr int kBtnNext = BTN_DRIGHT;
 constexpr int kBtnListen = BTN_Z; // ouvir a melodia
@@ -137,6 +138,45 @@ bool IsSongLearned(const SongInfo& s) {
 
 bool IsGameplayReady() {
     return gPlayState != nullptr && gSaveContext.gameMode == 0 && gPlayState->pauseCtx.state == 0;
+}
+
+
+// Default once: L3/LS click, only when the action is unbound and L3 is not
+// already used by a known action. R3 is left alone (camera/fairy habits),
+// sprint is its own custom action. D-Pad Up never opens it (note sound).
+void SeedShowSongsBindingOnce() {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 0) != 0) return;
+    auto deck = Ship::Context::GetRawInstance()->GetControlDeck();
+    auto controller = deck ? deck->GetControllerByPort(0) : nullptr;
+    auto button = controller ? controller->GetButton(BTN_CUSTOM_SHOW_OCARINA_SONGS) : nullptr;
+    if (!button) return;
+    CVarSetInteger(CVAR_ENHANCEMENT("ShowOcarinaSongsSeeded"), 1);
+    for (const auto& e : button->GetAllButtonMappings()) {
+        if (e.second != nullptr && e.second->GetMappingType() == MAPPING_TYPE_GAMEPAD) return;
+    }
+    static const CONTROLLERBUTTONS_T kKnown[] = {
+        BTN_A, BTN_B, BTN_CUP, BTN_CDOWN, BTN_CLEFT, BTN_CRIGHT, BTN_L, BTN_R, BTN_Z, BTN_START,
+        BTN_DUP, BTN_DDOWN, BTN_DLEFT, BTN_DRIGHT, BTN_CUSTOM_JUMP, BTN_CUSTOM_SPRINT, BTN_CUSTOM_MAP,
+        BTN_CUSTOM_OCARINA_NOTE_D4, BTN_CUSTOM_OCARINA_NOTE_F4, BTN_CUSTOM_OCARINA_NOTE_A4,
+        BTN_CUSTOM_OCARINA_NOTE_B4, BTN_CUSTOM_OCARINA_NOTE_D5,
+    };
+    for (CONTROLLERBUTTONS_T mask : kKnown) {
+        auto other = controller->GetButton(mask);
+        if (!other) continue;
+        for (const auto& e : other->GetAllButtonMappings()) {
+            int port = 0, bit = 0, sdl = -1;
+            if (e.second != nullptr && e.second->GetMappingType() == MAPPING_TYPE_GAMEPAD &&
+                sscanf(e.first.c_str(), "P%d-B%d-SDLB%d", &port, &bit, &sdl) == 3 &&
+                sdl == SDL_CONTROLLER_BUTTON_LEFTSTICK) {
+                return; // L3 already does something else: stay unbound, no D-Pad fallback
+            }
+        }
+    }
+    auto mapping = std::make_shared<Ship::SDLButtonToButtonMapping>(
+        0, BTN_CUSTOM_SHOW_OCARINA_SONGS, static_cast<int32_t>(SDL_CONTROLLER_BUTTON_LEFTSTICK));
+    button->AddButtonMapping(mapping);
+    mapping->SaveToConfig();
+    button->SaveButtonMappingIdsToConfig();
 }
 
 void OpenMenu() {
@@ -381,7 +421,7 @@ void DrawNoteBlock(ImDrawList* dl, ImVec2 c, BtnNote n, float scale = 1.0f) {
 void DrawOpenHint() {
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    const char* text = "D-Pad Up: Song Menu   |   Back / B: put ocarina away";
+    const char* text = "Show Ocarina Songs (L3): Song Menu   |   Back / B: put ocarina away";
     ImVec2 ts = ImGui::CalcTextSize(text);
     const float padX = 16.0f, padY = 8.0f;
     float cx = vp->Pos.x + vp->Size.x * 0.5f;
@@ -484,7 +524,7 @@ void DrawMenu() {
     // Footer: how to move, listen and close. Mic state stays a small cue.
     const float footFs = H * 0.021f;
     char foot[160];
-    snprintf(foot, sizeof(foot), "D-Pad: choose    Z: listen    B / D-Pad Up: close%s",
+    snprintf(foot, sizeof(foot), "D-Pad: choose    Z: listen    B / Show Songs: close%s",
              CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic paused" : "");
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
 }
@@ -530,6 +570,7 @@ void OcarinaSongMenuWindow::DrawElement() {
     bool ready = IsGameplayReady();
     bool active = AudioOcarina_IsActive() != 0;
     bool ocarinaActive = enabled && ready && active;
+    if (enabled) SeedShowSongsBindingOnce();
 
 #if OSM_DEBUG
     {
@@ -555,9 +596,12 @@ void OcarinaSongMenuWindow::DrawElement() {
         return;
     }
 
-    // D-Pad Up is the D5 note when D-pad ocarina playback is on; the
-    // note wins and the song list stays in the pause Quest tab.
-    if ((pressed & kBtnToggle) && CVarGetInteger(CVAR_SETTING("CustomOcarina.Dpad"), 0) == 0) {
+    // Dedicated Show Ocarina Songs binding (default L3/LS click, or the
+    // touch button / touch slot) toggles and never plays a note.
+    const bool showSongsPressed = (pressed & BTN_CUSTOM_SHOW_OCARINA_SONGS) != 0;
+    // No D-Pad Up fallback: it can be a D5 note / extra item and must
+    // never make a sound just to open this menu. L3/touch only.
+    if (showSongsPressed) {
         if (sOpen) {
             CloseMenu();
         } else {
@@ -599,4 +643,11 @@ extern "C" int OcarinaSongMenu_IsOpen(void) {
 
 extern "C" void OcarinaSongMenu_Close(void) {
     CloseMenu();
+}
+
+extern "C" void OcarinaSongMenu_Toggle(void) {
+    if (!AudioOcarina_IsActive() || !IsGameplayReady()) return;
+    if (CVarGetInteger(CVAR_OCA_MENU_NAME, 1) == 0 ||
+        CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) == 0) return;
+    if (sOpen) CloseMenu(); else OpenMenu();
 }
