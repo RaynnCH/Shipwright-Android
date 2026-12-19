@@ -2455,6 +2455,20 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Keeps the minimap on screen during gameplay instead of letting it toggle off."));
+    AddWidget(path, "Ocarina Staff After First Note", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "Idle ocarina shows one small hint pill; the parchment staff only appears after your first note. "
+            "Off brings the staff up as soon as the ocarina is out."));
+    AddWidget(path, "Ocarina Song Menu (D-Pad Up)", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"))
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeMode"), 0); })
+        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
+            "While the ocarina is out, D-Pad Up opens the song panel above the staff: learned songs with "
+            "their notes, unlearned songs as ???. B or D-Pad Up closes it; note input is never blocked."));
     AddWidget(path, "Apply HUD Remake Preset", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
@@ -2464,6 +2478,8 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("RemakeHudStyle"), 4);
         })
         .Options(ButtonOptions().Tooltip(
@@ -2478,6 +2494,8 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeHideAB"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeZrTag"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeMinimapAlways"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1);
         })
         .Options(ButtonOptions().Tooltip(
             "Turns HUD Remake mode off and resets its options to their defaults. Modern Item Switching and "
@@ -2613,7 +2631,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("OcarinaSongMenu"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "While the ocarina is out, press D-Pad Down (on-screen D-Pad works too) to open a menu with every "
+            "While the ocarina is out, press D-Pad Up (on-screen D-Pad works too) to open a menu with every "
             "ocarina song, its notes on a music staff, and a button to listen to the melody."));
 
 

@@ -28,6 +28,7 @@ extern "C" {
 #include "variables.h"
 #include "functions.h"
 extern PlayState* gPlayState;
+int OcarinaSongMenu_IsOpen(void);
 }
 
 
@@ -398,6 +399,9 @@ void DrawCornerItem() {
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
+    if (gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
+        return; // dialog / ocarina owns the screen; no corner clutter over it
+    }
     // Pause menu (and debug menu) open: the corner item disappears, otherwise it covers the rupees.
     // The carousel does not use pauseCtx (it is just Play_Update's isPaused), so it is unaffected.
     if (gPlayState->pauseCtx.state != 0 || gPlayState->pauseCtx.debugState != 0) {
@@ -697,11 +701,11 @@ void DrawReferencePill(ImDrawList* dl, ImVec2 mn, ImVec2 mx, float alpha) {
 // No Attack label: the prompt only ever shows the interaction itself.
 void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label, float H, float alpha,
                     bool faintDiamond = false, const char* labelB = nullptr) {
-    float fs = H * 0.020f;
-    const float d = H * 0.034f; // diamond radius, reference proportions
-    const float gap = H * 0.009f;
-    const float h = H * 0.040f;
-    const float btnR = H * 0.019f;
+    float fs = H * 0.029f;
+    const float d = H * 0.056f; // diamond radius, reference proportions
+    const float gap = H * 0.012f;
+    const float h = H * 0.058f;
+    const float btnR = H * 0.028f;
     const float labelW = TextWidth(label, fs);
     // Diamond centre; face index 0 bottom, 1 right, 2 left, 3 top.
     const ImVec2 dc(c.x - labelW * 0.5f, c.y);
@@ -720,7 +724,7 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
     // Switch letters, ReDemake light keys, or Original N64 discs.
     const int family = ButtonFamily();
     if (faintDiamond) {
-        const float fr = H * 0.0165f;
+        const float fr = H * 0.026f;
         for (int i = 0; i < 4; i++) {
             if (i == activeFace) {
                 continue;
@@ -746,7 +750,9 @@ void DrawPromptPill(ImDrawList* dl, ImVec2 c, int activeMask, const char* label,
             }
         }
     }
-    if (faintDiamond) {
+    if (faintDiamond || LiveFaceButton(activeMask) >= 0) {
+        // Reference active disc (white, dark glyph; inverted in White),
+        // glyph from the one resolver, so button swap moves the letter.
         DrawReferenceFaceGlyph(dl, bc, btnR, activeFace, alpha, true);
     } else {
         // Non-diamond pill (kept for completeness): binding label on a
@@ -873,7 +879,7 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     }
     const ImU32 inkDark = IM_COL32(52, 40, 24, a);
     // Title: "You played <song>!" with the song name in red, as the reference.
-    const float titleFs = H * 0.030f;
+    const float titleFs = H * 0.036f;
     const char* songName = played ? OcarinaSongName(song) : nullptr;
     if (songName != nullptr) {
         char tail[64];
@@ -913,14 +919,17 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
     static const int kRow[5] = { 4, 3, 2, 1, 0 };
     static const int kMask[5] = { BTN_A, BTN_CDOWN, BTN_CRIGHT, BTN_CLEFT, BTN_CUP };
     static const char* kFallback[5] = { "A", "Y", "RB", "X", "RT" };
-    const float discR = lineGap * 0.78f;
+    const float discR = lineGap * 0.95f;
     const float noteGap = (staffRight - staffLeft) / 8.5f;
+    // Centre the note group on the staff instead of leaving it left-heavy
+    // with a long empty tail (a 6-note song read as scattered discs).
+    const float noteStartX = (staffLeft + staffRight) * 0.5f - noteGap * (float)(count - 1) * 0.5f;
     for (int i = 0; i < count; i++) {
         const int btn = notes[i];
         if (btn < 0 || btn > 4) {
             continue;
         }
-        const ImVec2 c(staffLeft + noteGap * ((float)i + 0.9f), staffTop + lineGap * (float)kRow[btn] * 0.92f);
+        const ImVec2 c(noteStartX + noteGap * (float)i, staffTop + lineGap * (float)kRow[btn] * 0.92f);
         const int face = LiveFaceButton(kMask[btn]);
         if (face >= 0) {
             // Note disc in the chosen icon style, at the bound face button.
@@ -930,20 +939,22 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
             dl->AddCircle(c, discR, ThemeRing(alpha), 28, fmaxf(1.0f, discR * 0.10f));
             char label[16];
             snprintf(label, sizeof(label), "%s", BindingLabel(kMask[btn], ButtonFamily(), kFallback[btn]));
-            float fs = discR * 1.15f;
-            if (TextWidth(label, fs) > discR * 1.65f) {
-                fs *= (discR * 1.65f) / TextWidth(label, fs);
+            // Shoulder/trigger bindings (RB, RT, ZR...) are real live
+            // bindings for C notes; fit the whole label inside the disc.
+            float fs = discR * 0.95f;
+            if (TextWidth(label, fs) > discR * 1.45f) {
+                fs *= (discR * 1.45f) / TextWidth(label, fs);
             }
             DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
         }
     }
     if (!played) {
         // Hint and B Back inside the parchment, replacing the old pill.
-        const float fs = H * 0.021f;
+        const float fs = H * 0.026f;
         const float hy = mx.y - bh * 0.13f;
         DrawOcarinaGlyph(dl, ImVec2(mn.x + bw * 0.055f, hy), fs * 0.72f, alpha);
-        DrawTextCentered(dl, "Notes: D-pad / Right stick",
-                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth("Notes: D-pad / Right stick", fs) * 0.5f, hy), fs,
+        DrawTextCentered(dl, "Notes: D-pad / Right stick   Songs: D-Pad Up",
+                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth("Notes: D-pad / Right stick   Songs: D-Pad Up", fs) * 0.5f, hy), fs,
                          inkDark);
         const float r = fs * 0.72f;
         const float bx = mx.x - bw * 0.16f;
@@ -952,8 +963,41 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
         DrawTextCentered(dl, "Back", ImVec2(bx + r + H * 0.008f + TextWidth("Back", fs) * 0.5f, hy), fs, inkDark);
     }
 }
+
+// Idle ocarina: no big staff until the first note is actually played
+// (user request). One small elegant pill, bottom centre, clear of the
+// dialog prompt corner and of the user's own touch layout.
+void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
+    const bool songs = CVarGetInteger(CVAR_ENHANCEMENT("OcarinaSongMenu"), 1) != 0 &&
+                       CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0;
+    const char* main = "Play a note";
+    const char* sub = songs ? "Songs: D-Pad Up" : "Notes: D-pad / Right stick";
+    const float fs = H * 0.027f;
+    const float h = H * 0.062f;
+    const float r = h * 0.36f;
+    const float pad = H * 0.024f;
+    const float gap = H * 0.014f;
+    const float w = pad * 2.0f + r * 2.0f + gap + TextWidth(main, fs) + gap * 1.6f + TextWidth(sub, fs * 0.86f) +
+                    gap * 1.6f + r * 2.0f + gap + TextWidth("Back", fs);
+    const float cx = vp->Pos.x + W * 0.5f;
+    const float cy = vp->Pos.y + H * 0.93f;
+    const ImVec2 mn(cx - w * 0.5f, cy - h * 0.5f), mx(cx + w * 0.5f, cy + h * 0.5f);
+    DrawElegantPill(dl, mn, mx, h * 0.5f, alpha, GlyphThemeWhite() ? 225 : 200);
+    const ImU32 ink = ThemeInk(alpha);
+    float x = mn.x + pad + r;
+    DrawOcarinaGlyph(dl, ImVec2(x, cy), r, alpha);
+    x += r + gap + TextWidth(main, fs) * 0.5f;
+    DrawTextCentered(dl, main, ImVec2(x, cy), fs, ink);
+    x += TextWidth(main, fs) * 0.5f + gap * 1.6f + TextWidth(sub, fs * 0.86f) * 0.5f;
+    DrawTextCentered(dl, sub, ImVec2(x, cy), fs * 0.86f, ThemeGold(alpha));
+    x += TextWidth(sub, fs * 0.86f) * 0.5f + gap * 1.6f + r;
+    const int backFace = LiveFaceButton(BTN_B);
+    DrawFaceGlyph(dl, ImVec2(x, cy), r, backFace >= 0 ? backFace : 1, alpha);
+    x += r + gap + TextWidth("Back", fs) * 0.5f;
+    DrawTextCentered(dl, "Back", ImVec2(x, cy), fs, ink);
+}
 void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
-    const char* notes = "Notes: D-pad / Right stick";
+    const char* notes = "Notes: D-pad / Right stick   Songs: D-Pad Up";
     const char* back = "Back";
     const char* btnB = BindingLabel(BTN_B, ButtonFamily(), "B");
     if (btnB[0] == 'X' || btnB[0] == 'Y') {
@@ -1043,8 +1087,44 @@ void DrawHudRemakeLayout() {
     float alpha = (float)gPlayState->interfaceCtx.healthAlpha / 255.0f;
     if (alpha <= 0.01f) alpha = 1.0f;
     if (OcarinaPromptActive() || OcarinaSongPlayedMode()) {
-        DrawOcarinaStaff(dl, vp, W, H, alpha);
+        // Song menu panel owns the upper screen; staff/hint stay out of
+        // its way so nothing stacks. Fail keeps the vanilla red-X box.
+        if (OcarinaSongMenu_IsOpen()) {
+            return;
+        }
+        if (gPlayState->msgCtx.msgMode == MSGMODE_OCARINA_FAIL) {
+            return;
+        }
+        // Staff only after the first note (default): idle ocarina shows
+        // one small hint pill instead of the big parchment staff.
+        int probe[8];
+        const bool staffAfterFirst =
+            CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaStaffAfterFirstNote"), 1) != 0;
+        if (!OcarinaSongPlayedMode() && staffAfterFirst && TrackOcarinaNotes(probe) == 0) {
+            DrawOcarinaIdleHint(dl, vp, W, H, alpha);
+        } else {
+            DrawOcarinaStaff(dl, vp, W, H, alpha);
+        }
         return; // no A/B context pills on top of the ocarina staff
+    }
+    // Dialog open: the gameplay diamond and hint bar disappear; the
+    // textbox owns the bottom of the screen. The only prompt is one
+    // readable pill at the bottom-right corner of the dialog box, clear
+    // of the text and of the touch layout: "Next" while the message
+    // waits for input, "Return" when the game asks for it. The disc
+    // follows the live binding, button swap included. The user's touch
+    // layout itself is never hidden or dimmed by HUD Remake.
+    const int msgMode = gPlayState->msgCtx.msgMode;
+    if (msgMode != MSGMODE_NONE) {
+        const ImVec2 dialogPrompt(vp->Pos.x + W * 0.715f, vp->Pos.y + H * 0.885f);
+        if (msgMode == MSGMODE_TEXT_AWAIT_INPUT || msgMode == MSGMODE_TEXT_AWAIT_NEXT) {
+            DrawPromptPill(dl, dialogPrompt, BTN_A, "Next", H, alpha);
+        } else if (gPlayState->interfaceCtx.unk_1FC == DO_ACTION_RETURN) {
+            DrawPromptPill(dl, dialogPrompt, BTN_B, "Return", H, alpha);
+        } else if (gPlayState->interfaceCtx.unk_1F0 == DO_ACTION_RETURN) {
+            DrawPromptPill(dl, dialogPrompt, BTN_A, "Return", H, alpha);
+        }
+        return;
     }
     // Context prompt pill near Link, lower-right of centre, interaction only.
     int actionA = gPlayState->interfaceCtx.unk_1F0;
@@ -1053,8 +1133,8 @@ void DrawHudRemakeLayout() {
     // B prompt only for a real Return/Back context (aiming, climbing). Put Away is
     // not an interaction, so it never raises a permanent prompt while walking.
     const char* nameB = (actionB == DO_ACTION_RETURN) ? DoActionName(actionB) : nullptr;
-    const float cx = vp->Pos.x + W * 0.605f;
-    const float cy = vp->Pos.y + H * 0.815f;
+    const float cx = vp->Pos.x + W * 0.585f;
+    const float cy = vp->Pos.y + H * 0.79f;
     Player* player = GET_PLAYER(gPlayState);
     const bool climbing =
         player != nullptr && (player->stateFlags1 & (PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_CLIMBING_LEDGE));
@@ -1128,15 +1208,32 @@ void DrawParchmentMinimap() {
     if (alpha <= 0.01f) {
         return;
     }
+    if (gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
+        return; // dialog / ocarina: no frame floating over the textbox
+    }
     ImGuiViewport* vp = ImGui::GetMainViewport();
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const float W = vp->Size.x;
     const float H = vp->Size.y;
-    const ImVec2 mn(vp->Pos.x + W - H * 0.235f, vp->Pos.y + H * 0.66f);
-    const ImVec2 mx(vp->Pos.x + W - H * 0.045f, vp->Pos.y + H * 0.90f);
+    // Frame follows the minimap's actual bounds for this scene (HUD units,
+    // right-anchored like Minimap_Draw), with a small even padding, instead
+    // of one fixed box that sat mostly empty beside the real map.
+    const HudMap map = GetHudMap();
+    const int mapIndex = gSaveContext.mapIndex;
+    float mmX = 216.0f, mmY = 150.0f, mmW = 80.0f, mmH = 73.0f;
+    if (gMapData != nullptr && mapIndex >= 0 && mapIndex < 24 && gMapData->owMinimapWidth[mapIndex] > 0) {
+        mmX = (float)gMapData->owMinimapPosX[mapIndex];
+        mmY = (float)gMapData->owMinimapPosY[mapIndex];
+        mmW = (float)gMapData->owMinimapWidth[mapIndex];
+        mmH = (float)gMapData->owMinimapHeight[mapIndex];
+    }
+    const float pad = 5.0f * map.unit;
+    const float right = vp->Pos.x + W - (320.0f - (mmX + mmW)) * map.unit + pad;
+    const ImVec2 mn(right - mmW * map.unit - pad * 2.0f, map.oy + mmY * map.unit - pad);
+    const ImVec2 mx(right, map.oy + (mmY + mmH) * map.unit + pad);
     // Cyan minimap inside a thin gold rounded frame, translucent fill,
     // soft shadow, gold north marker: Black dark glass, White parchment.
-    DrawElegantPill(dl, mn, mx, H * 0.022f, alpha, GlyphThemeWhite() ? 42 : 26);
+    DrawElegantPill(dl, mn, mx, H * 0.018f, alpha, GlyphThemeWhite() ? 42 : 26);
     const ImVec2 c((mn.x + mx.x) * 0.5f, mn.y);
     dl->AddTriangleFilled(ImVec2(c.x, c.y - H * 0.016f), ImVec2(c.x - H * 0.012f, c.y + H * 0.004f),
                           ImVec2(c.x + H * 0.012f, c.y + H * 0.004f), ThemeGold(alpha));

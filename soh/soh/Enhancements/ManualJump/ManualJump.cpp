@@ -170,33 +170,12 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
     return false;
 }
 
-// Climb hop on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER):
-// Y hops while still holding on, like the remake, instead of jumping off.
-// Ladders hop up/down only; climbable vines/walls also hop left/right
-// along the wall.
-//
-// Elegant hop, redesigned after the run #242 test videos. The old hop
-// added a decaying step straight to the position every frame: fastest on
-// the first frame, no anticipation, no arc away from the wall, the vanilla
-// climb animation translating on top of it, a fresh press restarting it
-// mid-flight, and no target validation, so it read as sliding/teleporting
-// along the wall, could hop past the vine edge and fall, and could hop
-// down through the floor at the bottom of a ladder. This version is a
-// small state machine with an absolute, eased trajectory:
-//
-//   Anticipate (3f)  dip slightly against the hop direction, squash
-//   Flight     (11f) smoothstep to the target, pulled away from the wall
-//                    in a shallow arc, slight stretch and lean back
-//   Settle     (3f)  tiny overshoot that damps out, grip sound on landing
-//
-// The direction is locked at the press; a press during flight is buffered
-// and chains into the next hop after settle, never restarting mid-air.
-// Position is set absolutely each frame, so the vanilla climb translation
-// cannot double up with the hop; the climb animation keeps cycling
-// underneath (hands reaching) and vanilla resumes from the target,
-// including its own top/bottom dismount. Downward targets are clamped
-// above the floor so a hop can never sink through it, and a hop that
-// would be shorter than a grip is refused instead of sliding.
+// Climb hop on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER): Y hops while still
+// holding on, like the remake. Ladders hop up/down only; climbable vines/walls also hop
+// left/right. Absolute eased trajectory (anticipate/flight/settle) plus a procedural limb pose
+// at draw time, so the body loads, pushes, reaches and re-grips instead of sliding rigidly
+// along the wall on the vanilla climb cycle. Direction locks at the press; a press in flight
+// buffers and chains after settle. Downward targets clamp above the floor.
 namespace {
 enum class HopPhase { Idle, Anticipate, Flight, Settle };
 struct ClimbHop {
@@ -208,13 +187,14 @@ struct ClimbHop {
     Vec3f normal = { 0.0f, 0.0f, 0.0f }; // away from the wall
     float pullAway = 5.5f;
     float baseScaleY = 0.0f;
+    int kind = 1; // 1 up, 2 down, 3 left, 4 right
     int pendingKind = 0; // buffered direction: 0 none, 1 up, 2 down, 3 left, 4 right
     int pendingFrames = 0;
 };
 ClimbHop sHop;
-constexpr int kAnticipateFrames = 3;
-constexpr int kFlightFrames = 11;
-constexpr int kSettleFrames = 3;
+constexpr int kAnticipateFrames = 4;
+constexpr int kFlightFrames = 13;
+constexpr int kSettleFrames = 4;
 
 float HopSmooth(float t) {
     return t * t * (3.0f - 2.0f * t);
@@ -246,15 +226,15 @@ bool HopBegin(Player* player, PlayState* play, int kind) {
     // Player forward is (sin yaw, cos yaw) toward the wall; the player's
     // right hand side is (-cos yaw, sin yaw), away from the wall is back.
     Vec3f dir = { 0.0f, 1.0f, 0.0f };
-    float distance = 27.0f * scale;
-    sHop.pullAway = 5.5f * scale;
+    float distance = 26.0f * scale;
+    sHop.pullAway = 7.0f * scale;
     if (kind == 2) {
         dir.y = -1.0f;
     } else if (kind == 3 || kind == 4) {
         const float side = kind == 4 ? 1.0f : -1.0f;
         dir = { -Math_CosS(yaw) * side, 0.0f, Math_SinS(yaw) * side };
-        distance = 24.0f * scale;
-        sHop.pullAway = 4.5f * scale;
+        distance = 23.0f * scale;
+        sHop.pullAway = 6.0f * scale;
     }
     Vec3f target = player->actor.world.pos;
     target.x += dir.x * distance;
@@ -274,6 +254,7 @@ bool HopBegin(Player* player, PlayState* play, int kind) {
     if (kind == 1 && (player->actor.bgCheckFlags & BGCHECKFLAG_CEILING)) {
         return false;
     }
+    sHop.kind = kind;
     sHop.phase = HopPhase::Anticipate;
     sHop.frame = 0;
     sHop.start = player->actor.world.pos;
@@ -358,6 +339,14 @@ static void TryClimbJump() {
             sHop.phase = HopPhase::Settle;
             sHop.frame = 0;
             Player_PlaySfx(&player->actor, NA_SE_PL_CLIMB_CLIFF);
+            Vec3f dustPos = sHop.target;
+            dustPos.x += sHop.normal.x * 6.0f;
+            dustPos.z += sHop.normal.z * 6.0f;
+            Vec3f dustVel = { sHop.normal.x * 0.5f, -0.3f, sHop.normal.z * 0.5f };
+            Vec3f dustAccel = { 0.0f, -0.05f, 0.0f };
+            Color_RGBA8 prim = { 190, 180, 160, 255 };
+            Color_RGBA8 env = { 120, 110, 95, 255 };
+            EffectSsDust_Spawn(play, 3, &dustPos, &dustVel, &dustAccel, &prim, &env, 70, 30, 12, 0);
         }
     } else { // Settle
         const float t = (float)sHop.frame / (float)kSettleFrames;
@@ -383,6 +372,130 @@ static void TryClimbJump() {
         player->actor.scale.y = sHop.baseScaleY * stretch;
     }
     player->actor.shape.rot.x = (s16)(-0x600 * lean);
+}
+
+
+// Procedural hop pose, additive on the vanilla climb cycle at draw time (rot is a per-draw
+// copy, so nothing persists or needs cleanup). Joint z is the sagittal pitch: negative swings
+// a limb forward/up, positive bends the knee and pitches the head down; elbow bend is negative.
+// Envelopes: load (anticipate crouch), push (early flight leg drive), reach (late flight lead
+// hand to the new grip), air (mid-flight release/tuck), absorb (settle damping).
+extern "C" void ManualJump_ApplyClimbHopPose(Player* player, s32 limbIndex, Vec3f* pos, Vec3s* rot) {
+    (void)pos;
+    if (sHop.phase == HopPhase::Idle || player == nullptr || gPlayState == nullptr ||
+        player != GET_PLAYER(gPlayState) || !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER)) {
+        return;
+    }
+    float load = 0.0f, push = 0.0f, reach = 0.0f, air = 0.0f, absorb = 0.0f;
+    if (sHop.phase == HopPhase::Anticipate) {
+        load = HopSmooth((float)sHop.frame / (float)kAnticipateFrames);
+    } else if (sHop.phase == HopPhase::Flight) {
+        const float t = (float)sHop.frame / (float)kFlightFrames;
+        air = sinf(3.14159265f * t);
+        push = t < 0.4f ? sinf(3.14159265f * t / 0.4f) : 0.0f;
+        reach = t > 0.2f ? HopSmooth((t - 0.2f) / 0.8f) : 0.0f;
+        load = 1.0f - HopSmooth(t < 0.35f ? t / 0.35f : 1.0f);
+    } else {
+        absorb = 1.0f - (float)sHop.frame / (float)kSettleFrames;
+        reach = absorb;
+    }
+    const int kind = sHop.kind;
+    const bool leadRight = kind == 1 || kind == 4;
+    const float sideSign = kind == 4 ? 1.0f : kind == 3 ? -1.0f : 0.0f;
+    constexpr float kDeg = 65536.0f / 360.0f;
+    auto addZ = [&](float deg) { rot->z = (s16)(rot->z + deg * kDeg); };
+    auto addY = [&](float deg) { rot->y = (s16)(rot->y + deg * kDeg); };
+    auto addX = [&](float deg) { rot->x = (s16)(rot->x + deg * kDeg); };
+
+    switch (limbIndex) {
+        case PLAYER_LIMB_WAIST:
+        case PLAYER_LIMB_LOWER:
+            addZ(7.0f * load - 5.0f * air + 5.0f * absorb);
+            addX(sideSign * (4.0f * load + 7.0f * air));
+            break;
+        case PLAYER_LIMB_UPPER:
+        case PLAYER_LIMB_TORSO:
+            // Torso loads toward the wall, opens away in flight, leans into a sideways hop.
+            addZ(9.0f * load - 8.0f * air + (kind == 2 ? 6.0f : -4.0f) * reach + 6.0f * absorb);
+            addX(sideSign * (5.0f * load + 10.0f * air + 4.0f * absorb));
+            addY(sideSign * 8.0f * air);
+            break;
+        case PLAYER_LIMB_HEAD:
+            // Eyes on the target grip the whole hop.
+            if (kind == 1) {
+                addZ(-13.0f * (load + reach) + 5.0f * absorb);
+            } else if (kind == 2) {
+                addZ(15.0f * (load + reach) - 5.0f * absorb);
+            } else {
+                addY(-sideSign * 16.0f * (load + reach));
+                addZ(-4.0f * air);
+            }
+            break;
+        case PLAYER_LIMB_L_SHOULDER:
+        case PLAYER_LIMB_R_SHOULDER: {
+            const bool lead = (limbIndex == PLAYER_LIMB_R_SHOULDER) == leadRight;
+            if (lead) {
+                addZ(12.0f * load); // pull down to load
+                if (kind == 1) {
+                    addZ(-40.0f * reach); // reach up to the new grip
+                } else if (kind == 2) {
+                    addZ(28.0f * reach); // reach down
+                } else {
+                    addY(-sideSign * 34.0f * reach); // reach sideways
+                    addZ(-14.0f * reach);
+                }
+                addZ(-6.0f * absorb);
+            } else {
+                // Trail hand lets go and swings clear, then re-grips on settle.
+                addZ(10.0f * load + 18.0f * air - 8.0f * absorb);
+                addY((limbIndex == PLAYER_LIMB_R_SHOULDER ? 1.0f : -1.0f) * 10.0f * air);
+            }
+            break;
+        }
+        case PLAYER_LIMB_L_FOREARM:
+        case PLAYER_LIMB_R_FOREARM: {
+            const bool lead = (limbIndex == PLAYER_LIMB_R_FOREARM) == leadRight;
+            if (lead) {
+                addZ(-24.0f * load + 22.0f * reach - 16.0f * absorb); // bend, extend to grip, absorb
+            } else {
+                addZ(-20.0f * load - 28.0f * air - 14.0f * absorb);
+            }
+            break;
+        }
+        case PLAYER_LIMB_L_THIGH:
+        case PLAYER_LIMB_R_THIGH: {
+            const bool lead = (limbIndex == PLAYER_LIMB_R_THIGH) == leadRight;
+            addZ(-16.0f * load); // knees up in the crouch
+            if (lead) {
+                addZ(-24.0f * reach - 8.0f * absorb); // knee drives up to the foothold
+            } else {
+                addZ(22.0f * push - 20.0f * air); // push leg extends, then tucks
+            }
+            if (kind == 3 || kind == 4) {
+                addY(-sideSign * (lead ? 16.0f : 6.0f) * reach);
+            }
+            break;
+        }
+        case PLAYER_LIMB_L_SHIN:
+        case PLAYER_LIMB_R_SHIN: {
+            const bool lead = (limbIndex == PLAYER_LIMB_R_SHIN) == leadRight;
+            addZ(26.0f * load + 12.0f * absorb);
+            if (lead) {
+                addZ(18.0f * reach);
+            } else {
+                addZ(-16.0f * push + 34.0f * air); // straighten on push, heel-kick tuck in air
+            }
+            break;
+        }
+        case PLAYER_LIMB_L_FOOT:
+        case PLAYER_LIMB_R_FOOT: {
+            const bool lead = (limbIndex == PLAYER_LIMB_R_FOOT) == leadRight;
+            addZ(lead ? -8.0f * reach : 26.0f * push - 10.0f * air); // toe-off on the push foot
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 static void RegisterManualJump() {
