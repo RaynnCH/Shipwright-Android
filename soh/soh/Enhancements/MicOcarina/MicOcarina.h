@@ -28,6 +28,18 @@ float MicOcarina_GetLevel(void);
 // para a nota válida mais próxima. Ajuda com voz e violão. Pode ser chamada a qualquer momento.
 void MicOcarina_SetTolerant(int enabled);
 
+// Noise gate 0..100 (higher rejects more room noise) and stability
+// 0=relaxed, 1=balanced, 2=strict. Safe to call every frame.
+void MicOcarina_SetOptions(int noiseGate, int stability);
+
+// Latest candidate before the stability vote accepts it (-1 = none), pitch
+// confidence 0..1, and signed cents from that candidate. These drive the
+// staff glow and calibration UI; only MicOcarina_GetNote() plays a note.
+int MicOcarina_GetCandidateNote(void);
+float MicOcarina_GetConfidence(void);
+float MicOcarina_GetCentsOffset(void);
+float MicOcarina_GetNoiseFloor(void);
+
 // Encerra tudo (também é registrado via atexit).
 void MicOcarina_Stop(void);
 

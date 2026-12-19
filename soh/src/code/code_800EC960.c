@@ -2042,10 +2042,15 @@ void AudioOcarina_PlayControllerInput(u8 unused) {
         // SoH: Microphone ocarina (hum/sing/play a real instrument)
         if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0)) {
             MicOcarina_SetTolerant(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTolerant"), 0));
+            MicOcarina_SetOptions(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicNoiseGate"), 35),
+                                  CVarGetInteger(CVAR_SETTING("CustomOcarina.MicStability"), 1));
             MicOcarina_Poll(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicOctave"), 0),
                             CVarGetInteger(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45),
                             CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTuning"), 0));
-            if (sCurOcarinaPitch == OCARINA_PITCH_NONE) {
+            // Practice mode still listens and drives the staff glow, but
+            // never enters a note, so calibration cannot trigger a song.
+            if (sCurOcarinaPitch == OCARINA_PITCH_NONE &&
+                !CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0)) {
                 switch (MicOcarina_GetNote()) {
                     case 0:
                         if (GameInteractor_Should(VB_HAVE_OCARINA_NOTE_D4, true)) {

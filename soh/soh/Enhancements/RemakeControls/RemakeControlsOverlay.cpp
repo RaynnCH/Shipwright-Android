@@ -4,6 +4,7 @@
 #include "RemakeControls.h"
 #include "soh/Enhancements/controls/TouchHud.h"
 #include "soh/Enhancements/controls/TouchHudBindings.h"
+#include "soh/Enhancements/MicOcarina/MicOcarina.h"
 
 #include <ship/Context.h>
 #include <ship/controller/controldeck/ControlDeck.h>
@@ -948,14 +949,53 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
             DrawTextCentered(dl, label, c, fs, ThemeInk(alpha));
         }
     }
+    // Microphone candidate: a glowing, not-yet-entered disc in the next
+    // staff slot. It only becomes a real note after the stability vote,
+    // so the player can see pitch/confidence without false entries.
+    if (!played && CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0 && count < 8) {
+        const int cand = MicOcarina_GetCandidateNote();
+        const float conf = MicOcarina_GetConfidence();
+        if (cand >= 0 && cand <= 4) {
+            const ImVec2 c(noteStartX + noteGap * (float)count,
+                           staffTop + lineGap * (float)kRow[cand] * 0.92f);
+            const float glow = discR * (1.25f + 0.35f * conf);
+            dl->AddCircle(c, glow, IM_COL32(64, 224, 128, (int)(150.0f * alpha * conf)), 32,
+                          fmaxf(1.5f, discR * 0.12f));
+            dl->AddCircleFilled(c, discR, IM_COL32(246, 244, 236, (int)(235.0f * alpha)), 28);
+            dl->AddCircle(c, discR, ThemeAccent(alpha), 28, fmaxf(1.2f, discR * 0.10f));
+            const int face = LiveFaceButton(kMask[cand]);
+            if (face >= 0) {
+                DrawFaceGlyph(dl, c, discR * 0.82f, face, alpha);
+            } else {
+                char label[16];
+                snprintf(label, sizeof(label), "%s", BindingLabel(kMask[cand], ButtonFamily(), kFallback[cand]));
+                float fs = discR * 0.82f;
+                if (TextWidth(label, fs) > discR * 1.35f) fs *= (discR * 1.35f) / TextWidth(label, fs);
+                DrawTextCentered(dl, label, c, fs, IM_COL32(24, 40, 28, a));
+            }
+        }
+    }
     if (!played) {
         // Hint and B Back inside the parchment, replacing the old pill.
         const float fs = H * 0.026f;
         const float hy = mx.y - bh * 0.13f;
         DrawOcarinaGlyph(dl, ImVec2(mn.x + bw * 0.055f, hy), fs * 0.72f, alpha);
-        DrawTextCentered(dl, "Notes: D-pad / Right stick   Songs: D-Pad Up",
-                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth("Notes: D-pad / Right stick   Songs: D-Pad Up", fs) * 0.5f, hy), fs,
-                         inkDark);
+        char hint[96];
+        if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
+            const int st = MicOcarina_GetState();
+            if (st == 2) snprintf(hint, sizeof(hint), "Mic permission denied - buttons still work");
+            else if (st == 3) snprintf(hint, sizeof(hint), "Mic failed to open - buttons still work");
+            else if (CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) != 0)
+                snprintf(hint, sizeof(hint), "Mic practice %d%%   Songs: D-Pad Up",
+                         (int)(MicOcarina_GetConfidence() * 100.0f));
+            else
+                snprintf(hint, sizeof(hint), "Mic listening %d%%   Songs: D-Pad Up",
+                         (int)(MicOcarina_GetConfidence() * 100.0f));
+        } else {
+            snprintf(hint, sizeof(hint), "Notes: D-pad / Right stick   Songs: D-Pad Up");
+        }
+        DrawTextCentered(dl, hint,
+                         ImVec2(mn.x + bw * 0.055f + fs + TextWidth(hint, fs) * 0.5f, hy), fs, inkDark);
         const float r = fs * 0.72f;
         const float bx = mx.x - bw * 0.16f;
         const int backFace = LiveFaceButton(BTN_B);
@@ -970,7 +1010,24 @@ void DrawOcarinaStaff(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float
 void DrawOcarinaIdleHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha) {
     const bool songs = CVarGetInteger(CVAR_ENHANCEMENT("OcarinaSongMenu"), 1) != 0 &&
                        CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeOcarinaSongMenu"), 1) != 0;
+    static char mainBuf[64];
     const char* main = "Play a note";
+    if (CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) != 0) {
+        const int st = MicOcarina_GetState();
+        const int cand = MicOcarina_GetCandidateNote();
+        static const char* kPitch[5] = { "D4", "F4", "A4", "B4", "D5" };
+        if (st == 2) main = "Mic permission denied";
+        else if (st == 3) main = "Mic failed to open";
+        else if (cand >= 0 && cand <= 4) {
+            snprintf(mainBuf, sizeof(mainBuf), "%s %s %+dc %d%%",
+                     CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) ? "Practice" : "Mic",
+                     kPitch[cand], (int)MicOcarina_GetCentsOffset(),
+                     (int)(MicOcarina_GetConfidence() * 100.0f));
+            main = mainBuf;
+        } else {
+            main = CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0) ? "Mic practice - hum" : "Mic listening - hum";
+        }
+    }
     const char* sub = songs ? "Songs: D-Pad Up" : "Notes: D-pad / Right stick";
     const float fs = H * 0.027f;
     const float h = H * 0.062f;

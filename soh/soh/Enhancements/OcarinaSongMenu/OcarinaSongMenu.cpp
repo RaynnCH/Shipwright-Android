@@ -505,7 +505,7 @@ void DrawMenu() {
     const float footFs = H * 0.021f;
     char foot[160];
     snprintf(foot, sizeof(foot), "D-Pad: choose    Z: listen    B / D-Pad Up: close%s",
-             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic on" : "");
+             CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0) ? "    Mic paused" : "");
     textAt(foot, ImVec2((pMin.x + pMax.x - textW(foot, footFs)) * 0.5f, pMax.y - H * 0.042f), footFs, inkDim);
 }
 

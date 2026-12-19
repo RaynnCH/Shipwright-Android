@@ -60,6 +60,12 @@ std::atomic<float> gRmsThreshold{ 0.0126f };
 std::atomic<float> gTuningCents{ 0.0f };
 std::atomic<int> gOctaveShift{ 0 };
 std::atomic<bool> gTolerant{ false };
+std::atomic<int> gNoiseGate{ 35 };
+std::atomic<int> gStability{ 1 };
+std::atomic<int> gCandidate{ -1 };
+std::atomic<float> gConfidence{ 0.0f };
+std::atomic<float> gCentsOffset{ 0.0f };
+std::atomic<float> gNoiseFloor{ 0.0f };
 std::atomic<float> gDebugHz{ 0.0f };
 std::atomic<float> gDebugMidi{ 0.0f };
 std::atomic<float> gLevel{ 0.0f }; // 0 = silêncio; 0.25..1 = som acima do limiar (indicador visual)
@@ -77,8 +83,13 @@ void SDLCALL CaptureCb(void*, Uint8* stream, int len) {
     }
 }
 
-// YIN simplificado. Retorna Hz, ou 0 se não houver nota clara.
-float DetectPitch(const std::vector<float>& x, float sr) {
+// YIN simplificado. Retorna Hz, ou 0 se não houver nota clara. Confidence
+// is 1 - CMNDF at the chosen period: near 1 for a clean periodic tone,
+// lower for breath, speech, room noise and speaker bleed.
+float DetectPitch(const std::vector<float>& x, float sr, float* outConfidence) {
+    if (outConfidence != nullptr) {
+        *outConfidence = 0.0f;
+    }
     const int W = kWindow - kMaxTau;
     std::vector<float> d(kMaxTau, 0.0f);
     for (int tau = 1; tau < kMaxTau; tau++) {
@@ -114,19 +125,25 @@ float DetectPitch(const std::vector<float>& x, float sr) {
                 best = tau;
             }
         }
-        if (best < 1 || minVal > 0.25f) {
+        if (best < 1 || minVal > 0.32f) {
             return 0.0f;
         }
     }
     float s0 = cm[best - 1], s1 = cm[best], s2 = cm[best + 1];
     float denom = s0 + s2 - 2.0f * s1;
     float shift = denom != 0.0f ? 0.5f * (s0 - s2) / denom : 0.0f;
+    if (outConfidence != nullptr) {
+        *outConfidence = std::min(1.0f, std::max(0.0f, 1.0f - cm[best]));
+    }
     return sr / (static_cast<float>(best) + shift);
 }
 
 // Frequência -> índice da nota (0=D4, 1=F4, 2=A4, 3=B4, 4=D5), ou -1.
 // 'held' é a nota atualmente sustentada (histerese: tolera mais desvio enquanto segura).
-int FreqToNote(float hz, int held) {
+int FreqToNote(float hz, int held, float* outCents = nullptr) {
+    if (outCents != nullptr) {
+        *outCents = 0.0f;
+    }
     if (hz <= 0.0f) {
         return -1;
     }
@@ -161,6 +178,12 @@ int FreqToNote(float hz, int held) {
             bestDist = 0.0f;
         }
     }
+    if (outCents != nullptr) {
+        float signedDist = pc - static_cast<float>(pcs[bestIdx]);
+        if (signedDist > 6.0f) signedDist -= 12.0f;
+        if (signedDist < -6.0f) signedDist += 12.0f;
+        *outCents = signedDist * 100.0f;
+    }
     // Fora de ~70 cents de qualquer nota válida: ignora, a não ser no modo tolerante (aceita a mais próxima).
     if (bestDist > 0.7f && !gTolerant.load()) {
         return -1;
@@ -179,6 +202,7 @@ void Worker() {
     int silenceCount = 0;
     int attackSkip = kAttackSkip;
     int stable = -1;
+    float ambientRms = 0.0f;
 
     auto push = [&](int v) {
         hist[hpos] = v;
@@ -199,27 +223,49 @@ void Worker() {
             }
         }
         const bool stale = SDL_GetTicks() - gLastCapture.load() > 250;
+        // Remove DC / handling rumble before RMS and YIN; cheap and it
+        // stops a constant offset reading as a loud periodic signal.
+        float mean = 0.0f;
+        for (float v : window) mean += v;
+        mean /= static_cast<float>(kWindow);
         float rms = 0.0f;
-        for (float v : window) {
+        for (float& v : window) {
+            v -= mean;
             rms += v * v;
         }
         rms = std::sqrt(rms / kWindow);
-        {
-            const float thr = gRmsThreshold.load();
-            gLevel.store(rms > thr ? std::min(1.0f, std::max(0.25f, rms / (thr * 4.0f))) : 0.0f);
+        if (stale) {
+            rms = 0.0f;
         }
+        // Adaptive room-noise floor. It only learns from quiet frames, so
+        // a held hum cannot train the gate to reject itself. The user
+        // sensitivity remains the floor; the gate can only raise it.
+        const float userThr = gRmsThreshold.load();
+        if (!stale && rms < userThr * 1.8f && stable < 0) {
+            ambientRms = ambientRms <= 0.0f ? rms : ambientRms * 0.97f + rms * 0.03f;
+        }
+        gNoiseFloor.store(ambientRms);
+        const float gateMul = 1.0f + static_cast<float>(gNoiseGate.load()) / 100.0f * 3.0f;
+        const float thr = std::max(userThr, ambientRms * gateMul);
+        gLevel.store(rms > thr ? std::min(1.0f, std::max(0.18f, rms / (thr * 4.0f))) : 0.0f);
+        gState.store(rms > thr ? 5 : 4);
 
         int now = -1;
         float hz = 0.0f;
-        if (stale) {
-            rms = 0.0f;
-            gLevel.store(0.0f);
+        float confidence = 0.0f;
+        float cents = 0.0f;
+        if (rms > thr) {
+            hz = DetectPitch(window, static_cast<float>(kSampleRate), &confidence);
+            now = FreqToNote(hz, stable, &cents);
+            // Breath/speech/speaker bleed can produce a period with low
+            // periodicity. Show it as a candidate, never vote it in.
+            if (confidence < 0.68f) {
+                now = -1;
+            }
         }
-        gState.store(rms > gRmsThreshold.load() ? 5 : 4);
-        if (rms > gRmsThreshold.load()) {
-            hz = DetectPitch(window, static_cast<float>(kSampleRate));
-            now = FreqToNote(hz, stable);
-        }
+        gCandidate.store(now);
+        gConfidence.store(confidence);
+        gCentsOffset.store(now >= 0 ? cents : 0.0f);
         gDebugHz.store(hz);
         gDebugMidi.store(hz > 0.0f ? 69.0f + 12.0f * std::log2(hz / 440.0f) - gTuningCents.load() / 100.0f +
                                          12.0f * static_cast<float>(gOctaveShift.load())
@@ -251,11 +297,14 @@ void Worker() {
                     }
                 }
                 const int last = hist[(hpos + kHist - 1) % kHist];
+                const int mode = gStability.load();
+                const int acquire = mode == 0 ? 4 : mode == 2 ? 6 : kAcquire;
+                const int switchVotes = mode == 0 ? 5 : mode == 2 ? 7 : kSwitch;
                 if (stable < 0) {
-                    if (counts[best] >= kAcquire && last == best) {
+                    if (counts[best] >= acquire && last == best) {
                         stable = best;
                     }
-                } else if (best != stable && counts[best] >= kSwitch && counts[best] > counts[stable] &&
+                } else if (best != stable && counts[best] >= switchVotes && counts[best] > counts[stable] &&
                            last == best) {
                     stable = best;
                 }
@@ -265,6 +314,9 @@ void Worker() {
     }
 
     gNote.store(-1);
+    gCandidate.store(-1);
+    gConfidence.store(0.0f);
+    gCentsOffset.store(0.0f);
     gLevel.store(0.0f);
     if (gState.load() >= 4) {
         gState.store(0);
@@ -382,6 +434,14 @@ extern "C" void MicOcarina_Poll(int octaveShift, int sensitivity, int tuningCent
 extern "C" void MicOcarina_SetTolerant(int enabled) {
     gTolerant.store(enabled != 0);
 }
+extern "C" void MicOcarina_SetOptions(int noiseGate, int stability) {
+    gNoiseGate.store(std::min(100, std::max(0, noiseGate)));
+    gStability.store(std::min(2, std::max(0, stability)));
+}
+extern "C" int MicOcarina_GetCandidateNote(void) { return gCandidate.load(); }
+extern "C" float MicOcarina_GetConfidence(void) { return gConfidence.load(); }
+extern "C" float MicOcarina_GetCentsOffset(void) { return gCentsOffset.load(); }
+extern "C" float MicOcarina_GetNoiseFloor(void) { return gNoiseFloor.load(); }
 
 extern "C" int MicOcarina_GetNote(void) {
     return gNote.load();
@@ -413,6 +473,9 @@ extern "C" void MicOcarina_Stop(void) {
         gDev = 0;
     }
     gNote.store(-1);
+    gCandidate.store(-1);
+    gConfidence.store(0.0f);
+    gCentsOffset.store(0.0f);
     gDebugHz.store(0.0f);
     gDebugMidi.store(0.0f);
     gLevel.store(0.0f);

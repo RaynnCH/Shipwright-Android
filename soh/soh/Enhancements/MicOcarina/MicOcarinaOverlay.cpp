@@ -124,8 +124,9 @@ void DrawStatus(ImGuiIO& io, bool micEnabled, float level) {
         const int n = static_cast<int>(std::lround(midi));
         const int cents = static_cast<int>(std::lround((midi - static_cast<float>(n)) * 100.0f));
         const int note = MicOcarina_GetNote();
-        snprintf(live, sizeof(live), "%s%d %+dc  ->  %s", kNoteNames[((n % 12) + 12) % 12], n / 12 - 1, cents,
-                 (note >= 0 && note <= 4) ? kButtons[note] : "-");
+        snprintf(live, sizeof(live), "%s%d %+dc  ->  %s  %d%%", kNoteNames[((n % 12) + 12) % 12], n / 12 - 1,
+                 cents, (note >= 0 && note <= 4) ? kButtons[note] : "-",
+                 (int)(MicOcarina_GetConfidence() * 100.0f));
     } else {
         snprintf(live, sizeof(live), "Listening to sound...");
     }
@@ -172,13 +173,16 @@ void MicOcarinaOverlay_Draw(bool micEnabled, bool showStreaks, bool showStatus) 
     const float dt = std::min(io.DeltaTime, 0.1f);
     const float level = micEnabled ? MicOcarina_GetLevel() : 0.0f;
 
+    // HUD Remake integrates mic feedback into its idle pill and staff;
+    // the old top pill would stack on top of them. Streaks stay opt-in.
+    const bool integrated = HudRemake_IsEnabled() != 0;
     if (showStreaks && micEnabled) {
         DrawStreaks(io, dt, level, MicOcarina_GetNote());
     } else {
         gStreaks.clear();
         gSpawnAcc = 0.0f;
     }
-    if (showStatus) {
+    if (showStatus && micEnabled && !integrated) {
         DrawStatus(io, micEnabled, level);
     }
 }

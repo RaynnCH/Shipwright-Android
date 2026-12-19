@@ -268,6 +268,8 @@ void MicCalibrationWidget(WidgetInfo& info) {
         return;
     }
     MicOcarina_SetTolerant(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTolerant"), 0));
+    MicOcarina_SetOptions(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicNoiseGate"), 35),
+                          CVarGetInteger(CVAR_SETTING("CustomOcarina.MicStability"), 1));
     MicOcarina_Poll(CVarGetInteger(CVAR_SETTING("CustomOcarina.MicOctave"), 0),
                     CVarGetInteger(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45),
                     CVarGetInteger(CVAR_SETTING("CustomOcarina.MicTuning"), 0));
@@ -282,10 +284,17 @@ void MicCalibrationWidget(WidgetInfo& info) {
     static const char* kButtons[5] = { "A (D4)", "C-Down (F4)", "C-Right (A4)", "C-Left (B4)", "C-Up (D5)" };
     const int note = MicOcarina_GetNote();
     const float hz = MicOcarina_GetDebugHz();
+    const int cand = MicOcarina_GetCandidateNote();
     if (hz > 0.0f) {
-        ImGui::Text("Detected: %.1f Hz -> %s", hz, (note >= 0 && note <= 4) ? kButtons[note] : "-");
+        ImGui::Text("Detected: %.1f Hz -> %s  confidence %d%%  %+d cents", hz,
+                    (cand >= 0 && cand <= 4) ? kButtons[cand] : "-",
+                    (int)(MicOcarina_GetConfidence() * 100.0f), (int)MicOcarina_GetCentsOffset());
+        ImGui::TextDisabled(note >= 0 ? "Stable note accepted." : "Candidate only - hold it steadier to accept.");
     } else {
-        ImGui::TextDisabled("Hum D, F, A or B to test.");
+        ImGui::TextDisabled("Hum D, F, A or B to test. Quiet room noise is learned automatically.");
+    }
+    if (CVarGetInteger(CVAR_SETTING("CustomOcarina.MicPractice"), 0)) {
+        ImGui::TextDisabled("Practice mode is on: notes are shown, never entered.");
     }
 }
 } // namespace
@@ -2469,6 +2478,87 @@ void SohMenu::AddMenuReDemake() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "While the ocarina is out, D-Pad Up opens the song panel above the staff: learned songs with "
             "their notes, unlearned songs as ???. B or D-Pad Up closes it; note input is never blocked."));
+    AddWidget(path, "Ocarina Microphone (Opt-In)", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Microphone Ocarina Playback", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.Microphone"))
+        .RaceDisable(false)
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Off by default. Android microphone permission is only requested after you turn this on and "
+            "open the ocarina or calibration. Audio is analysed on-device for pitch and never recorded or "
+            "sent anywhere. The mic closes a few seconds after the ocarina closes. Notes: D4=A, F4=C-Down, "
+            "A4=C-Right, B4=C-Left, D5=C-Up. Buttons always keep working as a fallback."));
+    AddWidget(path, "Mic Sensitivity", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicSensitivity")).RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(45).Format("%d").ShowButtons(true).Tooltip(
+            "Higher picks up quieter humming. Raise it only until the calibration level reacts; too high "
+            "also picks up the room and the speaker."));
+    AddWidget(path, "Mic Noise Gate", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicNoiseGate")).RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(100).DefaultValue(35).Format("%d").ShowButtons(true).Tooltip(
+            "Rejects steady room noise above the learned quiet-room floor. Higher is safer in a noisy room "
+            "or with speaker sound, but very quiet humming may be gated out."));
+    static const std::map<int32_t, const char*> micStability = { { 0, "Relaxed (fast)" },
+                                                                 { 1, "Balanced" },
+                                                                 { 2, "Strict (fewest false notes)" } };
+    AddWidget(path, "Mic Note Stability", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicStability")).RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(micStability).Tooltip(
+            "How long a pitch must stay stable before it becomes a note. Balanced is recommended; Strict "
+            "trades a little latency for far fewer false triggers from speech and room noise."));
+    AddWidget(path, "Mic Practice Mode", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("CustomOcarina.MicPractice")).RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Free practice: the staff disc glows with the detected note, confidence and cents, but no note "
+            "is entered and no song can trigger. Turn it off to play for real."));
+    AddWidget(path, "Mic Song Leniency", WIDGET_CVAR_SLIDER_INT)
+        .CVar(CVAR_SETTING("CustomOcarina.MicLeniency")).RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); })
+        .Options(IntSliderOptions().Min(0).Max(2).DefaultValue(1).Format("%d").ShowButtons(true).Tooltip(
+            "Forgives this many wrong, missing or extra mic notes when recognising a song (the last note "
+            "must still match). 0 is exact; 1 is recommended."));
+    AddWidget(path, "Mic Calibration", WIDGET_CUSTOM)
+        .CustomFunction(MicCalibrationWidget)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_SETTING("CustomOcarina.Microphone"), 0); });
+    AddWidget(path, "Apply Mic Ocarina Recommended", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            // Recommended tuning only: never enables the microphone or
+            // requests permission on the player's behalf.
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicNoiseGate"), 35);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicStability"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicPractice"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicLeniency"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicTolerant"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicMute"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicVisual"), 0);
+        })
+        .Options(ButtonOptions().Tooltip(
+            "Sensitivity 45, noise gate 35, Balanced stability, leniency 1, tolerant matching off, in-game "
+            "ocarina muted while you play. Does not turn the microphone on."));
+    AddWidget(path, "Restore Mic Ocarina Defaults", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo&) {
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.Microphone"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicSensitivity"), 45);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicNoiseGate"), 35);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicStability"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicPractice"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicLeniency"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicOctave"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicTuning"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicTolerant"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicMute"), 1);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicVisual"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_SETTING("CustomOcarina.MicHideStatus"), 0);
+        })
+        .Options(ButtonOptions().Tooltip(
+            "Turns Microphone Ocarina off and resets every mic option to its default. Advanced octave, "
+            "tuning, tolerant matching and mute live in ReDemake > Ocarina."));
     AddWidget(path, "Apply HUD Remake Preset", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
