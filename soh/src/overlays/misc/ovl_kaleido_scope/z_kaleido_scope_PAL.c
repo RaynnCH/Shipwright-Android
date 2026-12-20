@@ -2742,8 +2742,10 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
             POLY_OPA_DISP = KaleidoScope_QuadTextureIA8(POLY_OPA_DISP, sToDecideTextures[KaleidoScope_SafeLanguage()],
                                                         D_8082ADE0[KaleidoScope_SafeLanguage()], 16, 4);
         } else if (pauseCtx->cursorSpecialPos != 0) {
-            // On the Map tab in tabbed mode the left special point is the sidebar focus: without the "To Select Item" text
-            if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) && !KaleidoScope_IsTabbedMapPage(pauseCtx)) {
+            // Tabbed mode names the destination in the tab bar; the vanilla
+            // "To Equipment" style label only leaks old English text there.
+            if ((pauseCtx->state == 6) && (pauseCtx->unk_1E4 == 0) &&
+                CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0) {
                 pauseCtx->infoPanelVtx[16].v.ob[0] = pauseCtx->infoPanelVtx[18].v.ob[0] = -63;
 
                 pauseCtx->infoPanelVtx[17].v.ob[0] = pauseCtx->infoPanelVtx[19].v.ob[0] =
@@ -4425,7 +4427,7 @@ static s32 KaleidoScope_PixelTextWidth(const char* str, s32 scale) {
     while (str[n] != '\0') {
         n++;
     }
-    return (n == 0) ? 0 : (n * 6 - 1) * scale;
+    return n * 6 * scale; // includes the 1-unit shadow
 }
 
 static void KaleidoScope_DrawPixelText(PlayState* play, const char* str, s32 x, s32 y, s32 scale, u8 r, u8 g, u8 b,
@@ -5047,8 +5049,8 @@ static void KaleidoScope_DrawEquipDetailPanel(PlayState* play) {
 // Keep TAB_RUPEE_MIN_ROOM equal to TABBED_PAUSE_RUPEE_MIN_ROOM in z_parameter.c (there the original counter is
 // hidden only when this one has room to appear).
 // ---------------------------------------------------------------------------------------------------------------
-#define TAB_RUPEE_MIN_ROOM 60
-#define TAB_RUPEE_MARGIN_R 10
+#define TAB_RUPEE_MIN_ROOM 79
+#define TAB_RUPEE_MARGIN_R 18
 #define TAB_RUPEE_GAP 4
 #define TAB_RUPEE_ICON_W 12
 #define TAB_RUPEE_ICON_H 12
@@ -5122,9 +5124,9 @@ static void KaleidoScope_DrawTabBarRupees(PlayState* play) {
         }
     }
 
-    // Same colors as the original HUD: green with a full wallet, gray with zero
+    // Pause ink, not the gameplay HUD neon: gold when full, gray with zero
     if (rupees != 0 && rupees >= capacity) {
-        nr = 120, ng = 255, nb = 0;
+        nr = 255, ng = 214, nb = 120;
     } else if (rupees == 0) {
         nr = 150, ng = 150, nb = 150;
     }
@@ -5626,8 +5628,27 @@ static void KaleidoScope_DrawQuestDetailPanel(PlayState* play) {
     s32 lineH;
     s32 halfDiv;
 
-    if (pauseCtx->cursorSpecialPos != 0 || slot < 0 || slot >= 25 || !KaleidoScope_IsQuestSlotOwned(slot)) {
+    if (pauseCtx->cursorSpecialPos != 0) {
         KaleidoScope_DrawQuestJournalChip(play, alpha);
+        return;
+    }
+    if (slot < 0 || slot >= 25) {
+        KaleidoScope_DrawQuestJournalChip(play, alpha);
+        return;
+    }
+    if (!KaleidoScope_IsQuestSlotOwned(slot) || sQuestSlotTexts[slot].name == NULL) {
+        // Never leave the black panel empty: name the tab and hint the wheel.
+        bool id = KaleidoScope_Indonesian();
+        const char* title = id ? "Koleksi" : "Collection";
+        const char* hint = id ? "Pilih medali atau batu untuk melihat detailnya."
+                              : "Select a medallion or stone to see its details.";
+        s32 titleWq = KaleidoScope_FontWidthQ(title, -1, QUEST_NAME_SC);
+        OPEN_DISPS(play->state.gfxCtx);
+        KaleidoScope_FontDraw(play, title, -1, QUEST_PANEL_CX * 4 - titleWq / 2, 92, QUEST_NAME_SC, 255, 244, 214,
+                              alpha);
+        KaleidoScope_FontDrawWrapped(play, hint, QUEST_PANEL_CX * 4, 116, QUEST_DESC_LINE_H,
+                                     (QUEST_PANEL_EDGE - 16) * 4, QUEST_DESC_SC, 222, 212, 186, alpha);
+        CLOSE_DISPS(play->state.gfxCtx);
         return;
     }
     text = &sQuestSlotTexts[slot];
