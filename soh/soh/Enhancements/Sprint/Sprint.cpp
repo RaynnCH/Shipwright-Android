@@ -1,4 +1,5 @@
 #include <libultraship/bridge.h>
+#include <libultraship/bridge/consolevariablebridge.h> // CVarClear, for the removed Pose Style setting
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -21,9 +22,10 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT CVAR_ENHANCEMENT("Sprint")
 #define CVAR_SPRINT_MODE CVAR_ENHANCEMENT("SprintMode") // 0 = toggle, 1 = hold, 2 = hold A after a roll,
                                                         // 3 = tap A (roll) to start, hold A to keep sprinting
-// Settings (ReDemake > Sprint). Defaults are the remake sprint: clearly faster than a roll, with a
-// strong pose, wider view, heavy dust and heavy steps (see MigrateSprintRemakeV2 for existing configs).
-#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 165, above roll speed)
+// Settings (ReDemake > Sprint). Defaults are the controlled amplified sprint: 145% top speed with
+// the full-body amplified pose, a modestly wider view and normal dust (see the migrations below for
+// existing configs). The amplified pose is the only sprint pose; there is no style choice.
+#define CVAR_SPRINT_SPEED CVAR_ENHANCEMENT("SprintSpeed")                   // top speed, percent (default 145)
 #define CVAR_SPRINT_SENSITIVITY CVAR_ENHANCEMENT("SprintSensitivity")       // stick push needed to start, percent
 #define CVAR_SPRINT_STAMINA CVAR_ENHANCEMENT("SprintStamina")               // sprint uses stamina
 #define CVAR_SPRINT_STAMINA_SEC CVAR_ENHANCEMENT("SprintStaminaSeconds")    // full stamina lasts this long
@@ -38,7 +40,6 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 8)
 #define CVAR_SPRINT_POSE CVAR_ENHANCEMENT("SprintPose")                     // lean + wider arm/leg swing
 #define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
-#define CVAR_SPRINT_POSE_STYLE CVAR_ENHANCEMENT("SprintPoseStyle")          // 0 = Current, 1 = Amplified
 #define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
 #define CVAR_SPRINT_DUST_AMOUNT CVAR_ENHANCEMENT("SprintDustAmount")        // 0 light, 1 normal, 2 heavy
 #define CVAR_SPRINT_TIRED CVAR_ENHANCEMENT("SprintTired")                   // tired animation + slowdown when out of stamina
@@ -78,7 +79,7 @@ static float sAccel = 0.0f; // 0..1, high while the sprint is still speeding up 
 static float sExertion = 0.0f; // 0..1, builds while sprinting and fades while resting (drives the heavy breathing)
 static float sBreathPhase = 0.0f; // radians, advanced every tick; faster breathing when more worn out
 
-// Amplified pose style: circular means of the run cycle, measured live from the player's own joint
+// Amplified pose: circular means of the run cycle, measured live from the player's own joint
 // table while a run animation plays (never a copied table). Each channel is one limb axis widened
 // around its mean; hinge joints widen their hinge axis (z, as in the elbow bend and the foot IK),
 // waist and upper widen every axis (an axis that barely oscillates widens by almost nothing).
@@ -107,10 +108,6 @@ static float sAmpMeanSin[kAmpChannelCount] = {};
 static float sAmpMeanCos[kAmpChannelCount] = {};
 static int sAmpSamples = 0;          // run-cycle samples behind the means (confidence ramp)
 static void* sAmpAnim = nullptr;     // run animation variant the means belong to
-
-static bool AmplifiedPose() {
-    return CVarGetInteger(CVAR_SPRINT_POSE_STYLE, 0) == 1;
-}
 
 static void ResetAmpMeans() {
     for (int i = 0; i < kAmpChannelCount; i++) {
@@ -262,7 +259,7 @@ static void UpdateSprint() {
     const float startSpeed = std::clamp(CVarGetInteger(CVAR_SPRINT_SENSITIVITY, 35), 10, 90) / 100.0f * kRunSpeedRef;
     const bool moving = player->linearVelocity > startSpeed;
     const bool allowed = CanSprintNow(player);
-    SampleRunPose(player); // keep the Amplified means calibrated, whichever style is selected
+    SampleRunPose(player); // keep the amplified-pose means calibrated
 
     const int sprintMode = CVarGetInteger(CVAR_SPRINT_MODE, 0);
     const bool rolling = player->actionFunc == Player_Action_Roll;
@@ -272,9 +269,9 @@ static void UpdateSprint() {
         // A stays the vanilla context/roll button - nothing is suppressed - so a press that turns into
         // talking/opening/climbing instead of a roll simply expires unarmed. Tapping A again mid-sprint
         // rolls again and re-arms, so roll and sprint chain into each other without a speed dip: the
-        // ramp pre-warms during the roll (pose is gated off while rolling, see Sprint_GetPose) and the
-        // default top speed (165%) sits above the roll's own speed target (1.5x run, see
-        // Player_Action_Roll), so Link visibly surges as he comes out of the roll.
+        // ramp pre-warms during the roll (pose is gated off while rolling, see Sprint_GetPose). The
+        // default top speed (145%) sits just under the roll's own speed target (1.5x run, see
+        // Player_Action_Roll), so Link settles out of the roll into a controlled sprint, no surge.
         const bool aHeld = CHECK_BTN_ALL(input->cur.button, BTN_A);
         const bool aPressed = CHECK_BTN_ALL(input->press.button, BTN_A);
         // Deliberately not gated on `moving`/`allowed`: the sensitivity slider can demand more speed
@@ -381,10 +378,10 @@ static void UpdateSprint() {
     // Ease into the sprint instead of snapping to speed; ease back out when it ends.
     {
         // 0 frames means "no easing": jump straight to the end value.
-        int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 6), 0, 30);
+        int upFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDUP, 8), 0, 30);
         const int downFrames = std::clamp(CVarGetInteger(CVAR_SPRINT_WINDDOWN, 8), 0, 30);
         if (sprintMode == 3) {
-            upFrames = std::min(upFrames, 6); // the roll exit must surge, not wind up a second time
+            upFrames = std::min(upFrames, 8); // the roll exit must not wind up a second time
         }
         // Mode 3: pre-warm the ramp during the armed roll so Link exits it at full sprint speed with no
         // dip or second wind-up. The pose stays gated off until the roll ends (Sprint_GetPose).
@@ -419,7 +416,7 @@ static void UpdateSprint() {
         // Kicked-up dust at the feet, a few frames apart, like the run-dust used when stopping.
         if (--sDustTimer <= 0) {
             static const int kDustInterval[] = { 5, 3, 1 }; // light, normal, heavy
-            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 2), 0, 2)];
+            sDustTimer = kDustInterval[std::clamp(CVarGetInteger(CVAR_SPRINT_DUST_AMOUNT, 1), 0, 2)];
             // Kicked backwards off both feet, big enough to read as a trail behind Link.
             const s16 yaw = player->actor.world.rot.y;
             Vec3f vel = { -Math_SinS(yaw) * 1.6f, 0.7f, -Math_CosS(yaw) * 1.6f };
@@ -441,7 +438,7 @@ extern "C" float Sprint_GetRunFactor(Player* player) {
         return 1.0f;
     }
     const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp); // smoothstep
-    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 165), 100, 200) / 100.0f; // 165%: above roll speed, so the roll exit surges
+    const float top = std::clamp(CVarGetInteger(CVAR_SPRINT_SPEED, 145), 100, 200) / 100.0f; // 145%: controlled, just under roll speed
     return (1.0f + (top - 1.0f) * t) * (1.0f + (sSlope - 1.0f) * t);
 }
 
@@ -451,7 +448,7 @@ extern "C" float Sprint_GetFovBoost(void) {
         return 0.0f;
     }
     const float t = sRamp * sRamp * (3.0f - 2.0f * sRamp);
-    return t * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 11), 0, 15);
+    return t * std::clamp(CVarGetInteger(CVAR_SPRINT_FOV, 8), 0, 15);
 }
 
 // Multiplier for the footstep sound's speed input: sprinting steps sound faster and heavier.
@@ -459,7 +456,7 @@ extern "C" float Sprint_GetStepFactor(Player* player) {
     if (sRamp <= 0.0f || gPlayState == nullptr || player != GET_PLAYER(gPlayState)) {
         return 1.0f;
     }
-    return 1.0f + (std::clamp(CVarGetInteger(CVAR_SPRINT_STEPS, 50), 0, 80) / 100.0f) * sRamp;
+    return 1.0f + (std::clamp(CVarGetInteger(CVAR_SPRINT_STEPS, 35), 0, 80) / 100.0f) * sRamp;
 }
 
 // ---- Stamina display -------------------------------------------------------------------------------------------
@@ -668,9 +665,8 @@ extern "C" float Sprint_GetTorsoLean(Player* player) {
     float lean = 0.0f;
     if (pose > 0.0f) {
         const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 1.2f; // up to +30% on a steep rise
-        // Amplified: the widened waist/upper swing carries the pose, so the static lean is halved.
-        const float styleScale = AmplifiedPose() ? SPRINT_AMP_LEAN_SCALE : 1.0f;
-        lean += pose * SPRINT_LEAN_RAD * styleScale * (1.0f + 0.3f * sAccel + uphill);
+        // The widened waist/upper swing carries the pose, so the static lean is halved.
+        lean += pose * SPRINT_LEAN_RAD * SPRINT_AMP_LEAN_SCALE * (1.0f + 0.3f * sAccel + uphill);
     }
     lean += winded * (6.0f + 3.0f * breath) * kDeg;
     lean += tired * (14.0f + 3.5f * breath) * kDeg;
@@ -683,9 +679,9 @@ extern "C" float Sprint_GetHeadPitch(Player* player) {
     const float tired = Sprint_GetTired(player);
     const float winded = Winded(player) * (1.0f - tired);
     const float breath = std::sin(sBreathPhase);
-    // The head compensation follows the lean (halved in Amplified) so the head stays level either way.
-    const float styleScale = AmplifiedPose() ? SPRINT_AMP_LEAN_SCALE : 1.0f;
-    return -pose * SPRINT_HEAD_PITCH * styleScale * (1.0f + 0.3f * sAccel) + winded * (900.0f + 250.0f * breath) +
+    // The head compensation follows the halved lean so the head stays level.
+    return -pose * SPRINT_HEAD_PITCH * SPRINT_AMP_LEAN_SCALE * (1.0f + 0.3f * sAccel) +
+           winded * (900.0f + 250.0f * breath) +
            tired * (2400.0f + 300.0f * breath);
 }
 
@@ -697,14 +693,14 @@ extern "C" float Sprint_GetPose(Player* player) {
         return 0.0f;
     }
     return sRamp * sRamp * (3.0f - 2.0f * sRamp) * sPoseBlend *
-           (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 115), 25, 150) / 100.0f);
+           (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 100), 25, 150) / 100.0f);
 }
 
-// Amplified style: widen one limb's swing around its measured run-cycle mean. Pose Intensity still
-// sets the strength through Sprint_GetPose; the first ~40 run samples (2 s of running) ramp the
-// extra swing in while the means settle, so a cold start never snaps. Current style: untouched.
+// Widen one limb's swing around its measured run-cycle mean. Pose Strength still sets the strength
+// through Sprint_GetPose; the first ~40 run samples (2 s of running) ramp the extra swing in while
+// the means settle, so a cold start never snaps.
 extern "C" void Sprint_AmplifyLimb(Player* player, s32 limbIndex, Vec3s* rot) {
-    if (!AmplifiedPose() || sAmpSamples == 0) {
+    if (sAmpSamples == 0) {
         return;
     }
     const float pose = Sprint_GetPose(player);
@@ -729,9 +725,9 @@ extern "C" void Sprint_AmplifyLimb(Player* player, s32 limbIndex, Vec3s* rot) {
     }
 }
 
-// Elbow bend for the sprint pose; halved in Amplified, where the forearm swing is widened instead.
+// Elbow bend for the sprint pose, halved: the forearm swing is widened instead.
 extern "C" float Sprint_GetElbowBend(Player* player) {
-    return Sprint_GetPose(player) * SPRINT_ELBOW_BEND * (AmplifiedPose() ? SPRINT_AMP_ELBOW_SCALE : 1.0f);
+    return Sprint_GetPose(player) * SPRINT_ELBOW_BEND * SPRINT_AMP_ELBOW_SCALE;
 }
 
 // Tiredness 0..1 (out of stamina): used for the slumped, panting pose.
@@ -755,12 +751,12 @@ extern "C" float Sprint_GetAnimFactor(Player* player) {
     if (sRamp <= 0.0f || player != GET_PLAYER(gPlayState)) {
         return 1.0f;
     }
-    // Run playback already scales with velocity. Play the cycle at only 35% of the speed bonus
-    // (165% movement -> ~123% cadence) and let the widened stride (SPRINT_STRIDE) cover the ground:
-    // cadence x stride ~= 1.23 x 1.42 ~= 1.75, close to the 1.65x ground speed, so the feet neither
+    // Run playback already scales with velocity. Play the cycle at only 28% of the speed bonus
+    // (145% movement -> ~113% cadence) and let the widened stride (SPRINT_STRIDE) cover the ground:
+    // cadence x stride ~= 1.13 x 1.32 ~= 1.49, close to the 1.45x ground speed, so the feet neither
     // skate nor look sped up; divide out the velocity scaling already in the playback speed.
     float run = Sprint_GetRunFactor(player);
-    return (1.0f + (run - 1.0f) * 0.35f) / run;
+    return (1.0f + (run - 1.0f) * 0.28f) / run;
 }
 
 // One-time upgrade for configs that already applied the ReDemake profile before the tap-A sprint
@@ -776,13 +772,43 @@ static void MigrateSprintRemakeV2() {
     CVarSetInteger(CVAR_ENHANCEMENT("SprintRemakeV2"), 1);
     CVarSetInteger(CVAR_SPRINT, 1);
     CVarSetInteger(CVAR_SPRINT_MODE, 3);
-    CVarSetInteger(CVAR_SPRINT_SPEED, 165);
-    CVarSetInteger(CVAR_SPRINT_WINDUP, 6);
+    CVarSetInteger(CVAR_SPRINT_SPEED, 145);
+    CVarSetInteger(CVAR_SPRINT_WINDUP, 8);
     CVarSetInteger(CVAR_SPRINT_WINDDOWN, 8);
-    CVarSetInteger(CVAR_SPRINT_FOV, 11);
-    CVarSetInteger(CVAR_SPRINT_STEPS, 50);
-    CVarSetInteger(CVAR_SPRINT_DUST_AMOUNT, 2);
-    CVarSetInteger(CVAR_SPRINT_POSE_STRENGTH, 115);
+    CVarSetInteger(CVAR_SPRINT_FOV, 8);
+    CVarSetInteger(CVAR_SPRINT_STEPS, 35);
+    CVarSetInteger(CVAR_SPRINT_DUST_AMOUNT, 1);
+    CVarSetInteger(CVAR_SPRINT_POSE_STRENGTH, 100);
+    CVarSetInteger(CVAR_SPRINT_POSE, 1);
+    CVarSetInteger(CVAR_SPRINT_CAMERA, 1);
+    CVarSetInteger(CVAR_SPRINT_DUST, 1);
+}
+
+// One-time move to the controlled amplified default. The Pose Style choice is gone (amplified is
+// the only pose), so a stored SprintPoseStyle from the A/B test build is cleared and ignored either
+// way. Configs that already sprint (or applied the ReDemake profile) also get the new default
+// package once, because their stored 165%/115%/+11 values would otherwise survive the update and
+// nothing would feel different; the sliders stay adjustable afterwards.
+static void MigrateSprintAmplifiedDefault() {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("SprintAmplifiedV3"), 0)) {
+        return;
+    }
+    CVarSetInteger(CVAR_ENHANCEMENT("SprintAmplifiedV3"), 1);
+    const bool hadPoseStyle = CVarGetInteger(CVAR_ENHANCEMENT("SprintPoseStyle"), -1) != -1;
+    CVarClear(CVAR_ENHANCEMENT("SprintPoseStyle"));
+    const bool sprintUser = SprintEnabled() || hadPoseStyle ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) ||
+                            CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
+    if (!sprintUser) {
+        return;
+    }
+    CVarSetInteger(CVAR_SPRINT_SPEED, 145);
+    CVarSetInteger(CVAR_SPRINT_WINDUP, 8);
+    CVarSetInteger(CVAR_SPRINT_WINDDOWN, 8);
+    CVarSetInteger(CVAR_SPRINT_FOV, 8);
+    CVarSetInteger(CVAR_SPRINT_STEPS, 35);
+    CVarSetInteger(CVAR_SPRINT_DUST_AMOUNT, 1);
+    CVarSetInteger(CVAR_SPRINT_POSE_STRENGTH, 100);
     CVarSetInteger(CVAR_SPRINT_POSE, 1);
     CVarSetInteger(CVAR_SPRINT_CAMERA, 1);
     CVarSetInteger(CVAR_SPRINT_DUST, 1);
@@ -790,6 +816,7 @@ static void MigrateSprintRemakeV2() {
 
 static void RegisterSprint() {
     MigrateSprintRemakeV2();
+    MigrateSprintAmplifiedDefault();
     ClearSprint();
     COND_HOOK(OnPlayerUpdate, SprintEnabled(), UpdateSprint);
     COND_HOOK(OnPlayDestroy, true, ClearSprint);

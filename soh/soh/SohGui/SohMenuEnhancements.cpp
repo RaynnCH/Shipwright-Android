@@ -2902,7 +2902,7 @@ void SohMenu::AddMenuReDemake() {
             "Hold The Sprint Button: sprint only while the Sprint button is held.\n"
             "Hold A After Rolling: roll with A as usual and keep A held to keep running fast.\n"
             "Tap A To Sprint, Hold A To Keep Going: tap A while running - Link rolls and comes out of it "
-            "already sprinting faster than the roll for about 3 seconds; keep A held to keep sprinting "
+            "already sprinting for about 3 seconds; keep A held to keep sprinting "
             "without a time limit, let go to wind down. Tap A "
             "again mid-sprint to roll and chain straight back into the sprint.\n"
             "The Sprint button is set under Controls (right column)."));
@@ -2912,15 +2912,15 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintSpeed"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(165).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(100).Max(180).DefaultValue(145).Format("%d%%").ShowButtons(true).Tooltip(
             "Running speed at full sprint compared with a normal run (100% = no change, 150% = roll speed). "
-            "Above about 165% wall and "
-            "ledge collisions become less reliable."));
+            "145% is the controlled default. Above about 165% wall and ledge collisions become less "
+            "reliable. Kecepatan sprint penuh; default 145% terkendali."));
     AddWidget(path, "Speed-Up Time (frames)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintWindUp"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(6).Format("%d").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(30).DefaultValue(8).Format("%d").ShowButtons(true).Tooltip(
             "How long Link takes to reach top speed when a sprint starts (the game runs at 20 frames per second). "
             "0 jumps straight to top speed."));
     AddWidget(path, "Slow-Down Time (frames)", WIDGET_CVAR_SLIDER_INT)
@@ -3042,24 +3042,16 @@ void SohMenu::AddMenuReDemake() {
         .RaceDisable(false)
         .PreFunc(sprintOff)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Link leans forward and swings his arms and legs wider while sprinting."));
+            "The amplified sprint pose: Link's whole run cycle swings wider (arms, legs, waist and upper "
+            "body) with a forward lean. Pose ampli seluruh badan saat sprint."));
     AddWidget(path, "Pose Strength", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintPoseIntensity"))
         .RaceDisable(false)
         .PreFunc(poseOff)
-        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(115).Format("%d%%").ShowButtons(true).Tooltip(
-            "How strong the lean and the arm and leg swing are. 115% is the designed pose."));
-    static const std::map<int32_t, const char*> sprintPoseStyles = { { 0, "Current" }, { 1, "Amplified" } };
-    AddWidget(path, "Pose Style", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("SprintPoseStyle"))
-        .RaceDisable(false)
-        .PreFunc(poseOff)
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintPoseStyles).Tooltip(
-            "Current: the designed pose - strong lean, bent elbows, wider shoulder and thigh swing.\n"
-            "Amplified: the whole run cycle swings wider (forearms, shins, feet, waist and upper body "
-            "included) with half the lean and elbow bend. Pose Strength still sets how strong it is. "
-            "Run normally for a couple of seconds first so it can measure your run cycle.\n"
-            "Gaya pose: Current = pose sekarang, Amplified = ayunan lari seluruh badan diperlebar."));
+        .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(100).Format("%d%%").ShowButtons(true).Tooltip(
+            "How strong the lean and the full-body swing are. 100% is the designed amplified pose, synced "
+            "with the 145% default speed. Run normally for a couple of seconds first so it can measure "
+            "your run cycle."));
 
     AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintWinded"))
@@ -3081,7 +3073,7 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintDustAmount"))
         .RaceDisable(false)
         .PreFunc(dustOff)
-        .Options(ComboboxOptions().DefaultIndex(2).ComboMap(sprintDustAmounts).Tooltip(
+        .Options(ComboboxOptions().DefaultIndex(1).ComboMap(sprintDustAmounts).Tooltip(
             "How often dust puffs appear."));
     AddWidget(path, "Dust Color Follows The Ground", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintSurfaceDust"))
@@ -3099,13 +3091,13 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("SprintFovBoost"))
         .RaceDisable(false)
         .PreFunc(cameraOff)
-        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(11).Format("+%d degrees").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(15).DefaultValue(8).Format("+%d degrees").ShowButtons(true).Tooltip(
             "Degrees added to the field of view at full sprint."));
     AddWidget(path, "Footstep Intensity", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_ENHANCEMENT("SprintStepSound"))
         .RaceDisable(false)
         .PreFunc(sprintOff)
-        .Options(IntSliderOptions().Min(0).Max(80).DefaultValue(50).Format("%d%%").ShowButtons(true).Tooltip(
+        .Options(IntSliderOptions().Min(0).Max(80).DefaultValue(35).Format("%d%%").ShowButtons(true).Tooltip(
             "Footsteps sound faster and heavier while sprinting. 0 keeps the normal footstep sound."));
 
     AddWidget(path, "When Sprint Is Blocked", WIDGET_SEPARATOR_TEXT).PreFunc(sprintOff);
@@ -3163,35 +3155,35 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(sprintOff);
 
     AddWidget(path, "Sprint Presets", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Apply Clip Sprint Tuning", WIDGET_BUTTON)
+    AddWidget(path, "Apply Recommended Sprint Tuning", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("Sprint"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintMode"), 3);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 172);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindUp"), 6);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 145);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindUp"), 8);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindDown"), 8);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStamina"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaSeconds"), 14);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 4);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStamina"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaSeconds"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 5);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 125);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseStyle"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 100);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintCamera"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 13);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 8);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStepSound"), 35);
         })
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
-            "Closest procedural match to the reference clip: 172% top speed, strong lean and arm pump, "
-            "wide view, slow stamina drain and light surface-coloured dust."));
+            "The recommended amplified sprint: 145% top speed, full-body amplified pose at 100%, +8 degree "
+            "view, normal surface-coloured dust, no stamina limit. Sprint ampli terkendali 145%."));
     AddWidget(path, "Restore Sprint To Default", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("Sprint"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintMode"), 3);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 160);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSpeed"), 145);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindUp"), 8);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWindDown"), 8);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSensitivity"), 35);
@@ -3203,14 +3195,13 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintTiredSlowdown"), 30);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaBar"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 110);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseStyle"), 0);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 100);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWinded"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintCamera"), 1);
-            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 9);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintFovBoost"), 8);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStepSound"), 35);
         })
         .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(

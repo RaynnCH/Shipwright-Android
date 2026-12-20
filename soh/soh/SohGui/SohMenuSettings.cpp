@@ -932,13 +932,13 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_ENHANCEMENT("ManualJump"), 1, 0 },
                 { CVAR_ENHANCEMENT("Sprint"), 1, 0 },
                 { CVAR_ENHANCEMENT("SprintMode"), 3, 0 },
-                { CVAR_ENHANCEMENT("SprintSpeed"), 165, 130 },
-                { CVAR_ENHANCEMENT("SprintWindUp"), 6, 10 },
+                { CVAR_ENHANCEMENT("SprintSpeed"), 145, 130 },
+                { CVAR_ENHANCEMENT("SprintWindUp"), 8, 10 },
                 { CVAR_ENHANCEMENT("SprintWindDown"), 8, 5 },
-                { CVAR_ENHANCEMENT("SprintFovBoost"), 11, 6 },
-                { CVAR_ENHANCEMENT("SprintStepSound"), 50, 25 },
-                { CVAR_ENHANCEMENT("SprintDustAmount"), 2, 1 },
-                { CVAR_ENHANCEMENT("SprintPoseIntensity"), 115, 100 },
+                { CVAR_ENHANCEMENT("SprintFovBoost"), 8, 6 },
+                { CVAR_ENHANCEMENT("SprintStepSound"), 35, 25 },
+                { CVAR_ENHANCEMENT("SprintDustAmount"), 1, 1 },
+                { CVAR_ENHANCEMENT("SprintPoseIntensity"), 100, 100 },
                 { CVAR_ENHANCEMENT("SprintRemakeV2"), 1, 0 },
                 // Y is the jump button: without these a saved "Disabled" Y
                 // assignment (and Jump Button = Off) survives the profile,
@@ -1005,7 +1005,7 @@ void SohMenu::AddMenuSettings() {
                 CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
                 CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
                 CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 3);
-                CVarSetInteger(CVAR_ENHANCEMENT("SprintSpeed"), 165);
+                CVarSetInteger(CVAR_ENHANCEMENT("SprintSpeed"), 145);
                 CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
             }
             SetMobileIntegratedTouch();
@@ -1121,7 +1121,7 @@ void SohMenu::AddMenuSettings() {
             CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
             CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
             CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 3);
-            CVarSetInteger(CVAR_ENHANCEMENT("SprintSpeed"), 165);
+            CVarSetInteger(CVAR_ENHANCEMENT("SprintSpeed"), 145);
             CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
             SetMobileIntegratedTouch();
         })

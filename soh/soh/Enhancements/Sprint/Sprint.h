@@ -25,8 +25,8 @@ float Sprint_GetTiredFactor(Player* player);
 
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);
-// Amplified pose style only: widens this limb's swing around the run cycle's measured circular mean.
-// A no-op in the Current style and outside a sprint, so callers can invoke it unconditionally.
+// Widens this limb's swing around the run cycle's measured circular mean (the amplified pose, the
+// only sprint pose). A no-op outside a sprint, so callers can invoke it unconditionally.
 void Sprint_AmplifyLimb(Player* player, s32 limbIndex, Vec3s* rot);
 // Elbow bend for the sprint pose in binang (already scaled by the pose strength).
 float Sprint_GetElbowBend(Player* player);
@@ -35,7 +35,7 @@ float Sprint_GetTorsoLean(Player* player);
 float Sprint_GetHeadPitch(Player* player);
 
 // Pose amounts, measured against Link's real skeleton (run data FK analysis): angles in binang (65536 = 360 deg).
-// Remake sprint pose (reference: tap A to start, hold A to keep running faster than roll speed): a deeper forward
+// Sprint pose (tap A to start, hold A to keep sprinting at a controlled 145%): a deeper forward
 // lean than a normal run, head kept level, elbows bent tight and pumping close to the body instead of
 // flaring out. Angles are tuned by eye against the reference, not measured from it.
 #define SPRINT_LEAN_RAD (34.0f * 3.14159265f / 180.0f) // extra forward torso lean
@@ -46,8 +46,8 @@ float Sprint_GetHeadPitch(Player* player);
 
 // Stride and arm swing are widened by scaling the run animation's swing around its own mean pose. The means are the
 // circular means of the recorded run cycle (the run animation is shared by both ages).
-#define SPRINT_STRIDE 1.42f    // +42% thigh swing -> long remake stride
-#define SPRINT_ARM_SWING 1.58f // +58% arm swing, countering the stride
+#define SPRINT_STRIDE 1.32f    // +32% thigh swing, synced with the 145% default (see Sprint_GetAnimFactor)
+#define SPRINT_ARM_SWING 1.48f // +48% arm swing, countering the stride
 #define SPRINT_MEAN_THIGH_R_Z (-4426)
 #define SPRINT_MEAN_THIGH_L_Z (-3435)
 #define SPRINT_MEAN_SHOULDER_L_Z (-30414)
@@ -60,8 +60,8 @@ static inline s16 Sprint_Widen(s16 value, s16 mean, float k) {
     return (s16)(mean + (s16)(((s16)(value - mean)) * k));
 }
 
-// Amplified pose style: the widening above extended to the joints the Current style leaves vanilla
-// (shin, foot, forearm, waist, upper), so the whole body follows the amplified run cycle. The means
+// Amplified pose: the widening above extended to shin, foot, forearm, waist and upper, so the
+// whole body follows the amplified run cycle. The means
 // are not a table: they are measured at runtime as circular means of the player's own run animation
 // (see Sprint.cpp), so nothing is copied from another fork or from animation data. Head and root are
 // never widened. With the full-body swing carrying the pose, the static lean and elbow bend are
