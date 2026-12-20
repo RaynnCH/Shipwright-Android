@@ -33,6 +33,8 @@ extern PlayState* gPlayState;
 int OcarinaSongMenu_IsOpen(void);
 int OcarinaSongMenu_IsPerforming(void);
 void OcarinaSongMenu_Toggle(void);
+// Pause-map destination marker (z_kaleido_map_PAL.c), map vertex space.
+bool KaleidoScope_MapViewWorldMarker(float* x, float* y, int* point);
 }
 
 
@@ -1844,6 +1846,63 @@ void DrawParchmentMinimap() {
                                   ImVec2(c.x + dirX * s * 0.95f - side.x * s * 0.42f,
                                          c.y + dirY * s * 0.95f - side.y * s * 0.42f),
                                   ThemeGold(alpha));
+        }
+    }
+    // Destination marker sync: the pause-map flag also rides the minimap
+    // frame edge (same projection math as the Navi marker above), so a
+    // marker placed on the Map tab stays visible while playing. Only on
+    // the overworld minimap; the dungeon minimap has no world direction.
+    if (overworldMap) {
+        float markerX = 0.0f, markerY = 0.0f;
+        int markerPoint = -1;
+        static const s16 kAreaCx[22] = { 7, 35, 60, 64, 73, 67, -25, 99, 96, -51, 58,
+                                         -93, -60, -78, 6, 10, 35, 40, 27, -1, 45, 10 };
+        static const s16 kAreaCy[22] = { 1, 27, 29, 17, -12, 3, -50, 22, 32, 10, -6,
+                                         29, 27, 24, 29, 42, 44, 52, 43, 4, 28, 42 };
+        const int here = gSaveContext.worldMapArea;
+        if (KaleidoScope_MapViewWorldMarker(&markerX, &markerY, &markerPoint) && here >= 0 && here < 22) {
+            const float s = H * 0.020f * size;
+            float dirX = markerX - (float)kAreaCx[here];
+            float dirY = -((markerY) - (float)kAreaCy[here]); // map Y grows north
+            const float len = sqrtf(dirX * dirX + dirY * dirY);
+            ImVec2 c;
+            if (len < 6.0f) {
+                // Marker is in Link's area: flag on the bottom-right corner.
+                dirX = 0.0f;
+                dirY = 1.0f;
+                c = ImVec2(mx.x - s * 0.7f, mx.y - s * 0.7f);
+            } else {
+                dirX /= len;
+                dirY /= len;
+                const ImVec2 fc((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f);
+                const float hw = (mx.x - mn.x) * 0.5f;
+                const float hh = (mx.y - mn.y) * 0.5f;
+                float t = 1e9f;
+                if (fabsf(dirX) > 0.001f) t = fminf(t, hw / fabsf(dirX));
+                if (fabsf(dirY) > 0.001f) t = fminf(t, hh / fabsf(dirY));
+                c = ImVec2(fc.x + dirX * t, fc.y + dirY * t);
+                // Offset along the edge so the flag does not sit exactly
+                // under Navi when both point the same way.
+                c.x += -dirY * s * 1.15f;
+                c.y += dirX * s * 1.15f;
+            }
+            c.x = fminf(fmaxf(c.x, vp->Pos.x + s), vp->Pos.x + W - s * 1.8f);
+            c.y = fminf(fmaxf(c.y, vp->Pos.y + s), vp->Pos.y + H - s);
+            // Red flag: white stem, red pennant, ground dot.
+            const ImU32 flagRed = IM_COL32(220, 64, 48, (int)(255.0f * alpha));
+            dl->AddLine(ImVec2(c.x, c.y - s * 0.85f), ImVec2(c.x, c.y + s * 0.55f),
+                        IM_COL32(255, 255, 255, (int)(255.0f * alpha)), fmaxf(1.0f, s * 0.14f));
+            dl->AddTriangleFilled(ImVec2(c.x, c.y - s * 0.85f), ImVec2(c.x + s * 0.95f, c.y - s * 0.55f),
+                                  ImVec2(c.x, c.y - s * 0.25f), flagRed);
+            dl->AddCircleFilled(ImVec2(c.x, c.y + s * 0.62f), s * 0.20f, flagRed, 14);
+            // Red chevron just outside the flag, pointing toward the marker.
+            const ImVec2 tip(c.x + dirX * s * 1.65f, c.y + dirY * s * 1.65f);
+            const ImVec2 side(-dirY, dirX);
+            dl->AddTriangleFilled(tip, ImVec2(c.x + dirX * s * 1.05f + side.x * s * 0.40f,
+                                              c.y + dirY * s * 1.05f + side.y * s * 0.40f),
+                                  ImVec2(c.x + dirX * s * 1.05f - side.x * s * 0.40f,
+                                         c.y + dirY * s * 1.05f - side.y * s * 0.40f),
+                                  flagRed);
         }
     }
 }

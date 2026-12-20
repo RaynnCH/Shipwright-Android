@@ -87,6 +87,7 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode);
 void KaleidoScope_MapViewDrawWorldPins(PlayState* play, GraphicsContext* gfxCtx);
 void KaleidoScope_MapViewDrawDungeonPins(PlayState* play, GraphicsContext* gfxCtx);
 bool KaleidoScope_MapViewListOpen(void);
+bool KaleidoScope_MapViewWorldMarker(f32* x, f32* y, s32* point);
 void KaleidoScope_MapViewCloseList(void);
 
 void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx);

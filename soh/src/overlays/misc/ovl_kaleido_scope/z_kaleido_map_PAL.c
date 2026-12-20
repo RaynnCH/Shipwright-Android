@@ -959,7 +959,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 // ---------------------------------------------------------------------------------------------------------------
 
 #define MAPVIEW_K 1.03f              // screen units per map vertex unit at zoom 1
-#define MAPVIEW_CENTER_X_TABBED 244.0f // page centre 160 + sidebar shift (64 translate units)
+#define MAPVIEW_CENTER_X_TABBED 160.0f // centred map (System tab took the sidebar)
 #define MAPVIEW_CENTER_X_TABBED_REMAKE 160.0f
 #define MAPVIEW_CENTER_Y 120.0f
 #define MAPVIEW_ZOOM_MIN 1.0f
@@ -1197,21 +1197,51 @@ static void MapViewSetZoom(f32 zoom, f32 anchorX, f32 anchorY, s32 mode) {
     MapViewClampPan();
 }
 
+// Three named zoom levels: World/Dunia (1.0), Area (1.75), Close/Dekat
+// (3.0). C-Up steps in toward Close, C-Down steps back out
+// Close -> Area -> World. Entering Area/Close centres on Link's area;
+// returning to World resets the pan.
+static const f32 sMapViewZoomLevels[3] = { 1.0f, 1.75f, 3.0f };
+
+static const char* MapViewZoomLevelName(void) {
+    if (sMapViewDungeon) {
+        if (sMapViewZoom < 1.375f) {
+            return MapViewText("Dungeon", "Dungeon");
+        }
+        return (sMapViewZoom < 2.375f) ? MapViewText("Floor", "Lantai") : MapViewText("Close", "Dekat");
+    }
+    if (sMapViewZoom < 1.375f) {
+        return MapViewText("World", "Dunia");
+    }
+    return (sMapViewZoom < 2.375f) ? "Area" : MapViewText("Close", "Dekat");
+}
+
+static void MapViewCenterOn(f32 mapX, f32 mapY, f32 minZoom, s32 mode);
+
 static void MapViewZoomStep(s32 dir, s32 mode) {
-    static const f32 levels[] = { 1.0f, 1.5f, 2.25f, 3.0f };
     s32 i;
     f32 target = (dir > 0) ? MAPVIEW_ZOOM_MAX : MAPVIEW_ZOOM_MIN;
 
-    for (i = 0; i < 4; i++) {
-        if (dir > 0 && levels[i] > sMapViewZoom + 0.01f) {
-            target = levels[i];
+    for (i = 0; i < 3; i++) {
+        if (dir > 0 && sMapViewZoomLevels[i] > sMapViewZoom + 0.01f) {
+            target = sMapViewZoomLevels[i];
             break;
         }
-        if (dir < 0 && levels[i] < sMapViewZoom - 0.01f) {
-            target = levels[i];
+        if (dir < 0 && sMapViewZoomLevels[i] < sMapViewZoom - 0.01f) {
+            target = sMapViewZoomLevels[i];
         }
     }
     MapViewSetZoom(target, MapViewCenterX(mode), MAPVIEW_CENTER_Y, mode);
+    if (target <= 1.01f) {
+        sMapViewPanX = 0.0f;
+        sMapViewPanY = 0.0f;
+    } else if (!sMapViewDungeon && gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
+        MapViewCenterOn(sMapViewAreaCenterX[gSaveContext.worldMapArea],
+                        sMapViewAreaCenterY[gSaveContext.worldMapArea], target, mode);
+    } else if (sMapViewDungeon) {
+        sMapViewPanX = 0.0f;
+        sMapViewPanY = 0.0f;
+    }
 }
 
 // Pan so a map-space point sits at the screen centre, zooming in at least
@@ -1245,6 +1275,24 @@ static void MapViewClearMarker(void) {
         sMapViewWorldMarker = false;
         sMapViewWorldMarkerPoint = -1;
     }
+}
+
+// World destination marker for the HUD minimap (RemakeControlsOverlay):
+// map vertex-space coordinates plus the world point index (-1 = free tap).
+bool KaleidoScope_MapViewWorldMarker(f32* x, f32* y, s32* point) {
+    if (!sMapViewWorldMarker) {
+        return false;
+    }
+    if (x != NULL) {
+        *x = sMapViewWorldMarkerX;
+    }
+    if (y != NULL) {
+        *y = sMapViewWorldMarkerY;
+    }
+    if (point != NULL) {
+        *point = sMapViewWorldMarkerPoint;
+    }
+    return true;
 }
 
 // Marker at the currently selected place: the world point under the cursor,
@@ -1304,7 +1352,7 @@ static void MapViewSelectPoint(PlayState* play, s32 point, s32 mode) {
     pauseCtx->cursorItem[PAUSE_MAP] = (u16)point;
     pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(point + 0x1F);
     pauseCtx->nameDisplayTimer = 0;
-    MapViewCenterOn(sMapViewPointX[point], sMapViewPointY[point], 1.5f, mode);
+    MapViewCenterOn(sMapViewPointX[point], sMapViewPointY[point], 1.75f, mode);
     MapViewSfx(NA_SE_SY_CURSOR);
 }
 
@@ -1363,7 +1411,7 @@ static void MapViewCenterOnLink(s32 mode) {
         MapViewResetView();
     } else if (gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
         MapViewCenterOn(sMapViewAreaCenterX[gSaveContext.worldMapArea],
-                        sMapViewAreaCenterY[gSaveContext.worldMapArea], 1.5f, mode);
+                        sMapViewAreaCenterY[gSaveContext.worldMapArea], 1.75f, mode);
     } else {
         MapViewResetView();
     }
@@ -1372,7 +1420,7 @@ static void MapViewCenterOnLink(s32 mode) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Overlay geometry: one source for drawing and hit-testing (screen units).
-// mode 0 = Tabbed (sidebar on the left, tab bar on top), 1 = TabbedRemake (content
+// mode 0 = Tabbed (centred map, tab bar on top), 1 = TabbedRemake (content
 // frame). Buttons sit in a column at the right edge; the area list replaces
 // them while open; the info strip runs along the bottom of the map area.
 // ---------------------------------------------------------------------------------------------------------------
@@ -1406,10 +1454,9 @@ static void MapViewStripRect(s32 mode, s32* x0, s32* y0, s32* x1, s32* y1) {
         *y0 = 186;
         *y1 = 204;
     } else {
-        // Own row inside the map frame, above the footer hints (221+):
-        // the old 218..234 strip parchment covered Select/Save.
-        *x0 = 112;
-        *x1 = right - 10;
+        // Own row inside the centred map frame, above the footer hints.
+        *x0 = 40;
+        *x1 = (right - 40 < 280) ? right - 40 : 280;
         *y0 = 196;
         *y1 = 212;
     }
@@ -1505,21 +1552,42 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     // Map frame only: no HYRULE cartouche (the tab already says Map/Peta)
     // and a small compass in the top-right corner, clear of the chip.
     {
-        s32 fx0 = (mode == 1) ? left + 12 : 108;
-        s32 fx1 = right - 6;
+        // Procedural parchment art layer (original code-drawn styling):
+        // sepia edge tint inside the frame plus a compass rose. The map
+        // image itself is the game's; nothing is copied from remake art.
+        s32 fx0 = (mode == 1) ? left + 12 : 36;
+        s32 fx1 = (mode == 1) ? right - 6 : ((right - 36 < 284) ? right - 36 : 284);
         s32 fy0 = (mode == 1) ? 38 : 26;
         s32 fy1 = (mode == 1) ? 204 : 214;
-        s32 ccx = fx1 - 14;
-        s32 ccy = fy0 + 14;
+        s32 ccx = fx1 - 16;
+        s32 ccy = fy0 + 16;
+        s32 band;
 
+        for (band = 0; band < 3; band++) {
+            u8 tintA = (u8)(alpha * (36 - band * 10) / 255);
+
+            MapViewFill(play, fx0 + band * 2, fy0 + band * 2, fx1 - band * 2, fy0 + band * 2 + 2, 216, 182, 128,
+                        tintA);
+            MapViewFill(play, fx0 + band * 2, fy1 - band * 2 - 2, fx1 - band * 2, fy1 - band * 2, 150, 112, 62,
+                        tintA);
+            MapViewFill(play, fx0 + band * 2, fy0 + band * 2, fx0 + band * 2 + 2, fy1 - band * 2, 196, 158, 96,
+                        tintA);
+            MapViewFill(play, fx1 - band * 2 - 2, fy0 + band * 2, fx1 - band * 2, fy1 - band * 2, 196, 158, 96,
+                        tintA);
+        }
         MapViewBorder(play, fx0, fy0, fx1, fy1, 96, 66, 34, alpha);
         MapViewBorder(play, fx0 + 2, fy0 + 2, fx1 - 2, fy1 - 2, 190, 150, 84, (u8)(alpha * 170 / 255));
-        MapViewFill(play, ccx - 1, ccy - 8, ccx + 2, ccy, 170, 60, 44, alpha);
-        MapViewFill(play, ccx - 1, ccy, ccx + 2, ccy + 7, 96, 66, 34, alpha);
-        MapViewFill(play, ccx - 7, ccy - 1, ccx, ccy + 2, 96, 66, 34, alpha);
-        MapViewFill(play, ccx, ccy - 1, ccx + 8, ccy + 2, 96, 66, 34, alpha);
+        // Compass rose: cardinal points (north red), diagonal ticks, hub.
+        MapViewFill(play, ccx - 1, ccy - 9, ccx + 2, ccy, 170, 60, 44, alpha);
+        MapViewFill(play, ccx - 1, ccy, ccx + 2, ccy + 8, 96, 66, 34, alpha);
+        MapViewFill(play, ccx - 8, ccy - 1, ccx, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx, ccy - 1, ccx + 9, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx + 4, ccy - 6, ccx + 6, ccy - 4, 150, 112, 62, alpha);
+        MapViewFill(play, ccx - 6, ccy - 6, ccx - 4, ccy - 4, 150, 112, 62, alpha);
+        MapViewFill(play, ccx + 4, ccy + 4, ccx + 6, ccy + 6, 150, 112, 62, alpha);
+        MapViewFill(play, ccx - 6, ccy + 4, ccx - 4, ccy + 6, 150, 112, 62, alpha);
         MapViewFill(play, ccx - 2, ccy - 2, ccx + 3, ccy + 3, 236, 200, 116, alpha);
-        MapViewTextFit(play, "N", ccx, ccy - 18, 12, 54, inkR, inkG, inkB, alpha);
+        MapViewTextFit(play, "N", ccx, ccy - 19, 12, 54, inkR, inkG, inkB, alpha);
     }
 
     // One label only: the selected/hovered point. Labelling all twelve
@@ -1539,8 +1607,8 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
             s32 labelW;
             s32 lx0;
             s32 ly0;
-            s32 frameL = (mode == 1) ? left + 12 : 108;
-            s32 frameR = right - 6;
+            s32 frameL = (mode == 1) ? left + 12 : 36;
+            s32 frameR = (mode == 1) ? right - 6 : ((right - 36 < 284) ? right - 36 : 284);
 
             if (mirrored) {
                 mx = 2.0f * mcx - mx;
@@ -1573,7 +1641,7 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     // Current-position chip, top-left of the map area: region name plus its
     // collectible counts, like the region panel on a remake world map.
     {
-        s32 cx0 = (mode == 1) ? left + 20 : 112;
+        s32 cx0 = (mode == 1) ? left + 20 : 40;
         s32 cy0 = (mode == 1) ? 42 : 30;
         s32 cw = 158;
         s32 gsGot = 0;
@@ -1726,13 +1794,13 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
                      MapViewText("Go", "Ke sana"), RemakeHud_BindingLabel(BTN_B, "B"),
                      MapViewText("Close", "Tutup"));
         } else {
-            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %s %s  -  %d%%",
+            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %s %s  -  %s %d%%",
                      RemakeHud_BindingLabel(BTN_CUP, "C-Up"), RemakeHud_BindingLabel(BTN_CDOWN, "C-Down"),
                      MapViewText("Zoom", "Zoom"), RemakeHud_BindingLabel(BTN_CLEFT, "C-Left"),
                      sMapViewDungeon ? MapViewText("Floors", "Lantai") : MapViewText("Regions", "Region"),
                      RemakeHud_BindingLabel(BTN_CRIGHT, "C-Right"), MapViewText("Position", "Posisi"),
                      RemakeHud_BindingLabel(BTN_A, "A"), MapViewText("Marker", "Penanda"),
-                     (s32)(sMapViewZoom * 100.0f + 0.5f));
+                     MapViewZoomLevelName(), (s32)(sMapViewZoom * 100.0f + 0.5f));
         }
         MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 58, inkR, inkG, inkB, alpha);
     }
@@ -2153,8 +2221,8 @@ static bool MapViewOwnsPoint(s32 mode, f32 x, f32 y) {
         // TabbedRemake content frame, minus the A/B hints row below it.
         return x >= left + 12 && x < right - 12 && y >= 38 && y < 204;
     }
-    // Tabbed: right of the sidebar, below the tab bar.
-    return x >= 108 && y >= 26 && y < 218;
+    // Tabbed: the centred map frame, below the tab bar.
+    return x >= 36 && x < 284 && y >= 26 && y < 218;
 }
 
 static void MapViewScreenToMap(s32 mode, f32 x, f32 y, f32* mapX, f32* mapY) {
