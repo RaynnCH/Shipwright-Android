@@ -47,7 +47,7 @@ static s16 Interface_GetTabbedPauseHudOffsetY(PlayState* play) {
 // This only happens if there is space beside the R tab (wide screen); in 4:3 the original counter stays below.
 // Keep TABBED_PAUSE_RUPEE_TABS_END_X and TABBED_PAUSE_RUPEE_MIN_ROOM equal to those in z_kaleido_scope_PAL.c.
 #define TABBED_PAUSE_RUPEE_TABS_END_X 294
-#define TABBED_PAUSE_RUPEE_MIN_ROOM 60
+#define TABBED_PAUSE_RUPEE_MIN_ROOM 79
 
 static bool Interface_HideRupeesForTabbedPause(PlayState* play) {
     if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0) {
@@ -5337,9 +5337,15 @@ void Interface_Draw(PlayState* play) {
     // TabbedRemake draws its own hearts in every pause state; gameplay HUD hearts leaking
     // over it (native touch off / transitions) stacked on the title.
     extern bool KaleidoScope_TabbedRemakeEnabled(void);
-    bool tabbedRemakePause = KaleidoScope_TabbedRemakeEnabled() &&
-                      (play->pauseCtx.state == 3 || play->pauseCtx.state == 4 || play->pauseCtx.state == 5 ||
-                       play->pauseCtx.state == 6 || play->pauseCtx.state == 7 || play->pauseCtx.state == 0x12);
+    // Tabbed pause is a full menu: hide the gameplay HUD on every tab, not only Map.
+    // Otherwise hearts/magic/C buttons and the A/B action labels (Return/Decide)
+    // leak over the tab bar and footer.
+    bool tabbedRemakePause = (KaleidoScope_TabbedRemakeEnabled() ||
+                              CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0) &&
+                             play->pauseCtx.debugState == 0 && !play->pauseCtx.randoQuestMode &&
+                             (play->pauseCtx.state == 3 || play->pauseCtx.state == 4 || play->pauseCtx.state == 5 ||
+                              play->pauseCtx.state == 6 || play->pauseCtx.state == 7 || play->pauseCtx.state == 0x12 ||
+                              play->pauseCtx.state == 0x13);
     bool hideHudForMapTab = Interface_HideHudForMapTab(play) || TouchMenu_PauseActive() || tabbedRemakePause;
     // Remake controls: the item in focus (screen corner) is hidden while paused, or per tab with the tabbed pause menu.
     bool hideCButtons = play->pauseCtx.state != 0;
@@ -5684,7 +5690,9 @@ void Interface_Draw(PlayState* play) {
         if (HudRemake_MinimapAlways() && play->pauseCtx.state == 0) {
             R_MINIMAP_DISABLED = 0;
         }
-        Minimap_Draw(play);
+        if (!hideHudForMapTab) {
+            Minimap_Draw(play);
+        }
 
         if ((R_PAUSE_MENU_MODE != 2) && (R_PAUSE_MENU_MODE != 3)) {
             if (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0)) {

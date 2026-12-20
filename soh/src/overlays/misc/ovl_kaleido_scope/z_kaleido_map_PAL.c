@@ -723,7 +723,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
         gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0, 0,
                           PRIMITIVE, 0);
         // Soft fog: translucent clouds, never a solid grey slab over unexplored areas.
-        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 228, 232, 238, (u8)(pauseCtx->alpha * 150 / 255));
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 228, 232, 238, (u8)(pauseCtx->alpha * 115 / 255));
 
         for (k = 0; k < 15; k += 8) {
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->mapPageVtx[60 + k * 4], 32, 0);
@@ -1720,21 +1720,35 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
         s32 x0, y0, x1, y1;
 
         MapViewStripRect(mode, &x0, &y0, &x1, &y1);
-        MapViewParchment(play, x0, y0, x1, y1, alpha);
         if (sMapViewListOpen) {
             snprintf(buf, sizeof(buf), "%s %s  -  %s %s", RemakeHud_BindingLabel(BTN_A, "A"),
                      MapViewText("Go", "Ke sana"), RemakeHud_BindingLabel(BTN_B, "B"),
                      MapViewText("Close", "Tutup"));
         } else {
-            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %s %s  -  %d%%",
+            // A Marker lives in the footer; repeating it here forced tiny text.
+            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %d%%",
                      RemakeHud_BindingLabel(BTN_CUP, "C-Up"), RemakeHud_BindingLabel(BTN_CDOWN, "C-Down"),
                      MapViewText("Zoom", "Zoom"), RemakeHud_BindingLabel(BTN_CLEFT, "C-Left"),
                      sMapViewDungeon ? MapViewText("Floors", "Lantai") : MapViewText("Regions", "Region"),
                      RemakeHud_BindingLabel(BTN_CRIGHT, "C-Right"), MapViewText("Position", "Posisi"),
-                     RemakeHud_BindingLabel(BTN_A, "A"), MapViewText("Marker", "Penanda"),
                      (s32)(sMapViewZoom * 100.0f + 0.5f));
         }
-        MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 58, inkR, inkG, inkB, alpha);
+        {
+            // Parchment sized to the text, centred: a full-width strip left
+            // empty parchment covering the south of the map on wide screens.
+            s32 textW = KaleidoScope_FontWidthQ(buf, -1, 80) / 4 + 22;
+            s32 cx = (x0 + x1) / 2;
+            s32 px0 = cx - textW / 2;
+            s32 px1 = px0 + textW;
+            if (px0 < x0) {
+                px0 = x0;
+            }
+            if (px1 > x1) {
+                px1 = x1;
+            }
+            MapViewParchment(play, px0, y0, px1, y1, (u8)(alpha * 205 / 255));
+            MapViewTextFit(play, buf, cx, y0 + 3, x1 - x0 - 14, 80, inkR, inkG, inkB, alpha);
+        }
     }
 
     gDPPipeSync(POLY_OPA_DISP++);
@@ -1854,7 +1868,7 @@ static void MapViewDrawMapRemakeLayer(PlayState* play, GraphicsContext* gfxCtx) 
     u8 alpha = (play->pauseCtx.alpha > 255) ? 255 : (u8)play->pauseCtx.alpha;
     s32 i;
 
-    if (MapRemake_UnexploredDarkOn()) {
+    if (MapRemake_UnexploredDarkOn() && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0) {
         // Area box sizes from DrawWorldMap (same order as the centres).
         static const s16 sAreaW[22] = { 96, 32, 32, 48, 48, 32, 48, 32, 32, 32, 16,
                                         32, 32, 16, 32, 32, 32, 32, 32, 32, 16, 32 };
