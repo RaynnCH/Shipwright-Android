@@ -849,7 +849,7 @@ void SohMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "On (default): every HUD/UI icon shows the physical button really bound to the action, everywhere "
-            "at once - diamond prompt, bottom strip, dialog, pause (Glass and tabbed chips/footers, assign "
+            "at once - diamond prompt, bottom strip, dialog, pause (Tabbed remake chips/footers, assign "
             "chips), song menu, corner item, C slots, ocarina discs and Restoration/WindWaker labels. "
             "Example: bind B to X and the HUD shows X; bind C-Left to the right shoulder and it shows RB / R1 / "
             "R in the chosen Button Icon Style. Original (N64) keeps its discs and follows the binding too; "
@@ -913,7 +913,7 @@ void SohMenu::AddMenuSettings() {
     AddWidget(path, "ReDemake Profile", WIDGET_CUSTOM)
         .RaceDisable(false)
         .CustomFunction([](WidgetInfo&) {
-            // One package, re-appliable and undoable: touch style 4 + Glass
+            // One package, re-appliable and undoable: touch style 4 + Tabbed remake
             // pause + Journal + ReDemake icon style + Modern Item Switching.
             // Applying first snapshots the current values; Undo restores them.
             struct ProfileValue {
@@ -925,7 +925,7 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_SETTING("TouchControls.Style"), 4, 0 },
                 { CVAR_SETTING("TouchControls.NativeTouchMenus"), -1, -1 },
                 { CVAR_ENHANCEMENT("TabbedPauseMenu"), 1, 0 },
-                { CVAR_ENHANCEMENT("PauseMenuStyle"), 1, 0 },
+                { CVAR_ENHANCEMENT("PauseMenuStyle"), 0, 0 },
                 { CVAR_ENHANCEMENT("QuestLog.Enabled"), 1, 0 },
                 { CVAR_ENHANCEMENT("RemakeHudStyle"), 4, 0 },
                 { CVAR_ENHANCEMENT("RemakeControls"), 1, 1 },
@@ -948,7 +948,7 @@ void SohMenu::AddMenuSettings() {
                 { CVAR_SETTING("TouchControls.Bindings.4.cd"), TouchHud::ManualJump, TouchHud::ManualJump },
             };
             const bool applied = CVarGetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0) != 0;
-            ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Glass pause, Quest "
+            ImGui::TextWrapped("Applies the full ReDemake package: ReDemake touch controls, Tabbed remake pause, Quest "
                                "Journal, ReDemake button icons and Modern Item Switching, with the Xbox/PlayStation "
                                "default mapping (LT/L2 target, LB/RB quick-select items, RT/R2 use item, A/Cross "
                                "actions, X/Square attack, Y/Triangle jump, B/Circle put away). Your current "
@@ -987,6 +987,7 @@ void SohMenu::AddMenuSettings() {
                     for (const auto& value : kProfile) {
                         CVarSetInteger(value.cvar, CVarGetInteger(backupKey(value.cvar).c_str(), value.fallback));
                     }
+                    CVarSetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0);
                     CVarSetInteger(CVAR_SETTING("TouchControls.ProfileApplied"), 0);
                     finishProfileChange();
                 }

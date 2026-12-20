@@ -2,7 +2,7 @@
 #define ITEM_ASSIGN_H
 
 // Single item-assignment model shared by the pause menu (Tabbed chips, gamepad,
-// Glass), the RemakeControls carousel and equipment assign-to-button.
+// TabbedRemake), the RemakeControls carousel and equipment assign-to-button.
 //
 // A "target" is a logical assignment slot, identified by its index into
 // gSaveContext.equips.cButtonSlots[7] / buttonItems[target + 1]:

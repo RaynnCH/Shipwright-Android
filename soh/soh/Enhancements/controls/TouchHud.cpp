@@ -140,25 +140,26 @@ void Init() {
         const int pauseState = gPlayState ? gPlayState->pauseCtx.state : 0;
         const bool touchEnabled = TouchMenu_Enabled() != 0;
         const bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
-        const bool glass = tabbed && CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1;
-        // Glass owns the screen from the first opening frame through the save
+        const bool tabbedRemake = tabbed;
+        // TabbedRemake owns the screen from the first opening frame through the save
         // prompt and closing, so its menu bit spans those states too: without
         // it the gameplay controls leak back for a frame at every transition
-        // and the Back/OK pills stack over the Glass bar on the save prompt.
+        // and the Back/OK pills stack over the TabbedRemake bar on the save prompt.
         // The tabbed menu keeps the old state-6-only bit. TouchMenu_PauseActive
         // is deliberately unchanged (state 6 only): it gates HUD/rupee/footer
         // drawing, not touch routing.
-        const bool glassTransition = glass && (pauseState == 4 || pauseState == 5 || pauseState == 7 ||
+        const bool tabbedRemakeTransition = tabbedRemake && (pauseState == 4 || pauseState == 5 || pauseState == 7 ||
                                                pauseState == 0x12);
-        const bool pauseTouch = touchEnabled && gPlayState != nullptr && !menu && tabbed &&
-                                (pauseState == 6 || glassTransition);
+        // ReDemake pause is gamepad-only: no pause tap routing (bit 19/22
+        // stay clear); gameplay touch buttons keep sending D-pad/stick/ABXY.
+        const bool pauseTouch = false;
         const bool journal = QuestLog_IsOpen() != 0;
-        const bool savePrompt = touchEnabled && pauseState == 7;
+        const bool savePrompt = false; // gamepad-only pause: no tap save panel
         next |= (pauseTouch ? 1 << 19 : 0) | (journal ? 1 << 20 : 0) | (savePrompt ? 1 << 21 : 0);
-        // Bit 22: Glass pause owns its own Back/OK bar; the touch chrome
+        // Bit 22: TabbedRemake pause owns its own Back/OK bar; the touch chrome
         // pills must not stack a second Back/OK pair on top of it. The bit
         // only suppresses the pills, never the menu touch routing.
-        if (pauseTouch && glass) {
+        if (pauseTouch && tabbedRemake) {
             next |= 1 << 22;
         }
         // Bit 17: Modern Item Switching is on, so the C carriers mean
@@ -220,9 +221,9 @@ extern "C" int TouchMenu_Enabled() {
     return CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 4;
 }
 extern "C" int TouchMenu_PauseActive() {
-    // Same condition as state bit 19, evaluated at draw time so HUD guards have no frame lag.
-    return TouchMenu_Enabled() && gPlayState != nullptr && gPlayState->pauseCtx.state == 6 &&
-           CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
+    // Pause tap zones are disabled (gamepad-only ReDemake pause), so the
+    // native touch pause is never active; footer hints/rupees draw normally.
+    return 0;
 }
 extern "C" void TouchMenu_Pointer(float x, float y, int phase, int pointerId) {
     std::lock_guard lock(menuMutex);

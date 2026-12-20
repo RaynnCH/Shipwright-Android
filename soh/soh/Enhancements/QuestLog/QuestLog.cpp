@@ -210,7 +210,7 @@ bool Usable() {
            gSaveContext.gameMode == GAMEMODE_NORMAL;
 }
 
-// The Journal entries in the pause sidebar / Glass rail are always shown,
+// The Journal entries in the pause sidebar / TabbedRemake rail are always shown,
 // so explicitly opening the Journal must work even when the Quest Log
 // toggle (which only controls the objective card and toast) is off.
 // Gating the explicit open on kEnabled made Journal a dead button that
@@ -905,10 +905,6 @@ extern "C" void QuestLog_Draw(void) {
         UpdateJournalInput(JournalRowCount());
         if (sJournalOpen) {
             DrawJournal(dl, vp->Pos, W, H);
-            return;
-        }
-        // Glass has its own Journal in the rail; the Tabbed-positioned card/chip would float inside its map frame.
-        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1) {
             return;
         }
         // With the tabbed pause menu the left panel (Save / Load / Settings) leaves its lower part empty: the card

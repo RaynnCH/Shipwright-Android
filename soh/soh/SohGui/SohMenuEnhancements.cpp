@@ -146,10 +146,6 @@ static const std::map<int32_t, const char*> dampeDropRates = {
     { DAMPE_INFERNO, "Dampe's Inferno" },
 };
 
-static const std::map<int32_t, const char*> pauseMenuStyleValues = {
-    { 0, "Tabbed" },
-    { 1, "ReDemake Glass" },
-};
 
 static const std::map<int32_t, const char*> cursorAnywhereValues = {
     { PAUSE_ANY_CURSOR_RANDO_ONLY, "Only in Rando" },
@@ -2326,34 +2322,20 @@ void SohMenu::AddMenuReDemake() {
         .CVar(CVAR_ENHANCEMENT("TabbedPauseMenu"))
         .RaceDisable(false)
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
-            "Replaces the pause menu with the tabbed layout of the Ocarina of Time remake: a tab bar on top "
-            "(Items, Equipment, Map, Collection), a redesigned equipment and collection page, and a menu button "
-            "to open the SoH menu. Off by default; takes effect the next time you pause. "
+            "Replaces the pause menu with the ReDemake tabbed layout: a tab bar on top "
+            "(Collection, Equipment, Items, Map), item grid with assignment badges and song cards. "
+            "Gamepad D-pad/stick/ABXY only; no pause tap zones. Tab labels follow Settings > General > "
+            "Language (Indonesian included) and the Quest Journal opens from the Map page with C-Up. "
+            "Off by default; takes effect the next time you pause. "
             "Together with Better Save Menu (Enhancements > Quality of Life) it also gives the remake-style save page."));
-    AddWidget(path, "Pause Menu Style", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("PauseMenuStyle"))
+    AddWidget(path, "Pause Background Blur", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_ENHANCEMENT("PauseBackgroundBlur"))
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) {
             info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0);
         })
-        .Options(ComboboxOptions()
-                     .ComboMap(pauseMenuStyleValues)
-                     .DefaultIndex(0)
-                     .Tooltip("Tabbed is the remake-style tab bar on top. ReDemake Glass is the standalone "
-                              "glass layout: top tabs (Equipment, Items, Map, Collection, Journal, Settings), "
-                              "item grid with assignment badges, song cards and a contextual guide. Both follow "
-                              "the HUD glyph theme (Black/White, gold border) and Auto HUD labels. Takes effect "
-                              "the next time you pause."));
-
-    AddWidget(path, "Glass Pause Background Blur", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("PauseGlassBlur"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) ||
-                            CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) != 1;
-        })
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Blurs the gameplay behind the Glass pause menu (the character stays faintly visible). "
+            "Blurs the gameplay behind the ReDemake pause menu (the character stays faintly visible). "
             "Turn it off for the plain dark gradient backdrop."));
     AddWidget(path, "Quest Log (Remake Style)", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Quest Log", WIDGET_CVAR_CHECKBOX)
@@ -2362,7 +2344,7 @@ void SohMenu::AddMenuReDemake() {
         .Options(CheckboxOptions().DefaultValue(false).Tooltip(
             "Tells you what to do next, based on your save file (quest items, equipment and story flags), like the "
             "remake's Threads of Time. Shows an objective on the HUD when it changes and on the pause Map page, and "
-            "adds a Quest Journal (main quest and side quests) there: tap the Quest Journal button or press C-Up. "
+            "adds a Quest Journal (main quest and side quests) there: press C-Up on the Map page. "
             "Hints cover the main story only; it is off in randomizer saves. Not tested on every save, so the hint "
             "may lag behind if you skip steps."));
     AddWidget(path, "Objective Card on the Pause Map Page", WIDGET_CVAR_CHECKBOX)

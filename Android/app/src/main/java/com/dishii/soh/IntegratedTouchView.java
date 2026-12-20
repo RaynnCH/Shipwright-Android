@@ -56,8 +56,8 @@ final class IntegratedTouchView extends View {
     private int lastPublishedVisible = -1; // diagnostic transition log
     // Native-touch menu chrome state bits: pause touch, journal, save prompt.
     private static final int MENU_CHROME_MASK = (1 << 19) | (1 << 20) | (1 << 21);
-    // Glass pause draws its own Back/OK bar, so the touch chrome pills stay off.
-    private static final int MENU_GLASS_BIT = 1 << 22;
+    // TabbedRemake pause draws its own Back/OK bar, so the touch chrome pills stay off.
+    private static final int MENU_TABBED_REMAKE_BIT = 1 << 22;
     private final RectF chromeBack = new RectF(), chromeOk = new RectF();
     private int chromePointer = -1, chromeAction; // owner finger; action 1=Back, 2=OK, 0=forwarded pointer
     private int chromePointer2 = -1; // second forwarded finger (map pinch); never a chrome action
@@ -317,14 +317,14 @@ final class IntegratedTouchView extends View {
     // touches forward to native as menu pointers. The layout itself stays
     // published visible (publishLayout) so native `active` does not flap
     // and eat held/pending input at every menu transition. This
-    // must NOT exclude Glass: Glass draws its own Back/OK bar, but it still
+    // must NOT exclude TabbedRemake: TabbedRemake draws its own Back/OK bar, but it still
     // needs the gameplay controls gone and its taps forwarded.
     private boolean menuTouchActive() {
         return (state & MENU_CHROME_MASK) != 0 && (state & 1) == 0 && !editing;
     }
-    // Only the Back/OK pills (and their hit rects) are suppressed under Glass.
+    // Only the Back/OK pills (and their hit rects) are suppressed under TabbedRemake.
     private boolean chromePillsActive() {
-        return menuTouchActive() && (state & MENU_GLASS_BIT) == 0;
+        return menuTouchActive() && (state & MENU_TABBED_REMAKE_BIT) == 0;
     }
     // OK/Back berkelompok di kanan-bawah seperti footer pause Bluetufie
     // ("Select (A)" lalu "Back (B)"): icon kecil berwarna tombol HUD layout
@@ -796,8 +796,8 @@ final class IntegratedTouchView extends View {
             // (bit 64) alone must not cancel: they flip during pause
             // opening/closing and ate the Start/held press that caused it.
             // Those (plus jump/ocarina binding bits) only relayout.
-            boolean sceneChanged = (diff & (1 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0;
-            if ((diff & (1 | 2 | 64 | 128 | MENU_CHROME_MASK | MENU_GLASS_BIT)) != 0)
+            boolean sceneChanged = (diff & (1 | MENU_CHROME_MASK | MENU_TABBED_REMAKE_BIT)) != 0;
+            if ((diff & (1 | 2 | 64 | 128 | MENU_CHROME_MASK | MENU_TABBED_REMAKE_BIT)) != 0)
                 Log.i("SoH", "touch state " + state + " -> " + next + " sceneChanged=" + sceneChanged
                         + " menuTouch=" + ((next & MENU_CHROME_MASK) != 0));
             if ((diff & (8|64|128)) != 0) bindings = host.integratedTouchBindings(mode);

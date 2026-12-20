@@ -180,7 +180,7 @@ void DrawTextCentered(ImDrawList* dl, const char* text, ImVec2 center, float fs,
 // 1 = White. One elegant design language in both, from the reference
 // screenshot the user picked: translucent fill, a thin gold border with a
 // fainter inner line, a soft shadow, bright green for the active/A button
-// and muted gold for secondary glyphs. Black is dark glass; White is the
+// and muted gold for secondary glyphs. Black is dark translucent; White is the
 // same drawing in warm parchment with olive-gold borders and dark ink, so
 // it stays readable day and night. Every glyph is drawn procedurally in
 // this palette; no screenshot artwork is copied. The D-pad keeps its
@@ -1773,7 +1773,7 @@ void DrawParchmentMinimap() {
     const ImVec2 mn(right - (mmW * map.unit + pad * 2.0f) * size,
                     bottom - (mmH * map.unit + pad * 2.0f) * size);
     // Translucent panel + gold hairline frame (outer line + faint inner
-    // line), soft shadow: Black dark glass, White parchment. The fill is
+    // line), soft shadow: Black dark translucent, White parchment. The fill is
     // deliberately light so the cyan map stays readable through it.
     const float radius = H * 0.018f * size;
     dl->AddRectFilled(ImVec2(mn.x, mn.y + pad * 0.5f), ImVec2(mx.x, mx.y + pad * 0.5f),
@@ -3093,7 +3093,7 @@ void DrawHudButtons() {
     if (gSaveContext.gameMode != GAMEMODE_NORMAL) {
         return;
     }
-    // One guide owner in pause: Tabbed/Glass footers own A/B/Start there,
+    // One guide owner in pause: Tabbed/TabbedRemake footers own A/B/Start there,
     // so the HUD badges stay off instead of doubling the same verbs.
     const bool pauseOwnsGuide =
         paused && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
@@ -3136,7 +3136,7 @@ extern "C" int RemakeHud_IconsActive(void) {
 }
 
 // Label for an N64/custom mask through the one resolver, for pause and
-// other C surfaces (Glass/tabbed chips and footers, assign chips, song
+// other C surfaces (TabbedRemake/tabbed chips and footers, assign chips, song
 // menu). Auto on: live binding, "?" when unbound. Auto off: static
 // preset. The returned pointer may be a shared buffer: copy it at once.
 struct BindingConflictLine { char text[96]; };
