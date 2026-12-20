@@ -970,7 +970,8 @@ extern "C" void QuestLog_Draw(void) {
     }
     if (sToastTime > 0.0f && quiet) {
         const float alpha = std::min(1.0f, std::min(sToastTime, 7.0f - sToastTime + 0.0f) * 2.0f);
-        const float w = std::min(W * 0.5f, H * 1.1f);
-        DrawCard(dl, ImVec2(vp->Pos.x + (W - w) * 0.5f, vp->Pos.y + H * 0.16f), w, std::max(0.0f, alpha), true);
+        // Small toast near the top, clear of the cinematic location name (30% height).
+        const float w = std::min(W * 0.36f, H * 0.85f);
+        DrawCard(dl, ImVec2(vp->Pos.x + (W - w) * 0.5f, vp->Pos.y + H * 0.07f), w, std::max(0.0f, alpha), true, 0.85f);
     }
 }
