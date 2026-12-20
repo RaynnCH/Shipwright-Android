@@ -170,12 +170,14 @@ static bool TryManualJump(Player* player, PlayState* play, Input* input) {
     return false;
 }
 
-// Climb hop on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER): Y hops while still
-// holding on, like the remake. Ladders hop up/down only; climbable vines/walls also hop
-// left/right. Absolute eased trajectory (anticipate/flight/settle) plus a procedural limb pose
-// at draw time, so the body loads, pushes, reaches and re-grips instead of sliding rigidly
-// along the wall on the vanilla climb cycle. Direction locks at the press; a press in flight
-// buffers and chains after settle. Downward targets clamp above the floor.
+// Climb hop hybrid on a ladder or vine (both use PLAYER_STATE1_CLIMBING_LADDER): Y hops
+// while still holding on. Ladders hop up/down only; climbable vines/walls also hop
+// left/right. Timing and key poses follow the braced-hang hop reference, but the pose is
+// clean procedural code (no external animation data): grip-locked load, both hands reach,
+// catch and settle back into the holding pose. Targets are validated against the wall,
+// ledge top, floor and ceiling with 100/75/50% distance fallback; moving platforms carry
+// the hop and interruptions cancel it cleanly. Direction locks at the press; a press in
+// flight buffers and chains after settle.
 namespace {
 enum class HopPhase { Idle, Anticipate, Flight, Settle };
 struct ClimbHop {
@@ -190,11 +192,12 @@ struct ClimbHop {
     int kind = 1; // 1 up, 2 down, 3 left, 4 right
     int pendingKind = 0; // buffered direction: 0 none, 1 up, 2 down, 3 left, 4 right
     int pendingFrames = 0;
+    PlayState* play = nullptr;
 };
 ClimbHop sHop;
 constexpr int kAnticipateFrames = 4;
-constexpr int kFlightFrames = 13;
-constexpr int kSettleFrames = 4;
+constexpr int kFlightFrames = 11;
+constexpr int kSettleFrames = 5;
 
 float HopSmooth(float t) {
     return t * t * (3.0f - 2.0f * t);
@@ -220,6 +223,37 @@ int HopKindFromStick(Player* player, PlayState* play, Input* input) {
     }
     return stickY < -30 ? 2 : 1;
 }
+
+bool HopIsClimbablePoly(PlayState* play, CollisionPoly* poly, s32 bgId) {
+    if (poly == nullptr) {
+        return false;
+    }
+    const s32 flags = SurfaceType_GetWallFlags(&play->colCtx, poly, bgId);
+    return (flags & (WALL_FLAG_CLIMBABLE | WALL_FLAG_LADDER)) || func_80041E4C(&play->colCtx, poly, bgId);
+}
+// Same horizontal line vanilla uses for the wall snap: -20..+50 along facing, feet + 26.
+bool HopClimbableWallAt(PlayState* play, Player* player, Vec3f pos) {
+    const float sn = Math_SinS(player->actor.shape.rot.y);
+    const float cs = Math_CosS(player->actor.shape.rot.y);
+    Vec3f a = { pos.x - 20.0f * sn, pos.y + 26.0f, pos.z - 20.0f * cs };
+    Vec3f b = { pos.x + 50.0f * sn, pos.y + 26.0f, pos.z + 50.0f * cs };
+    Vec3f hit;
+    CollisionPoly* poly = nullptr;
+    s32 bgId = 0;
+    return BgCheck_EntityLineTest1(&play->colCtx, &a, &b, &hit, &poly, true, false, false, true, &bgId) &&
+           HopIsClimbablePoly(play, poly, bgId);
+}
+// Same ledge-top test vanilla uses to leave a wall: floor ahead above the feet.
+bool HopReachesLedgeTop(PlayState* play, Player* player, float targetY) {
+    const float sn = Math_SinS(player->actor.shape.rot.y);
+    const float cs = Math_CosS(player->actor.shape.rot.y);
+    Vec3f pos = { player->actor.world.pos.x + 26.0f * sn,
+                  targetY + (player->ageProperties != nullptr ? player->ageProperties->unk_40 : 70.0f),
+                  player->actor.world.pos.z + 26.0f * cs };
+    CollisionPoly* poly = nullptr;
+    s32 bgId = 0;
+    return targetY < BgCheck_EntityRaycastFloor3(&play->colCtx, &poly, &bgId, &pos);
+}
 bool HopBegin(Player* player, PlayState* play, int kind) {
     const float scale = player->ageProperties != nullptr ? player->ageProperties->unk_08 : 1.0f;
     const s16 yaw = player->actor.shape.rot.y;
@@ -236,22 +270,36 @@ bool HopBegin(Player* player, PlayState* play, int kind) {
         distance = 23.0f * scale;
         sHop.pullAway = 6.0f * scale;
     }
-    Vec3f target = player->actor.world.pos;
-    target.x += dir.x * distance;
-    target.y += dir.y * distance;
-    target.z += dir.z * distance;
-    if (kind == 2) {
-        // Never hop through the floor: stop a grip above it and let the
-        // vanilla dismount take over from there.
-        const float minY = player->actor.floorHeight + 18.0f * scale;
-        if (target.y < minY) {
-            target.y = minY;
-        }
-        if (player->actor.world.pos.y - target.y < 7.0f * scale) {
-            return false; // already at the bottom; vanilla dismounts
-        }
-    }
     if (kind == 1 && (player->actor.bgCheckFlags & BGCHECKFLAG_CEILING)) {
+        return false;
+    }
+    Vec3f target = player->actor.world.pos;
+    bool planned = false;
+    for (float factor : { 1.0f, 0.75f, 0.5f }) {
+        Vec3f candidate = player->actor.world.pos;
+        candidate.x += dir.x * distance * factor;
+        candidate.y += dir.y * distance * factor;
+        candidate.z += dir.z * distance * factor;
+        if (kind == 2) {
+            const float minY = player->actor.floorHeight + 18.0f * scale;
+            if (candidate.y < minY) {
+                candidate.y = minY;
+            }
+            if (player->actor.world.pos.y - candidate.y < 7.0f * scale) {
+                return false; // already at the bottom; vanilla dismounts
+            }
+        }
+        if (kind == 1 && HopReachesLedgeTop(play, player, candidate.y)) {
+            continue; // would overshoot the top; try a shorter hop
+        }
+        if (!HopClimbableWallAt(play, player, candidate)) {
+            continue; // no grip at the target; try a shorter hop
+        }
+        target = candidate;
+        planned = true;
+        break;
+    }
+    if (!planned) {
         return false;
     }
     sHop.kind = kind;
@@ -262,7 +310,7 @@ bool HopBegin(Player* player, PlayState* play, int kind) {
     sHop.dir = dir;
     sHop.normal = { -Math_SinS(yaw), 0.0f, -Math_CosS(yaw) };
     sHop.baseScaleY = player->actor.scale.y;
-    (void)play;
+    sHop.play = play;
     return true;
 }
 } // namespace
@@ -274,12 +322,17 @@ static void TryClimbJump() {
         return;
     }
     Player* player = GET_PLAYER(play);
-    if (player == nullptr || !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) ||
+    const bool hopEnabled = ManualJumpEnabled() ||
+                            (RemakeControls_IsEnabled() &&
+                             CVarGetInteger(CVAR_ENHANCEMENT("RemakeControlsJump"), 1));
+    if (player == nullptr || !hopEnabled || (sHop.phase != HopPhase::Idle && sHop.play != play) ||
+        !(player->stateFlags1 & PLAYER_STATE1_CLIMBING_LADDER) ||
         (player->stateFlags1 & (PLAYER_STATE1_LOADING | PLAYER_STATE1_INPUT_DISABLED | PLAYER_STATE1_DEAD |
                                 PLAYER_STATE1_TALKING | PLAYER_STATE1_CARRYING_ACTOR | PLAYER_STATE1_IN_WATER |
-                                PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_HANGING_OFF_LEDGE)) ||
+                                PLAYER_STATE1_IN_CUTSCENE | PLAYER_STATE1_HANGING_OFF_LEDGE |
+                                PLAYER_STATE1_DAMAGED)) ||
         (player->stateFlags2 & (PLAYER_STATE2_GRABBED_BY_ENEMY | PLAYER_STATE2_FROZEN |
-                                PLAYER_STATE2_OCARINA_PLAYING)) ||
+                                PLAYER_STATE2_OCARINA_PLAYING | PLAYER_STATE2_PAUSE_MOST_UPDATING)) ||
         play->csCtx.state != CS_STATE_IDLE || play->pauseCtx.state != 0 || gSaveContext.health <= 0) {
         HopCancel(player);
         return;
@@ -306,6 +359,24 @@ static void TryClimbJump() {
         }
     }
     if (sHop.phase == HopPhase::Idle) {
+        return;
+    }
+    if (player->actor.wallPoly != nullptr && player->actor.wallBgId != BGCHECK_SCENE) {
+        DynaPolyActor* dyna = DynaPoly_GetActor(&play->colCtx, player->actor.wallBgId);
+        if (dyna != nullptr) {
+            Vec3f diff;
+            Math_Vec3f_Diff(&dyna->actor.world.pos, &dyna->actor.prevPos, &diff);
+            sHop.start.x += diff.x;
+            sHop.start.y += diff.y;
+            sHop.start.z += diff.z;
+            sHop.target.x += diff.x;
+            sHop.target.y += diff.y;
+            sHop.target.z += diff.z;
+        }
+    }
+    if (!HopIsClimbablePoly(play, player->actor.wallPoly, player->actor.wallBgId) &&
+        !HopClimbableWallAt(play, player, player->actor.world.pos)) {
+        HopCancel(player); // wall gone mid-hop; vanilla decides what happens next
         return;
     }
     sHop.frame++;
@@ -402,10 +473,11 @@ extern "C" void ManualJump_ApplyClimbHopPose(Player* player, s32 limbIndex, Vec3
     const int kind = sHop.kind;
     const bool leadRight = kind == 1 || kind == 4;
     const float sideSign = kind == 4 ? 1.0f : kind == 3 ? -1.0f : 0.0f;
+    const float poseScale = (player->ageProperties != nullptr && player->ageProperties->unk_08 < 1.0f) ? 0.88f : 1.0f;
     constexpr float kDeg = 65536.0f / 360.0f;
-    auto addZ = [&](float deg) { rot->z = (s16)(rot->z + deg * kDeg); };
-    auto addY = [&](float deg) { rot->y = (s16)(rot->y + deg * kDeg); };
-    auto addX = [&](float deg) { rot->x = (s16)(rot->x + deg * kDeg); };
+    auto addZ = [&](float deg) { rot->z = (s16)(rot->z + deg * poseScale * kDeg); };
+    auto addY = [&](float deg) { rot->y = (s16)(rot->y + deg * poseScale * kDeg); };
+    auto addX = [&](float deg) { rot->x = (s16)(rot->x + deg * poseScale * kDeg); };
 
     switch (limbIndex) {
         case PLAYER_LIMB_WAIST:
@@ -446,8 +518,16 @@ extern "C" void ManualJump_ApplyClimbHopPose(Player* player, s32 limbIndex, Vec3
                 }
                 addZ(-6.0f * absorb);
             } else {
-                // Trail hand lets go and swings clear, then re-grips on settle.
+                // Both hands leave and reach together (braced hang); trail hand
+                // reaches a little less and re-grips on settle.
                 addZ(10.0f * load + 18.0f * air - 8.0f * absorb);
+                if (kind == 1) {
+                    addZ(-30.0f * reach);
+                } else if (kind == 2) {
+                    addZ(20.0f * reach);
+                } else {
+                    addY(-sideSign * 24.0f * reach);
+                }
                 addY((limbIndex == PLAYER_LIMB_R_SHOULDER ? 1.0f : -1.0f) * 10.0f * air);
             }
             break;
@@ -504,7 +584,10 @@ static void RegisterManualJump() {
     COND_HOOK(OnPlayerUpdate,
               CVarGetInteger(CVAR_MANUAL_JUMP, 0) || CVarGetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1),
               TryClimbJump);
-    COND_HOOK(OnPlayDestroy, true, ClearVaultPress);
+    COND_HOOK(OnPlayDestroy, true, []() {
+        ClearVaultPress();
+        sHop = ClimbHop();
+    });
     COND_VB_SHOULD(VB_PLAYER_AUTO_LEDGE_JUMP, CVarGetInteger(CVAR_MANUAL_JUMP, 0), {
         if (ManualJumpEnabled()) {
             *should = false;
