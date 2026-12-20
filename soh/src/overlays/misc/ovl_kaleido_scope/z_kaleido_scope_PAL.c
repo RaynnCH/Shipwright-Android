@@ -57,7 +57,7 @@ static bool KaleidoScope_Indonesian(void) {
 }
 
 // Pause chrome follows the HUD glyph theme (Black dark / White parchment,
-// thin gold border), the same language as Glass and the diamond prompt.
+// thin gold border), the same language as TabbedRemake and the diamond prompt.
 static bool KaleidoScope_PauseWhite(void) {
     return CVarGetInteger(CVAR_ENHANCEMENT("HudRemakeGlyphTheme"), 0) == 1;
 }
@@ -1183,7 +1183,6 @@ static void* sPromptChoiceTexs[][2] = {
 };
 
 static u8 sButtonStatusSave[ARRAY_COUNT(gSaveContext.buttonStatus)];
-static bool sGlassPromptOnly = false; // Glass save prompt: DrawPages draws only the prompt
 static PreRender sPlayerPreRender;
 
 // Tabbed menu: frames the opening is held (state 5) before the menu becomes interactive
@@ -1227,14 +1226,14 @@ static bool KaleidoScope_TexturePointerUsable(const void* texture) {
 }
 
 // Frame-arena vertex pointers (Graph_Alloc in KaleidoScope_InitVertices) are only
-// valid for the frame that allocated them. The standalone Glass pause skips
-// InitVertices except on the Map page / save prompt, so on a fresh Glass open
+// valid for the frame that allocated them. The standalone TabbedRemake pause skips
+// InitVertices except on the Map page / save prompt, so on a fresh TabbedRemake open
 // these fields still hold whatever the PauseContext was filled with (observed
 // 0xabababababababab) and the vanilla state-6 update wrote through cursorVtx.
 // Every Vtx dereference outside the allocating draw must pass this check, the
-// pointers are nulled on pause open, and the Glass draw nulls them again after
+// pointers are nulled on pause open, and the TabbedRemake draw nulls them again after
 // use so a stale arena address is never written on the next frame.
-// Glass frames skip InitVertices, so pause vertex pointers may be stale.
+// TabbedRemake frames skip InitVertices, so pause vertex pointers may be stale.
 bool KaleidoScope_PauseVtxUsable(const void* vtx) {
     return KaleidoScope_TexturePointerUsable(vtx);
 }
@@ -1448,18 +1447,18 @@ void KaleidoScope_HandlePageToggles(PauseContext* pauseCtx, Input* input) {
     s16 Debug_BTN = BTN_L;
     s16 PageLeft_BTN = BTN_Z;
 
-    if (KaleidoScope_GlassEnabled()) {
-        // Glass owns its sub-views: no page change under Journal/Settings/
+    if (KaleidoScope_TabbedRemakeEnabled()) {
+        // TabbedRemake owns its sub-views: no page change under Journal/Settings/
         // panel/picker. Its tabs are flanked by drawn L/R chips, so L/R are
         // the page keys here; Z stays free (Collection songs toggle) instead
         // of also switching page on the same press.
-        if (KaleidoScope_GlassBlocksPageToggle()) {
+        if (KaleidoScope_TabbedRemakeBlocksPageToggle()) {
             return;
         }
         if (CHECK_BTN_ALL(input->press.button, BTN_R)) {
-            KaleidoScope_SwitchPage(pauseCtx, 2);
+            KaleidoScope_TabbedRemakeCycleTab(gPlayState, 1);
         } else if (CHECK_BTN_ALL(input->press.button, BTN_L)) {
-            KaleidoScope_SwitchPage(pauseCtx, 0);
+            KaleidoScope_TabbedRemakeCycleTab(gPlayState, -1);
         }
         return;
     }
@@ -1518,7 +1517,7 @@ void KaleidoScope_DrawCursor(PlayState* play, u16 pageIndex) {
         return;
     }
     if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx)) {
-        return; // Glass without InitVertices this frame: no cursor vertices exist
+        return; // TabbedRemake without InitVertices this frame: no cursor vertices exist
     }
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -1772,7 +1771,7 @@ void KaleidoScope_DrawPages(PlayState* play, GraphicsContext* gfxCtx) {
         WREG(2) = (s32)(400.0f * slide); // slide of up to 4 units (WREG(2) / 100): starts below and rises
     }
 
-    if (!sGlassPromptOnly && ((pauseCtx->state < 8) || (pauseCtx->state > 0x11))) {
+    if (((pauseCtx->state < 8) || (pauseCtx->state > 0x11))) {
         if (pauseCtx->state != 7) {
             stepR = ABS(D_8082AB8C - D_8082ACF4[pauseCtx->cursorColorSet + D_8082AD40].r) / D_8082AD3C;
             stepG = ABS(D_8082AB90 - D_8082ACF4[pauseCtx->cursorColorSet + D_8082AD40].g) / D_8082AD3C;
@@ -2341,7 +2340,7 @@ void KaleidoScope_DrawInfoPanel(PlayState* play) {
     // #endregion
 
     if (!KaleidoScope_PauseVtxUsable(pauseCtx->infoPanelVtx)) {
-        return; // no InitVertices this frame (Glass): info panel vertices do not exist
+        return; // no InitVertices this frame (TabbedRemake): info panel vertices do not exist
     }
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -4519,7 +4518,7 @@ void KaleidoScope_FontDraw(PlayState* play, const char* str, s32 len, s32 xq, s3
         xq += (gl->adv * sc + 50) / 100;
     }
     // Restore the fill combiner: without this every colour fill drawn after
-    // text (Glass hearts, rings, panels) is modulated by the last glyph.
+    // text (TabbedRemake hearts, rings, panels) is modulated by the last glyph.
     gDPPipeSync(POLY_OPA_DISP++);
     gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
     gDPPipeSync(POLY_OPA_DISP++);
@@ -5570,7 +5569,6 @@ static s16 sMapSidebarIndex = 0;
 static s16 sMapSidebarSlot = 0; // file chosen on the confirmation screen
 static s16 sTouchPendingPage = -1; // tab target still being stepped to, -1 = none
 static s32 sTouchDeferredAction = 0; // Back/OK held until a pending tab jump arrives
-static s16 sGlassPendingSidebar = -1; // Glass bottom-bar action to run once the Map page arrives
 static bool sSavePanelResetPending = false; // reset the Tabbed save panel choice on the next prompt frame
 
 static void KaleidoScope_MapSidebarSfx(u16 sfxId) {
@@ -5926,7 +5924,7 @@ static void KaleidoScope_DrawMapSidebar(PlayState* play) {
 
 // Panel Control fix7/fix8 dihapus: pause kembali seperti Bluetufie (Map + sidebar saja).
 
-void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
+void KaleidoScope_TabbedRemakeDrawMapContent(PlayState* play, f32 shiftX) {
     PauseContext* pauseCtx = &play->pauseCtx;
     GraphicsContext* gfxCtx = play->state.gfxCtx;
 
@@ -5934,7 +5932,7 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     Gfx_SetupDL_42Opa(gfxCtx);
     gDPSetTextureFilter(POLY_OPA_DISP++, G_TF_BILERP);
     KaleidoScope_InitVertices(play, gfxCtx);
-    // Glass is screen-space with camera (0,0,64), but the map geometry only
+    // TabbedRemake is screen-space with camera (0,0,64), but the map geometry only
     // projects correctly under the Map page camera (-64,0,0): restore it for
     // the map, with settled offsets (no page-turn rotation/WREG drift, which
     // left the map skewed giant at the right with an empty centre).
@@ -5954,7 +5952,7 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     }
     Matrix_RotateY(-1.57f, MTXMODE_APPLY);
     gSPMatrix(POLY_OPA_DISP++, MATRIX_NEWMTX(gfxCtx), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_MODELVIEW);
-    // The map draw polls stick/D-pad itself; mute that input unless Glass
+    // The map draw polls stick/D-pad itself; mute that input unless TabbedRemake
     // focus is on the map content (rail/bar/panel/Journal must not move it).
     {
         Input* mapInput = &play->state.input[0];
@@ -5962,7 +5960,7 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
         s16 savedStickY = pauseCtx->stickRelY;
         u16 savedPress = mapInput->press.button;
         u16 savedCur = mapInput->cur.button;
-        bool mapInputActive = KaleidoScope_GlassMapInputActive();
+        bool mapInputActive = KaleidoScope_TabbedRemakeMapInputActive();
 
         if (!mapInputActive) {
             pauseCtx->stickRelX = 0;
@@ -5994,12 +5992,12 @@ void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX) {
     CLOSE_DISPS(gfxCtx);
 }
 
-// Glass Map tap: left/right thirds step the world-map point, top/bottom thirds
+// TabbedRemake Map tap: left/right thirds step the world-map point, top/bottom thirds
 // step the dungeon floor, the middle only takes focus. Mirrors the stick
 // navigation in z_kaleido_map_PAL.c (skip unvisited points / unavailable
 // floors) without going through the page-arrow special positions, which in
-// Glass mean rail/bar focus. Returns true when the cursor actually moved.
-bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
+// TabbedRemake mean rail/bar focus. Returns true when the cursor actually moved.
+bool KaleidoScope_TabbedRemakeMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
     PauseContext* pauseCtx = &play->pauseCtx;
     InterfaceContext* interfaceCtx = &play->interfaceCtx;
     s32 dir;
@@ -6077,51 +6075,43 @@ bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY) {
     return false;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// ReDemake Glass pause layout (CVar gEnhancements.PauseMenuStyle == 1): dark blurred-look backdrop,
-// vertical tab rail on the left, glass bottom bar, gold-ring chips in the ReDemake touch language.
-// The page contents (items/equipment/collection/map) keep their existing draw paths and cursor state;
-// only the chrome around them changes, so gamepad and native touch keep working unchanged.
-// ---------------------------------------------------------------------------------------------------------------
-#define GLASS_RAIL_W 58
-#define GLASS_RAIL_Y0 44
-#define GLASS_RAIL_STEP 32
-#define GLASS_RAIL_COUNT 5
-#define GLASS_BAR_Y 214
-#define GLASS_BAR_H 22
-#define GLASS_BAR_BTN_W 54
-#define GLASS_BAR_BTN_GAP 6
-
-bool KaleidoScope_GlassEnabled(void) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
-           CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) == 1;
+// The standalone Tabbed/Glass overlay pause was removed. The remake pause is
+// the ReDemake tabbed menu in this file (TabbedPauseMenu: Collection,
+// Equipment, Map, Items), driven by gamepad D-pad/stick/ABXY only; pause tap
+// zones are not added and the gameplay touch layout is unchanged. This
+// predicate stays as the single migration point for legacy config values and
+// always returns false so no overlay branch can run again.
+bool KaleidoScope_TabbedRemakeEnabled(void) {
+    static bool migrated = false;
+    if (!migrated) {
+        migrated = true;
+        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0) != 0) {
+            CVarSetInteger(CVAR_ENHANCEMENT("PauseMenuStyle"), 0);
+        }
+        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseBackgroundBlur"), -1) < 0) {
+            CVarSetInteger(CVAR_ENHANCEMENT("PauseBackgroundBlur"),
+                           CVarGetInteger(CVAR_ENHANCEMENT("PauseGlassBlur"), 1) != 0);
+        }
+        // Character fix: seed Animated Link on once (as upstream ReDemake
+        // does) so Link appears in the Equipment oval like before; an
+        // explicit user choice afterwards is respected.
+        if (CVarGetInteger(CVAR_ENHANCEMENT("PauseMenuAnimatedLink"), -1) == -1) {
+            CVarSetInteger(CVAR_ENHANCEMENT("PauseMenuAnimatedLink"), 1);
+        }
+    }
+    return false;
 }
 
-static s32 KaleidoScope_GlassRailX(void) {
-    return OTRGetRectDimensionFromLeftEdge(0) + 4;
-}
-
-// Rail entries 0..3 are the pause pages (same order as sTabBarLabels); entry 4 opens the Journal.
-static void KaleidoScope_GlassRailRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
-    *x0 = KaleidoScope_GlassRailX();
-    *x1 = *x0 + GLASS_RAIL_W;
-    *y0 = GLASS_RAIL_Y0 + index * GLASS_RAIL_STEP;
-    *y1 = *y0 + GLASS_RAIL_STEP - 2;
-}
-
-// Bottom bar buttons: 0 Save, 1 Load, 2 Settings (Back/OK stay the touch chrome pills in the corners)
-static void KaleidoScope_GlassBarRect(s32 index, s32* x0, s32* y0, s32* x1, s32* y1) {
-    s32 total = 3 * GLASS_BAR_BTN_W + 2 * GLASS_BAR_BTN_GAP;
-    s32 start = (SCREEN_WIDTH - total) / 2;
-
-    *x0 = start + index * (GLASS_BAR_BTN_W + GLASS_BAR_BTN_GAP);
-    *x1 = *x0 + GLASS_BAR_BTN_W;
-    *y0 = GLASS_BAR_Y;
-    *y1 = *y0 + GLASS_BAR_H;
-}
+// Stubs for the removed standalone overlay (z_kaleido_tabbed_remake.c deleted).
+void KaleidoScope_TabbedRemakeDraw(PlayState* play) { (void)play; }
+void KaleidoScope_TabbedRemakeUpdateInput(PlayState* play) { (void)play; }
+void KaleidoScope_TabbedRemakeTouchUpdate(PlayState* play) { (void)play; }
+bool KaleidoScope_TabbedRemakeBlocksPageToggle(void) { return false; }
+bool KaleidoScope_TabbedRemakeMapInputActive(void) { return false; }
+void KaleidoScope_TabbedRemakeCycleTab(PlayState* play, s32 dir) { (void)play; (void)dir; }
 
 // Small gold Triforce emblem (three triangles) drawn with scanline fills; (cx, top) is the top vertex.
-static void KaleidoScope_GlassTriforce(PlayState* play, s32 cx, s32 top, s32 size, u8 alpha) {
+static void KaleidoScope_TabbedRemakeTriforce(PlayState* play, s32 cx, s32 top, s32 size, u8 alpha) {
     s32 row;
 
     for (row = 0; row < size; row++) {
@@ -6138,16 +6128,16 @@ static void KaleidoScope_GlassTriforce(PlayState* play, s32 cx, s32 top, s32 siz
     }
 }
 
-// Glass backdrop: real gameplay blur (the captured pause framebuffer is
+// TabbedRemake backdrop: real gameplay blur (the captured pause framebuffer is
 // downsampled to 160x120 in the N64-res buffer and drawn back full-screen with
 // bilinear filtering, then darkened), with the dark gradient + vignette as
 // fallback when the framebuffers are unavailable or the setting is off.
-void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
+void KaleidoScope_TabbedRemakeDrawBackdrop(PlayState* play, u8 alpha) {
     s32 l = OTRGetRectDimensionFromLeftEdge(0);
     s32 r = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
     s32 y;
     s32 i;
-    bool blur = CVarGetInteger(CVAR_ENHANCEMENT("PauseGlassBlur"), 1) != 0 && gPauseFrameBuffer >= 0 &&
+    bool blur = CVarGetInteger(CVAR_ENHANCEMENT("PauseBackgroundBlur"), 1) != 0 && gPauseFrameBuffer >= 0 &&
                 gN64ResFrameBuffer >= 0;
 
     OPEN_DISPS(play->state.gfxCtx);
@@ -6200,22 +6190,12 @@ void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha) {
     KaleidoScope_TabBarFill(play, l + 2, SCREEN_HEIGHT - 3, r - 2, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
     KaleidoScope_TabBarFill(play, l + 2, 2, l + 3, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
     KaleidoScope_TabBarFill(play, r - 3, 2, r - 2, SCREEN_HEIGHT - 2, 150, 124, 64, alpha);
-    KaleidoScope_GlassTriforce(play, l + 12, 5, 4, alpha);
-    KaleidoScope_GlassTriforce(play, r - 12, 5, 4, alpha);
+    KaleidoScope_TabbedRemakeTriforce(play, l + 12, 5, 4, alpha);
+    KaleidoScope_TabbedRemakeTriforce(play, r - 12, 5, 4, alpha);
     gDPPipeSync(POLY_OPA_DISP++);
     CLOSE_DISPS(play->state.gfxCtx);
 }
 
-const char* KaleidoScope_GlassLabel(s32 index) {
-    bool indonesian = KaleidoScope_Indonesian();
-    static const char* en[GLASS_RAIL_COUNT] = { "Collection", "Equipment", "Items", "Map", "Journal" };
-    static const char* id[GLASS_RAIL_COUNT] = { "Koleksi", "Perlengkapan", "Item", "Peta", "Jurnal" };
-
-    if (index < 0 || index >= GLASS_RAIL_COUNT) {
-        return "";
-    }
-    return indonesian ? id[index] : en[index];
-}
 
 // ---- Native touch hit-zones (TouchMenu bridge in TouchHud.h) ----
 // Pointer coordinates arrive normalized (0..1) and are converted to screen units here. Taps move the
@@ -6238,8 +6218,6 @@ enum {
     TOUCH_HIT_QUEST_SLOT,
     TOUCH_HIT_SIDEBAR_BTN,
     TOUCH_HIT_MAP_AREA,
-    TOUCH_HIT_GLASS_TAB,
-    TOUCH_HIT_GLASS_BAR,
     TOUCH_HIT_TAB_PREV, // L box at the left end of the tab bar
     TOUCH_HIT_TAB_NEXT, // R box at the right end of the tab bar
 };
@@ -6392,7 +6370,7 @@ static void KaleidoScope_TouchItemSlotRect(s16 slot, f32* x0, f32* y0, f32* x1, 
     *y1 = cy + hh;
 }
 
-// Assignment badges on Tabbed item slots (same language as Glass): the
+// Assignment badges on Tabbed item slots (same language as TabbedRemake): the
 // focus slot reads ZR/RT/R2, D-pad pins read their direction, only active
 // targets count. A pinned/equipped ocarina gets a small padlock.
 static void KaleidoScope_DrawTabbedItemBadges(PlayState* play) {
@@ -6496,26 +6474,7 @@ static s32 KaleidoScope_TouchHitTest(PlayState* play, f32 x, f32 y, s32* index) 
     f32 bestDist;
 
     *index = -1;
-    if (KaleidoScope_GlassEnabled()) {
-        for (i = 0; i < GLASS_RAIL_COUNT; i++) {
-            s32 x0, y0, x1, y1;
-
-            KaleidoScope_GlassRailRect(i, &x0, &y0, &x1, &y1);
-            if (x >= x0 && x < x1 && y >= y0 && y < y1) {
-                *index = i;
-                return TOUCH_HIT_GLASS_TAB;
-            }
-        }
-        for (i = 0; i < 3; i++) {
-            s32 x0, y0, x1, y1;
-
-            KaleidoScope_GlassBarRect(i, &x0, &y0, &x1, &y1);
-            if (x >= x0 && x < x1 && y >= y0 - 2 && y < y1 + 2) {
-                *index = i;
-                return TOUCH_HIT_GLASS_BAR;
-            }
-        }
-    } else if (y >= 0.0f && y < TAB_BAR_H + 4) {
+    if (!KaleidoScope_TabbedRemakeEnabled() && y >= 0.0f && y < TAB_BAR_H + 4) {
         // L/R boxes drawn at both ends of the bar (26..40 and 280..294) are
         // tappable too, with a few units of slack around the drawn box.
         if (x >= 18.0f && x < TAB_FIRST_X) {
@@ -6653,15 +6612,11 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
         (hit == TOUCH_HIT_EQUIP_CHIP && (index < 0 || index >= ItemAssign_TargetCount())) ||
         (hit == TOUCH_HIT_EQUIP_SLOT && (index < 0 || index >= 16)) ||
         (hit == TOUCH_HIT_QUEST_SLOT && (index < 0 || index >= 25)) ||
-        (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount())) ||
-        (hit == TOUCH_HIT_GLASS_TAB && (index < 0 || index >= GLASS_RAIL_COUNT)) ||
-        (hit == TOUCH_HIT_GLASS_BAR && (index < 0 || index >= 3))) {
+        (hit == TOUCH_HIT_SIDEBAR_BTN && (index < 0 || index >= KaleidoScope_MapSidebarButtonCount()))) {
         return;
     }
-    if (hit != TOUCH_HIT_TAB && hit != TOUCH_HIT_TAB_PREV && hit != TOUCH_HIT_TAB_NEXT && hit != TOUCH_HIT_GLASS_TAB &&
-        hit != TOUCH_HIT_GLASS_BAR) {
-        sTouchPendingPage = -1; // any other tap cancels a pending tab jump
-        sGlassPendingSidebar = -1;
+    if (hit != TOUCH_HIT_TAB && hit != TOUCH_HIT_TAB_PREV && hit != TOUCH_HIT_TAB_NEXT) {
+        sTouchPendingPage = -1;
     }
     switch (hit) {
         case TOUCH_HIT_TAB:
@@ -6689,31 +6644,6 @@ static void KaleidoScope_TouchHandleTap(PlayState* play, s32 hit, s32 index) {
                 pauseCtx->cursorSpecialPos = 0;
             } else {
                 sTouchPendingPage = sTabBarLabels[target].page;
-            }
-            break;
-        }
-
-        case TOUCH_HIT_GLASS_TAB:
-            if (index == 4) { // Journal
-                sTouchPendingPage = -1;
-                QuestLog_OpenFromPause();
-            } else {
-                sPauseMapShowSystem = false;
-                sTouchPendingPage = (sTabBarLabels[index].page == pauseCtx->pageIndex) ? -1 : sTabBarLabels[index].page;
-            }
-            break;
-
-        case TOUCH_HIT_GLASS_BAR: {
-            static const s16 sidebarForBar[3] = { MAP_SIDEBAR_SAVE, MAP_SIDEBAR_LOAD, MAP_SIDEBAR_SETTINGS };
-
-            sGlassPendingSidebar = sidebarForBar[index];
-            if (pauseCtx->pageIndex == PAUSE_MAP) {
-                pauseCtx->cursorSpecialPos = PAUSE_CURSOR_PAGE_LEFT;
-                sMapSidebarIndex = sGlassPendingSidebar;
-                sGlassPendingSidebar = -1;
-                KaleidoScope_TouchInject(play, BTN_A);
-            } else {
-                sTouchPendingPage = PAUSE_MAP;
             }
             break;
         }
@@ -6884,8 +6814,8 @@ static void KaleidoScope_DrawTouchHitboxes(PlayState* play) {
 
 
 // Tabbed save panel: Better Save Menu may stay enabled, but under the
-// Tabbed/Glass pause its blue textbox is replaced by this tappable panel
-// (Yes/No/Continue, Back always exits). Glass has its own panel in
+// Tabbed/TabbedRemake pause its blue textbox is replaced by this tappable panel
+// (Yes/No/Continue, Back always exits). TabbedRemake has its own panel in
 // z_kaleido_glass.c; this one serves the Tabbed style.
 static s32 sTabbedSaveIndex = 0;
 static s32 sTabbedSaveDownIndex = -1; // choice the current finger went down on, -1 = none in this prompt
@@ -6895,7 +6825,7 @@ static s32 sTabbedSavePendingPhase = 0;  // unk_1EC when the pending choice was 
 static s32 sSaveConfirmationAge = 0;     // frames in the vanilla "Saved!" phase (unk_1EC == 4)
 
 bool KaleidoScope_TabbedSavePanelActive(PlayState* play) {
-    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_GlassEnabled() &&
+    return CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 && !KaleidoScope_TabbedRemakeEnabled() &&
            play->pauseCtx.state == 7;
 }
 
@@ -6960,7 +6890,7 @@ static void KaleidoScope_SavePanelExit(PlayState* play, s32 nextPhase) {
 // machine itself (soh/soh/Enhancements/QoL/BetterSaveMenu.cpp,
 // HandleSaveMenu), instead of injecting BTN_A and hoping its textbox
 // accepts it. That textbox can never accept anything under the
-// Tabbed/Glass pause: Message_Draw suppresses Message_DrawMain while
+// Tabbed/TabbedRemake pause: Message_Draw suppresses Message_DrawMain while
 // the panel is up, and MSGMODE_TEXT_DISPLAYING only becomes
 // MSGMODE_TEXT_DONE (TEXT_STATE_CHOICE) inside Message_DrawText, so
 // HandleSaveMenu's CHOICE gate stayed false forever and every tap,
@@ -7113,8 +7043,19 @@ static void KaleidoScope_DrawTabbedSavePanel(PlayState* play) {
 static void KaleidoScope_TouchUpdate(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
 
-    if (KaleidoScope_GlassEnabled()) {
-        KaleidoScope_GlassTouchUpdate(play);
+    // ReDemake pause is gamepad-only (D-pad/stick/ABXY): no pause tap zones.
+    // The gameplay touch layout still sends those buttons; only direct
+    // tap/swipe hit-testing on the pause pages is disabled, and stale
+    // pointers are dropped so a tap cannot leak into the pause.
+    (void)pauseCtx;
+    sTouchGestureActive = false;
+    sTouchPendingPage = -1;
+    sTouchDeferredAction = 0;
+    TouchMenu_ClearPointers();
+    return;
+#if 0
+    if (KaleidoScope_TabbedRemakeEnabled()) {
+        KaleidoScope_TabbedRemakeTouchUpdate(play);
         return;
     }
     bool tabbed = CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0;
@@ -7393,11 +7334,6 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
                         (int)sMapSidebarView, (int)sMapSidebarIndex);
             sTouchPendingPage = -1;
             pauseCtx->cursorSpecialPos = 0;
-            if (pauseCtx->pageIndex == PAUSE_MAP && sGlassPendingSidebar >= 0) {
-                sMapSidebarIndex = sGlassPendingSidebar;
-                sGlassPendingSidebar = -1;
-                KaleidoScope_TouchInject(play, BTN_A);
-            }
             if (pauseCtx->pageIndex == PAUSE_ITEM && pauseCtx->cursorPoint[PAUSE_ITEM] >= 0 &&
                 pauseCtx->cursorPoint[PAUSE_ITEM] < 24) {
                 pauseCtx->cursorItem[PAUSE_ITEM] = gSaveContext.inventory.items[pauseCtx->cursorPoint[PAUSE_ITEM]];
@@ -7411,6 +7347,7 @@ static void KaleidoScope_TouchUpdate(PlayState* play) {
             KaleidoScope_SwitchPage(pauseCtx, (diff == 3) ? 0 : 2);
         }
     }
+#endif
 }
 
 // Targeted diagnostics for the intermittent first-open pause crash. The display list is built before the
@@ -7431,7 +7368,7 @@ static void KaleidoScope_LogPauseDiag(PlayState* play, const char* phase) {
         (int)pauseCtx->cursorSlot[pauseCtx->pageIndex < 4 ? pauseCtx->pageIndex : PAUSE_MAP],
         (int)pauseCtx->cursorSpecialPos, (int)pauseCtx->namedItem, (int)pauseCtx->alpha, (int)pauseCtx->unk_1E4,
         (int)pauseCtx->mode, (int)sTouchPendingPage, (int)sMapSidebarView, (int)sMapSidebarIndex,
-        (int)pauseCtx->cursorColorSet, (int)KaleidoScope_GlassEnabled());
+        (int)pauseCtx->cursorColorSet, (int)KaleidoScope_TabbedRemakeEnabled());
     LUSLOG_INFO(
         "Pause diag %s ptrs: nameSeg=%p name0=%.48s name400=%.48s playerSeg=%p iconSeg=%p icon24Seg=%p "
         "mapSeg=%p mapPageVtx=%p cursorVtx=%p itemVtx=%p equipVtx=%p questVtx=%p infoPanelVtx=%p saveVtx=%p "
@@ -7497,10 +7434,10 @@ void KaleidoScope_Draw(PlayState* play) {
     // gSPSegment(POLY_OPA_DISP++, 0x0C, pauseCtx->iconItemAltSegment);
     // gSPSegment(POLY_OPA_DISP++, 0x0D, pauseCtx->iconItemLangSegment);
 
-    if (pauseCtx->debugState == 0 && KaleidoScope_GlassEnabled() &&
+    if (pauseCtx->debugState == 0 && KaleidoScope_TabbedRemakeEnabled() &&
         (pauseCtx->state == 4 || pauseCtx->state == 5 || pauseCtx->state == 6 || pauseCtx->state == 0x12 ||
          pauseCtx->state == 7)) {
-        // Standalone Glass pause: it draws its own screen-space menu and the old
+        // Standalone TabbedRemake pause: it draws its own screen-space menu and the old
         // pages / info panel / detail panels / Map sidebar are skipped entirely.
         u16 bgAlpha = (pauseCtx->alpha > 255) ? 255 : pauseCtx->alpha;
 
@@ -7508,15 +7445,15 @@ void KaleidoScope_Draw(PlayState* play) {
         // Per-page interpolation child: without it frame interpolation mixes
         // the old and new page display lists (tab-change ghosting).
         FrameInterpolation_RecordOpenChild(NULL, 6000 + pauseCtx->pageIndex);
-        KaleidoScope_GlassDrawBackdrop(play, (u8)bgAlpha);
-        KaleidoScope_GlassDraw(play);
+        KaleidoScope_TabbedRemakeDrawBackdrop(play, (u8)bgAlpha);
+        KaleidoScope_TabbedRemakeDraw(play);
         FrameInterpolation_RecordCloseChild();
-        // State 7 (save prompt) is drawn as a Glass panel by GlassDraw; the
+        // State 7 (save prompt) is drawn as a TabbedRemake panel by TabbedRemakeDraw; the
         // vanilla prompt and the blue textbox stay suppressed there.
         // The Map page / save prompt allocated frame-arena vertices above; the
         // display list already captured them. Null the fields so the vanilla
         // state-6 update on the next frame cannot write through a stale arena
-        // address (or the 0xabab fill of a fresh Glass open).
+        // address (or the 0xabab fill of a fresh TabbedRemake open).
         KaleidoScope_ClearPauseVtxPointers(pauseCtx);
     } else if (pauseCtx->debugState == 0) {
         // With the tabbed menu, the camera has an interpolation ID per page, so the camera jump
@@ -7535,15 +7472,15 @@ void KaleidoScope_Draw(PlayState* play) {
         if (tabbedMenu && !((pauseCtx->state >= 8) && (pauseCtx->state <= 0x11))) {
             u16 bgAlpha = (pauseCtx->alpha > 255) ? 255 : pauseCtx->alpha;
 
+            // Graphics fix: blurred gameplay backdrop (Pause Background
+            // Blur, Black/White aware) behind the ReDemake pages instead of
+            // a flat dark fill; the page backgrounds draw over it.
+            KaleidoScope_TabbedRemakeDrawBackdrop(play, (u8)bgAlpha);
             Gfx_SetupDL_39Opa(play->state.gfxCtx);
             gDPPipeSync(POLY_OPA_DISP++);
             gDPSetCycleType(POLY_OPA_DISP++, G_CYC_1CYCLE);
             gDPSetRenderMode(POLY_OPA_DISP++, G_RM_CLD_SURF, G_RM_CLD_SURF2);
             gDPSetCombineMode(POLY_OPA_DISP++, G_CC_PRIMITIVE, G_CC_PRIMITIVE);
-            gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 10, 12, 20, bgAlpha);
-            gDPFillWideRectangle(POLY_OPA_DISP++, OTRGetRectDimensionFromLeftEdge(0), 0,
-                                 OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH), SCREEN_HEIGHT);
-            gDPPipeSync(POLY_OPA_DISP++);
 
             if (pauseCtx->pageIndex == PAUSE_ITEM) {
                 KaleidoScope_DrawItemPageBackground(play, (u8)bgAlpha, true);
@@ -7702,7 +7639,7 @@ void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx) {
     s32 temp4;
 
     if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx)) {
-        return; // Glass (or any frame without InitVertices): no cursor vertices to size
+        return; // TabbedRemake (or any frame without InitVertices): no cursor vertices to size
     }
 
     if (pauseCtx->cursorSpecialPos == 0) {
@@ -7979,16 +7916,16 @@ void KaleidoScope_Update(PlayState* play) {
     s32 pad;
 
     // MapView first: an open area list owns B/A/stick, and zoom/pan input
-    // must be consumed before Glass/Touch or the map draw react to it.
+    // must be consumed before TabbedRemake/Touch or the map draw react to it.
     KaleidoScope_MapViewSetDungeon(sInDungeonScene);
     if (!KaleidoScope_IsSystemView(pauseCtx)) {
         KaleidoScope_MapViewUpdate(play);
     }
-    if (KaleidoScope_GlassEnabled()) {
-        KaleidoScope_GlassUpdateInput(play);
+    if (KaleidoScope_TabbedRemakeEnabled()) {
+        KaleidoScope_TabbedRemakeUpdateInput(play);
     }
     KaleidoScope_TouchUpdate(play);
-    if (!KaleidoScope_GlassEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
+    if (!KaleidoScope_TabbedRemakeEnabled() && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) != 0 &&
         pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && pauseCtx->pageIndex == PAUSE_ITEM &&
         RemakeControls_IsEnabled() && CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
         input->press.button &= ~BTN_CDOWN;
@@ -8016,9 +7953,9 @@ void KaleidoScope_Update(PlayState* play) {
 
     // Tabbed Map sidebar input (navigation + Save/Load/Journal/Settings
     // activation) in the update path, same frame as the injected tap/OK
-    // press. Glass has its own direct activation and is excluded.
+    // press. TabbedRemake has its own direct activation and is excluded.
     if (pauseCtx->state == 6 && pauseCtx->unk_1E4 == 0 && KaleidoScope_IsTabbedMapPage(pauseCtx) &&
-        !KaleidoScope_GlassEnabled() && !QuestLog_IsOpen()) {
+        !KaleidoScope_TabbedRemakeEnabled() && !QuestLog_IsOpen()) {
         KaleidoScope_MapSidebarUpdate(play);
         if (!play->state.running) {
             return; // loading a file ended this PlayState
@@ -8606,10 +8543,10 @@ void KaleidoScope_Update(PlayState* play) {
             break;
 
         case 7:
-            if (KaleidoScope_GlassEnabled() && pauseCtx->unk_1EC == 4 &&
+            if (KaleidoScope_TabbedRemakeEnabled() && pauseCtx->unk_1EC == 4 &&
                 CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) == 0 &&
                 ++sSaveConfirmationAge > (CVarGetInteger(CVAR_ENHANCEMENT("SkipSaveConfirmation"), 0) ? 3 : 90)) {
-                KaleidoScope_SavePanelConfirm(play, 0); // vanilla "Saved!" auto-exit (Glass)
+                KaleidoScope_SavePanelConfirm(play, 0); // vanilla "Saved!" auto-exit (TabbedRemake)
                 break;
             }
             if (KaleidoScope_TabbedSavePanelActive(play) &&
@@ -8618,8 +8555,8 @@ void KaleidoScope_Update(PlayState* play) {
                 // the same direct Better Save transitions as taps. The
                 // hook/vanilla switch below only runs the opening/closing
                 // animations and the phase-7 respawn, which the suppressed
-                // textbox cannot block. (Glass handles its own input in
-                // KaleidoScope_GlassUpdateInput.)
+                // textbox cannot block. (TabbedRemake handles its own input in
+                // KaleidoScope_TabbedRemakeUpdateInput.)
                 s32 count = KaleidoScope_SaveChoiceCount(play);
                 bool betterSave = CVarGetInteger(CVAR_ENHANCEMENT("BetterSaveMenu"), 1) != 0;
 
