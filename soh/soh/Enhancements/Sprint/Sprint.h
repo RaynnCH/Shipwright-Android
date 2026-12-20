@@ -25,6 +25,11 @@ float Sprint_GetTiredFactor(Player* player);
 
 // Sprint pose strength, 0..1 (eased in and out together with the speed wind-up).
 float Sprint_GetPose(Player* player);
+// Amplified pose style only: widens this limb's swing around the run cycle's measured circular mean.
+// A no-op in the Current style and outside a sprint, so callers can invoke it unconditionally.
+void Sprint_AmplifyLimb(Player* player, s32 limbIndex, Vec3s* rot);
+// Elbow bend for the sprint pose in binang (already scaled by the pose strength).
+float Sprint_GetElbowBend(Player* player);
 // Combined forward torso lean in radians (sprint + winded + tired) and extra head pitch in binang (positive = down).
 float Sprint_GetTorsoLean(Player* player);
 float Sprint_GetHeadPitch(Player* player);
@@ -53,6 +58,39 @@ float Sprint_GetHeadPitch(Player* player);
 // Scales (value - mean) by k, wrapping correctly around the s16 angle circle.
 static inline s16 Sprint_Widen(s16 value, s16 mean, float k) {
     return (s16)(mean + (s16)(((s16)(value - mean)) * k));
+}
+
+// Amplified pose style: the widening above extended to the joints the Current style leaves vanilla
+// (shin, foot, forearm, waist, upper), so the whole body follows the amplified run cycle. The means
+// are not a table: they are measured at runtime as circular means of the player's own run animation
+// (see Sprint.cpp), so nothing is copied from another fork or from animation data. Head and root are
+// never widened. With the full-body swing carrying the pose, the static lean and elbow bend are
+// halved; the head compensation follows the lean so the head stays level.
+#define SPRINT_AMP_LEAN_SCALE 0.5f  // 34 deg lean -> 17 deg
+#define SPRINT_AMP_ELBOW_SCALE 0.5f // 52 deg elbow bend -> 26 deg
+#define SPRINT_AMP_FOREARM 1.45f    // elbow hinge swing
+#define SPRINT_AMP_SHIN 1.35f       // knee hinge swing
+#define SPRINT_AMP_FOOT 1.25f       // ankle hinge swing
+#define SPRINT_AMP_WAIST 1.30f      // waist oscillation, all axes
+#define SPRINT_AMP_UPPER 1.25f      // upper-body oscillation, all axes
+// Per-joint caps on the extra angle widening may add, in binang, so no joint can fold or flip even
+// at the top Pose Intensity: forearm/shin ~14.3 deg, foot ~9.9 deg, waist/upper ~6.6 deg per axis.
+#define SPRINT_AMP_CAP_FOREARM 2600
+#define SPRINT_AMP_CAP_SHIN 2600
+#define SPRINT_AMP_CAP_FOOT 1800
+#define SPRINT_AMP_CAP_WAIST 1200
+#define SPRINT_AMP_CAP_UPPER 1200
+
+// Sprint_Widen with the added angle clamped to +/- cap binang.
+static inline s16 Sprint_WidenCapped(s16 value, s16 mean, float k, s16 cap) {
+    const float deviation = (float)(s16)(value - mean);
+    float added = deviation * (k - 1.0f);
+    if (added > (float)cap) {
+        added = (float)cap;
+    } else if (added < -(float)cap) {
+        added = -(float)cap;
+    }
+    return (s16)(mean + (s16)(deviation + added));
 }
 
 #ifdef __cplusplus

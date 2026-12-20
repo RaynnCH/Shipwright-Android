@@ -1364,6 +1364,7 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
             // Sprint / winded / tired: lean the torso forward (the upper limb's parent frame is the model frame, +Z is
             // forward); the breathing heave is part of the lean.
             {
+                Sprint_AmplifyLimb(this, limbIndex, rot); // Amplified pose style only, no-op otherwise
                 const f32 lean = Sprint_GetTorsoLean(this);
                 if (lean != 0.0f) {
                     Matrix_RotateX(lean, MTXMODE_APPLY);
@@ -1376,9 +1377,12 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                     Matrix_RotateY(Math_SinS(phase) * sprintPose * SPRINT_TWIST_RAD, MTXMODE_APPLY);
                 }
             }
+        } else if (limbIndex == PLAYER_LIMB_WAIST) {
+            Sprint_AmplifyLimb(this, limbIndex, rot); // Amplified pose style only, no-op otherwise
         } else if (limbIndex == PLAYER_LIMB_L_FOREARM || limbIndex == PLAYER_LIMB_R_FOREARM) {
+            Sprint_AmplifyLimb(this, limbIndex, rot); // Amplified: widen the elbow swing first
             // Sprint: bend the elbows (rot->z, negative = more bent; same sign on both arms).
-            rot->z -= (s16)(Sprint_GetPose(this) * SPRINT_ELBOW_BEND);
+            rot->z -= (s16)Sprint_GetElbowBend(this);
         } else if (limbIndex == PLAYER_LIMB_L_SHOULDER) {
             rot->y -= (s16)(Sprint_GetPose(this) * SPRINT_ELBOW_OUT); // elbow out, away from the body
             rot->z = Sprint_Widen(rot->z, SPRINT_MEAN_SHOULDER_L_Z, 1.0f + (SPRINT_ARM_SWING - 1.0f) * Sprint_GetPose(this));
@@ -1396,6 +1400,11 @@ s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** 
                           PLAYER_LIMB_R_FOOT);
             rot->z = Sprint_Widen(rot->z, SPRINT_MEAN_THIGH_R_Z, 1.0f + (SPRINT_STRIDE - 1.0f) * Sprint_GetPose(this));
             return false;
+        } else if (limbIndex == PLAYER_LIMB_L_SHIN || limbIndex == PLAYER_LIMB_R_SHIN ||
+                   limbIndex == PLAYER_LIMB_L_FOOT || limbIndex == PLAYER_LIMB_R_FOOT) {
+            // Amplified pose style only (no-op otherwise). Runs after the thigh foot IK above, so the
+            // widening can partly undo its foot planting; the per-joint caps keep that bounded.
+            Sprint_AmplifyLimb(this, limbIndex, rot);
         } else {
             return false;
         }

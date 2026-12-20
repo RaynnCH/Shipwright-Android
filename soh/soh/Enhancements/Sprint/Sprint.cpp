@@ -13,6 +13,7 @@ extern "C" {
 #include "functions.h"
 #include "variables.h"
 #include "macros.h"
+#include "objects/gameplay_keep/gameplay_keep.h" // run animation symbols, for the Amplified pose mean
 extern PlayState* gPlayState;
 void Player_Action_Roll(Player* player, PlayState* play);
 }
@@ -37,6 +38,7 @@ void Player_Action_Roll(Player* player, PlayState* play);
 #define CVAR_SPRINT_WINDDOWN CVAR_ENHANCEMENT("SprintWindDown")             // frames to slow back down (default 8)
 #define CVAR_SPRINT_POSE CVAR_ENHANCEMENT("SprintPose")                     // lean + wider arm/leg swing
 #define CVAR_SPRINT_POSE_STRENGTH CVAR_ENHANCEMENT("SprintPoseIntensity")   // pose strength, percent
+#define CVAR_SPRINT_POSE_STYLE CVAR_ENHANCEMENT("SprintPoseStyle")          // 0 = Current, 1 = Amplified
 #define CVAR_SPRINT_DUST CVAR_ENHANCEMENT("SprintDust")                     // kicked-up dust
 #define CVAR_SPRINT_DUST_AMOUNT CVAR_ENHANCEMENT("SprintDustAmount")        // 0 light, 1 normal, 2 heavy
 #define CVAR_SPRINT_TIRED CVAR_ENHANCEMENT("SprintTired")                   // tired animation + slowdown when out of stamina
@@ -76,6 +78,49 @@ static float sAccel = 0.0f; // 0..1, high while the sprint is still speeding up 
 static float sExertion = 0.0f; // 0..1, builds while sprinting and fades while resting (drives the heavy breathing)
 static float sBreathPhase = 0.0f; // radians, advanced every tick; faster breathing when more worn out
 
+// Amplified pose style: circular means of the run cycle, measured live from the player's own joint
+// table while a run animation plays (never a copied table). Each channel is one limb axis widened
+// around its mean; hinge joints widen their hinge axis (z, as in the elbow bend and the foot IK),
+// waist and upper widen every axis (an axis that barely oscillates widens by almost nothing).
+struct AmpChannel {
+    s32 limb;
+    s32 axis; // 0 = x, 1 = y, 2 = z
+    float factor;
+    s16 cap;
+};
+static const AmpChannel kAmpChannels[] = {
+    { PLAYER_LIMB_WAIST, 0, SPRINT_AMP_WAIST, SPRINT_AMP_CAP_WAIST },
+    { PLAYER_LIMB_WAIST, 1, SPRINT_AMP_WAIST, SPRINT_AMP_CAP_WAIST },
+    { PLAYER_LIMB_WAIST, 2, SPRINT_AMP_WAIST, SPRINT_AMP_CAP_WAIST },
+    { PLAYER_LIMB_UPPER, 0, SPRINT_AMP_UPPER, SPRINT_AMP_CAP_UPPER },
+    { PLAYER_LIMB_UPPER, 1, SPRINT_AMP_UPPER, SPRINT_AMP_CAP_UPPER },
+    { PLAYER_LIMB_UPPER, 2, SPRINT_AMP_UPPER, SPRINT_AMP_CAP_UPPER },
+    { PLAYER_LIMB_L_FOREARM, 2, SPRINT_AMP_FOREARM, SPRINT_AMP_CAP_FOREARM },
+    { PLAYER_LIMB_R_FOREARM, 2, SPRINT_AMP_FOREARM, SPRINT_AMP_CAP_FOREARM },
+    { PLAYER_LIMB_L_SHIN, 2, SPRINT_AMP_SHIN, SPRINT_AMP_CAP_SHIN },
+    { PLAYER_LIMB_R_SHIN, 2, SPRINT_AMP_SHIN, SPRINT_AMP_CAP_SHIN },
+    { PLAYER_LIMB_L_FOOT, 2, SPRINT_AMP_FOOT, SPRINT_AMP_CAP_FOOT },
+    { PLAYER_LIMB_R_FOOT, 2, SPRINT_AMP_FOOT, SPRINT_AMP_CAP_FOOT },
+};
+constexpr int kAmpChannelCount = (int)(sizeof(kAmpChannels) / sizeof(kAmpChannels[0]));
+static float sAmpMeanSin[kAmpChannelCount] = {};
+static float sAmpMeanCos[kAmpChannelCount] = {};
+static int sAmpSamples = 0;          // run-cycle samples behind the means (confidence ramp)
+static void* sAmpAnim = nullptr;     // run animation variant the means belong to
+
+static bool AmplifiedPose() {
+    return CVarGetInteger(CVAR_SPRINT_POSE_STYLE, 0) == 1;
+}
+
+static void ResetAmpMeans() {
+    for (int i = 0; i < kAmpChannelCount; i++) {
+        sAmpMeanSin[i] = 0.0f;
+        sAmpMeanCos[i] = 0.0f;
+    }
+    sAmpSamples = 0;
+    sAmpAnim = nullptr;
+}
+
 static bool SprintEnabled() {
     return CVarGetInteger(CVAR_SPRINT, 0) != 0;
 }
@@ -98,6 +143,7 @@ static void ClearSprint() {
     sAccel = 0.0f;
     sExertion = 0.0f;
     sBreathPhase = 0.0f;
+    ResetAmpMeans();
 }
 
 static bool CanSprintNow(Player* player) {
@@ -167,6 +213,42 @@ static void DustColors(Player* player, Color_RGBA8* prim, Color_RGBA8* env) {
     }
 }
 
+// Feeds the Amplified circular means from the vanilla run cycle. The joint table holds the plain
+// animation pose (the sprint widening only ever touches the draw-time copy), so sampling it while a
+// run animation plays on the ground measures the cycle itself, sprinting or not. Samples decay
+// exponentially (effective window ~50 ticks, a few stride cycles); switching run variant (sword,
+// shield, free hands) restarts the measurement instead of mixing two cycles.
+static void SampleRunPose(Player* player) {
+    void* anim = player->skelAnime.animation;
+    if (anim != (void*)gPlayerAnim_link_normal_run && anim != (void*)gPlayerAnim_link_normal_run_free &&
+        anim != (void*)gPlayerAnim_link_fighter_run && anim != (void*)gPlayerAnim_link_fighter_run_long) {
+        return;
+    }
+    constexpr u32 blocked = PLAYER_STATE1_ON_HORSE | PLAYER_STATE1_IN_WATER | PLAYER_STATE1_CLIMBING_LEDGE |
+                            PLAYER_STATE1_CLIMBING_LADDER | PLAYER_STATE1_FIRST_PERSON | PLAYER_STATE1_TALKING |
+                            PLAYER_STATE1_IN_CUTSCENE;
+    if ((player->stateFlags1 & blocked) != 0 || (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) == 0 ||
+        player->linearVelocity < 4.5f) {
+        return;
+    }
+    if (anim != sAmpAnim) {
+        ResetAmpMeans();
+        sAmpAnim = anim;
+    }
+    constexpr float kDecay = 0.98f;
+    constexpr float kBinangToRad = 3.14159265f / 32768.0f;
+    for (int i = 0; i < kAmpChannelCount; i++) {
+        const Vec3s& joint = player->skelAnime.jointTable[kAmpChannels[i].limb];
+        const s16 value = kAmpChannels[i].axis == 0 ? joint.x : (kAmpChannels[i].axis == 1 ? joint.y : joint.z);
+        const float angle = value * kBinangToRad;
+        sAmpMeanSin[i] = sAmpMeanSin[i] * kDecay + std::sin(angle);
+        sAmpMeanCos[i] = sAmpMeanCos[i] * kDecay + std::cos(angle);
+    }
+    if (sAmpSamples < 100000) {
+        sAmpSamples++;
+    }
+}
+
 static void UpdateSprint() {
     if (gPlayState == nullptr || !SprintEnabled()) {
         ClearSprint();
@@ -180,6 +262,7 @@ static void UpdateSprint() {
     const float startSpeed = std::clamp(CVarGetInteger(CVAR_SPRINT_SENSITIVITY, 35), 10, 90) / 100.0f * kRunSpeedRef;
     const bool moving = player->linearVelocity > startSpeed;
     const bool allowed = CanSprintNow(player);
+    SampleRunPose(player); // keep the Amplified means calibrated, whichever style is selected
 
     const int sprintMode = CVarGetInteger(CVAR_SPRINT_MODE, 0);
     const bool rolling = player->actionFunc == Player_Action_Roll;
@@ -585,7 +668,9 @@ extern "C" float Sprint_GetTorsoLean(Player* player) {
     float lean = 0.0f;
     if (pose > 0.0f) {
         const float uphill = std::clamp(1.0f - sSlope, 0.0f, 0.25f) * 1.2f; // up to +30% on a steep rise
-        lean += pose * SPRINT_LEAN_RAD * (1.0f + 0.3f * sAccel + uphill);
+        // Amplified: the widened waist/upper swing carries the pose, so the static lean is halved.
+        const float styleScale = AmplifiedPose() ? SPRINT_AMP_LEAN_SCALE : 1.0f;
+        lean += pose * SPRINT_LEAN_RAD * styleScale * (1.0f + 0.3f * sAccel + uphill);
     }
     lean += winded * (6.0f + 3.0f * breath) * kDeg;
     lean += tired * (14.0f + 3.5f * breath) * kDeg;
@@ -598,7 +683,9 @@ extern "C" float Sprint_GetHeadPitch(Player* player) {
     const float tired = Sprint_GetTired(player);
     const float winded = Winded(player) * (1.0f - tired);
     const float breath = std::sin(sBreathPhase);
-    return -pose * SPRINT_HEAD_PITCH * (1.0f + 0.3f * sAccel) + winded * (900.0f + 250.0f * breath) +
+    // The head compensation follows the lean (halved in Amplified) so the head stays level either way.
+    const float styleScale = AmplifiedPose() ? SPRINT_AMP_LEAN_SCALE : 1.0f;
+    return -pose * SPRINT_HEAD_PITCH * styleScale * (1.0f + 0.3f * sAccel) + winded * (900.0f + 250.0f * breath) +
            tired * (2400.0f + 300.0f * breath);
 }
 
@@ -611,6 +698,40 @@ extern "C" float Sprint_GetPose(Player* player) {
     }
     return sRamp * sRamp * (3.0f - 2.0f * sRamp) * sPoseBlend *
            (std::clamp(CVarGetInteger(CVAR_SPRINT_POSE_STRENGTH, 115), 25, 150) / 100.0f);
+}
+
+// Amplified style: widen one limb's swing around its measured run-cycle mean. Pose Intensity still
+// sets the strength through Sprint_GetPose; the first ~40 run samples (2 s of running) ramp the
+// extra swing in while the means settle, so a cold start never snaps. Current style: untouched.
+extern "C" void Sprint_AmplifyLimb(Player* player, s32 limbIndex, Vec3s* rot) {
+    if (!AmplifiedPose() || sAmpSamples == 0) {
+        return;
+    }
+    const float pose = Sprint_GetPose(player);
+    if (pose <= 0.0f) {
+        return;
+    }
+    const float confidence = std::min(1.0f, sAmpSamples / 40.0f);
+    constexpr float kRadToBinang = 32768.0f / 3.14159265f;
+    for (int i = 0; i < kAmpChannelCount; i++) {
+        if (kAmpChannels[i].limb != limbIndex) {
+            continue;
+        }
+        if (sAmpMeanSin[i] == 0.0f && sAmpMeanCos[i] == 0.0f) {
+            continue;
+        }
+        const float meanBinang =
+            std::clamp(std::atan2(sAmpMeanSin[i], sAmpMeanCos[i]) * kRadToBinang, -32768.0f, 32767.0f);
+        const s16 mean = (s16)meanBinang;
+        const float k = 1.0f + (kAmpChannels[i].factor - 1.0f) * pose * confidence;
+        s16* component = kAmpChannels[i].axis == 0 ? &rot->x : (kAmpChannels[i].axis == 1 ? &rot->y : &rot->z);
+        *component = Sprint_WidenCapped(*component, mean, k, kAmpChannels[i].cap);
+    }
+}
+
+// Elbow bend for the sprint pose; halved in Amplified, where the forearm swing is widened instead.
+extern "C" float Sprint_GetElbowBend(Player* player) {
+    return Sprint_GetPose(player) * SPRINT_ELBOW_BEND * (AmplifiedPose() ? SPRINT_AMP_ELBOW_SCALE : 1.0f);
 }
 
 // Tiredness 0..1 (out of stamina): used for the slumped, panting pose.

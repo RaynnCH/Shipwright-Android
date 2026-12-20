@@ -3049,6 +3049,17 @@ void SohMenu::AddMenuReDemake() {
         .PreFunc(poseOff)
         .Options(IntSliderOptions().Min(25).Max(150).DefaultValue(115).Format("%d%%").ShowButtons(true).Tooltip(
             "How strong the lean and the arm and leg swing are. 115% is the designed pose."));
+    static const std::map<int32_t, const char*> sprintPoseStyles = { { 0, "Current" }, { 1, "Amplified" } };
+    AddWidget(path, "Pose Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SprintPoseStyle"))
+        .RaceDisable(false)
+        .PreFunc(poseOff)
+        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(sprintPoseStyles).Tooltip(
+            "Current: the designed pose - strong lean, bent elbows, wider shoulder and thigh swing.\n"
+            "Amplified: the whole run cycle swings wider (forearms, shins, feet, waist and upper body "
+            "included) with half the lean and elbow bend. Pose Strength still sets how strong it is. "
+            "Run normally for a couple of seconds first so it can measure your run cycle.\n"
+            "Gaya pose: Current = pose sekarang, Amplified = ayunan lari seluruh badan diperlebar."));
 
     AddWidget(path, "Breathing After Sprinting", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("SprintWinded"))
@@ -3165,6 +3176,7 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaRecovery"), 4);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 125);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseStyle"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintSurfaceDust"), 1);
@@ -3192,6 +3204,7 @@ void SohMenu::AddMenuReDemake() {
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintStaminaBar"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPose"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseIntensity"), 110);
+            CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintPoseStyle"), 0);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintWinded"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDust"), 1);
             CVAR_INT_SHIP_INIT(CVAR_ENHANCEMENT("SprintDustAmount"), 1);
