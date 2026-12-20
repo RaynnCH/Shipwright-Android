@@ -28,8 +28,8 @@ struct TextFilters {
     }
 };
 
-std::string WrappedText(const char* text, unsigned int charactersPerLine = 80);
-std::string WrappedText(const std::string& text, unsigned int charactersPerLine = 80);
+std::string WrappedText(const char* text, unsigned int charactersPerLine = 48);
+std::string WrappedText(const std::string& text, unsigned int charactersPerLine = 48);
 void PaddedSeparator(bool padTop = true, bool padBottom = true, float extraVerticalTopPadding = 0.0f,
                      float extraVerticalBottomPadding = 0.0f);
 void Tooltip(std::string text);

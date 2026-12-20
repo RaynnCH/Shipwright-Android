@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <variant>
 #include <tuple>
 
@@ -634,8 +635,11 @@ void Menu::DrawElement() {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     }
 
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(0, 0, 0, CVarGetFloat(CVAR_SETTING("Menu.BackgroundOpacity"), 0.85f)));
+    // Floor the opacity: below this the game/file-select text bleeds through
+    // and the settings list becomes unreadable on Android.
+    ImGui::PushStyleColor(
+        ImGuiCol_WindowBg,
+        ImVec4(0, 0, 0, std::max(0.96f, CVarGetFloat(CVAR_SETTING("Menu.BackgroundOpacity"), 0.96f))));
 
     if (!ImGui::Begin("Main Menu", NULL, windowFlags)) {
         if (!popout) {

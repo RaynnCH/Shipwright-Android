@@ -390,7 +390,7 @@ void SohMenu::AddMenuSettings() {
     AddWidget(path, "Menu Background Opacity", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_SETTING("Menu.BackgroundOpacity"))
         .RaceDisable(false)
-        .Options(FloatSliderOptions().DefaultValue(0.85f).IsPercentage().Tooltip(
+        .Options(FloatSliderOptions().IsPercentage().Min(0.92f).Max(1.0f).DefaultValue(0.96f).Tooltip(
             "Sets the opacity of the background of the port menu."));
 
     AddWidget(path, "General Settings", WIDGET_SEPARATOR_TEXT);

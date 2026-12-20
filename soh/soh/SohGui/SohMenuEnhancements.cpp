@@ -206,6 +206,7 @@ static void DrawItemSwitchGuide() {
         "button that opens the item list, the label below it is the button that uses the item, and the number in "
         "the corner is its ammo.");
     ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextWrapped("How to use it");
     ImGui::BulletText("Use the focused item: press the use button (RT / R2).");
     ImGui::BulletText("Change the focused item: press LB or RB and keep holding it. The game pauses and the item list opens. The first press only opens the list.");
@@ -237,7 +238,7 @@ static void DrawItemSwitchGuide() {
             ImGui::TableNextRow();
             for (int i = 0; i < 4; i++) {
                 ImGui::TableSetColumnIndex(i);
-                ImGui::TextUnformatted(row[i]);
+                ImGui::TextWrapped("%s", row[i]);
             }
         }
         ImGui::EndTable();
@@ -247,6 +248,7 @@ static void DrawItemSwitchGuide() {
     ImGui::BulletText("Settings > Touch Controls > Modern-Xbox Preset puts the same layout on the touch buttons.");
     ImGui::BulletText("Hold the LB or RB button to open the list, tap LB / RB to pick, tap RT to use the item.");
     ImGui::BulletText("Buttons can be changed one by one under Touch Button Assignments.");
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
     ImGui::TextWrapped(
         "Tip: the button names on the screen follow your controller (Xbox, PlayStation or Nintendo). You can pick "
