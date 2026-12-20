@@ -723,7 +723,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
         gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0, 0,
                           PRIMITIVE, 0);
         // Soft fog: translucent clouds, never a solid grey slab over unexplored areas.
-        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 228, 232, 238, (u8)(pauseCtx->alpha * 150 / 255));
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 228, 232, 238, (u8)(pauseCtx->alpha * 115 / 255));
 
         for (k = 0; k < 15; k += 8) {
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->mapPageVtx[60 + k * 4], 32, 0);
@@ -977,6 +977,12 @@ static f32 sMapViewPanX = 0.0f; // screen units
 static f32 sMapViewPanY = 0.0f;
 static bool sMapViewListOpen = false;
 static s32 sMapViewListIndex = 0;
+// Kokiri parchment page (stage one of the tiered map): 0 = world map,
+// 1 = Kokiri area page, 2 = Kokiri detail. Perbesar steps in, Perkecil
+// steps back out; other regions keep the named zoom until their page lands.
+static s32 sMapViewKokiriPage = 0;
+static f32 sMapViewKokiriPanX = 0.0f;
+static f32 sMapViewKokiriPanY = 0.0f;
 // Destination marker, kept across pause sessions (not in the save file).
 // World and dungeon markers are separate so one never shows on the other map.
 static bool sMapViewWorldMarker = false;
@@ -1144,6 +1150,21 @@ static void MapViewResetView(void) {
     sMapViewPanX = 0.0f;
     sMapViewPanY = 0.0f;
     sMapViewListOpen = false;
+    sMapViewKokiriPage = 0;
+    sMapViewKokiriPanX = 0.0f;
+    sMapViewKokiriPanY = 0.0f;
+}
+
+// The Kokiri page opens from the Kokiri world point, or from Link standing
+// in Kokiri Forest / Lost Woods (worldMapArea 4 / 10).
+static bool MapViewKokiriSelected(PlayState* play) {
+    return !sMapViewDungeon &&
+           (play->pauseCtx.cursorPoint[PAUSE_WORLD_MAP] == 10 || gSaveContext.worldMapArea == 4 ||
+            gSaveContext.worldMapArea == 10);
+}
+
+static bool MapViewKokiriActive(void) {
+    return !sMapViewDungeon && sMapViewKokiriPage > 0;
 }
 
 void KaleidoScope_MapViewSetDungeon(bool dungeon) {
@@ -1352,7 +1373,16 @@ static void MapViewSelectPoint(PlayState* play, s32 point, s32 mode) {
     pauseCtx->cursorItem[PAUSE_MAP] = (u16)point;
     pauseCtx->cursorSlot[PAUSE_MAP] = (s16)(point + 0x1F);
     pauseCtx->nameDisplayTimer = 0;
-    MapViewCenterOn(sMapViewPointX[point], sMapViewPointY[point], 1.75f, mode);
+    if (point == 10) {
+        // Kokiri has its parchment page: selecting it steps into the tier.
+        sMapViewKokiriPage = 1;
+        sMapViewZoom = 1.0f;
+        sMapViewPanX = 0.0f;
+        sMapViewPanY = 0.0f;
+    } else {
+        sMapViewKokiriPage = 0;
+        MapViewCenterOn(sMapViewPointX[point], sMapViewPointY[point], 1.75f, mode);
+    }
     MapViewSfx(NA_SE_SY_CURSOR);
 }
 
@@ -1533,6 +1563,265 @@ static const char* MapViewCurrentName(PlayState* play, char* buf, s32 bufSize) {
     return "Hyrule";
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Kokiri parchment page: original code-drawn area map in the spirit of a
+// remake pause map, navigated in tiers like a province map (world -> area
+// -> detail). Every shape below is drawn from rectangles in this file; the
+// only game data used is Link's live position projected through the vanilla
+// overworld compass info from the player's own ROM extraction. No remake
+// artwork is copied or traced.
+// ---------------------------------------------------------------------------------------------------------------
+static s32 sKokiriFx0, sKokiriFy0, sKokiriFx1, sKokiriFy1;
+
+static void MapViewKokiriPoint(f32 nx, f32 ny, s32* sx, s32* sy) {
+    f32 scale = (sMapViewKokiriPage >= 2) ? 1.85f : 1.0f;
+    f32 x = sKokiriFx0 + nx * (sKokiriFx1 - sKokiriFx0) / 1000.0f;
+    f32 y = sKokiriFy0 + ny * (sKokiriFy1 - sKokiriFy0) / 1000.0f;
+    f32 cx = (sKokiriFx0 + sKokiriFx1) / 2.0f;
+    f32 cy = (sKokiriFy0 + sKokiriFy1) / 2.0f;
+
+    *sx = (s32)(cx + (x - cx) * scale + sMapViewKokiriPanX);
+    *sy = (s32)(cy + (y - cy) * scale + sMapViewKokiriPanY);
+}
+
+static void MapViewKokiriFill(PlayState* play, f32 nx0, f32 ny0, f32 nx1, f32 ny1, u8 r, u8 g, u8 b, u8 a) {
+    s32 x0, y0, x1, y1;
+
+    MapViewKokiriPoint(nx0, ny0, &x0, &y0);
+    MapViewKokiriPoint(nx1, ny1, &x1, &y1);
+    if (x0 < sKokiriFx0) {
+        x0 = sKokiriFx0;
+    }
+    if (y0 < sKokiriFy0) {
+        y0 = sKokiriFy0;
+    }
+    if (x1 > sKokiriFx1) {
+        x1 = sKokiriFx1;
+    }
+    if (y1 > sKokiriFy1) {
+        y1 = sKokiriFy1;
+    }
+    MapViewFill(play, x0, y0, x1, y1, r, g, b, a);
+}
+
+// Soft blob (tree canopy / pond / clearing) from three stacked bands.
+static void MapViewKokiriBlob(PlayState* play, f32 cx, f32 cy, f32 rx, f32 ry, u8 r, u8 g, u8 b, u8 a) {
+    MapViewKokiriFill(play, cx - rx * 0.72f, cy - ry, cx + rx * 0.72f, cy + ry, r, g, b, a);
+    MapViewKokiriFill(play, cx - rx, cy - ry * 0.62f, cx + rx, cy + ry * 0.62f, r, g, b, a);
+    MapViewKokiriFill(play, cx - rx * 0.88f, cy - ry * 0.86f, cx + rx * 0.88f, cy + ry * 0.86f, r, g, b, a);
+}
+
+static void MapViewKokiriLabel(PlayState* play, const char* str, f32 nx, f32 ny, s32 sc, u8 alpha) {
+    s32 sx, sy;
+
+    MapViewKokiriPoint(nx, ny, &sx, &sy);
+    if (sx < sKokiriFx0 + 24 || sx > sKokiriFx1 - 24 || sy < sKokiriFy0 + 6 || sy > sKokiriFy1 - 10) {
+        return;
+    }
+    // Parchment halo so ink stays readable over trees and water.
+    MapViewTextFit(play, str, sx + 1, sy + 1, 92, sc, 240, 220, 172, alpha);
+    MapViewTextFit(play, str, sx, sy, 92, sc, 62, 42, 22, alpha);
+}
+
+static void MapViewKokiriHouse(PlayState* play, f32 cx, f32 cy, f32 w, u8 alpha) {
+    // Stump house: cream walls, stepped bark roof, dark door.
+    MapViewKokiriFill(play, cx - w / 2, cy - w * 0.18f, cx + w / 2, cy + w * 0.42f, 232, 214, 172, alpha);
+    MapViewKokiriFill(play, cx - w * 0.62f, cy - w * 0.34f, cx + w * 0.62f, cy - w * 0.14f, 128, 84, 48, alpha);
+    MapViewKokiriFill(play, cx - w * 0.42f, cy - w * 0.52f, cx + w * 0.42f, cy - w * 0.32f, 146, 98, 56, alpha);
+    MapViewKokiriFill(play, cx - w * 0.1f, cy + w * 0.08f, cx + w * 0.1f, cy + w * 0.42f, 62, 42, 26, alpha);
+    MapViewKokiriFill(play, cx - w * 0.34f, cy - w * 0.02f, cx - w * 0.2f, cy + w * 0.14f, 96, 160, 190, alpha);
+}
+
+static void MapViewKokiriTree(PlayState* play, f32 cx, f32 cy, f32 r, u8 alpha) {
+    MapViewKokiriFill(play, cx - r * 0.14f, cy, cx + r * 0.14f, cy + r * 0.9f, 110, 76, 44, alpha);
+    MapViewKokiriBlob(play, cx, cy - r * 0.35f, r, r * 0.82f, 74, 128, 66, alpha);
+    MapViewKokiriBlob(play, cx - r * 0.3f, cy - r * 0.62f, r * 0.55f, r * 0.45f, 96, 150, 76, alpha);
+}
+
+// Link's exact spot when he is in Kokiri Forest, projected with the vanilla
+// compass scale/offset onto the minimap, then normalised onto this page.
+// Outside Kokiri the pin rests at the village centre (area-level position).
+static void MapViewKokiriLinkPos(PlayState* play, f32* nx, f32* ny, bool* exact) {
+    *nx = 430.0f;
+    *ny = 560.0f;
+    *exact = false;
+    if (play->sceneNum == SCENE_KOKIRI_FOREST && gMapData != NULL && gMapData->owCompassInfo != NULL &&
+        gMapData->owMinimapWidth != NULL && gMapData->owMinimapHeight != NULL) {
+        s32 idx = SCENE_KOKIRI_FOREST - SCENE_HYRULE_FIELD;
+        Player* player = GET_PLAYER(play);
+        f32 scaleX = gMapData->owCompassInfo[idx][0];
+        f32 scaleY = gMapData->owCompassInfo[idx][1];
+        f32 offX = gMapData->owCompassInfo[idx][2] / 10.0f;
+        f32 offY = gMapData->owCompassInfo[idx][3] / 10.0f;
+        f32 w = gMapData->owMinimapWidth[idx];
+        f32 h = gMapData->owMinimapHeight[idx];
+
+        if (player != NULL && scaleX != 0.0f && scaleY != 0.0f && w > 0.0f && h > 0.0f) {
+            // Vanilla compass screen position (z_map_exp.c): origin is the
+            // screen centre, offset is in tenths of a pixel.
+            f32 mx = 160.0f + offX + player->actor.world.pos.x / (scaleX * 10.0f);
+            f32 my = 120.0f - (offY - player->actor.world.pos.z / (scaleY * 10.0f));
+            f32 u = (mx - gMapData->owMinimapPosX[idx]) / w;
+            f32 v = (my - gMapData->owMinimapPosY[idx]) / h;
+
+            if (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0) {
+                u = 1.0f - u;
+            }
+            if (u < 0.04f) {
+                u = 0.04f;
+            } else if (u > 0.96f) {
+                u = 0.96f;
+            }
+            if (v < 0.04f) {
+                v = 0.04f;
+            } else if (v > 0.96f) {
+                v = 0.96f;
+            }
+            // The minimap silhouette and this page share north-up layout;
+            // inset the projection so the pin stays inside the clearing.
+            *nx = 90.0f + u * 820.0f;
+            *ny = 80.0f + v * 840.0f;
+            *exact = true;
+        }
+    }
+}
+
+static void MapViewDrawKokiriPage(PlayState* play, s32 mode, u8 alpha) {
+    static const f32 treePos[][3] = {
+        { 120, 180, 46 }, { 230, 120, 38 }, { 360, 150, 42 }, { 560, 130, 40 }, { 680, 190, 44 },
+        { 150, 360, 40 }, { 880, 300, 48 }, { 120, 620, 44 }, { 240, 760, 40 }, { 620, 780, 42 },
+        { 760, 700, 46 }, { 890, 560, 42 }, { 470, 250, 34 }, { 300, 880, 38 }, { 540, 900, 40 },
+    };
+    s32 left = OTRGetRectDimensionFromLeftEdge(0);
+    s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
+    s32 fx0 = (mode == 1) ? left + 12 : 36;
+    s32 fx1 = (mode == 1) ? right - 6 : ((right - 36 < 284) ? right - 36 : 284);
+    s32 fy0 = (mode == 1) ? 38 : 26;
+    s32 fy1 = (mode == 1) ? 204 : 214;
+    s32 i;
+    s32 gsGot = 0;
+    s32 gsTotal = 0;
+    char buf[128];
+    f32 linkNx, linkNy;
+    bool linkExact;
+    s32 sx, sy;
+
+    // Breadcrumb bar: Hyrule > Kokiri Forest (> Detail), collectibles right.
+    MapViewParchment(play, fx0, fy0, fx1, fy0 + 18, alpha);
+    snprintf(buf, sizeof(buf), "Hyrule  >  %s%s", MapViewPointName(10),
+             (sMapViewKokiriPage >= 2) ? MapViewText("  >  Detail", "  >  Detail") : "");
+    MapViewTextFit(play, buf, fx0 + 74, fy0 + 4, 140, 66, 62, 42, 22, alpha);
+    MapViewGsCounts(sMapViewPointGsArea[10], &gsGot, &gsTotal);
+    snprintf(buf, sizeof(buf), "Skulltula %d/%d", gsGot, gsTotal);
+    MapViewTextFit(play, buf, fx1 - 42, fy0 + 5, 76, 56, 122, 98, 66, alpha);
+
+    // Page body below the breadcrumb, above the hint strip.
+    sKokiriFx0 = fx0 + 4;
+    sKokiriFx1 = fx1 - 4;
+    sKokiriFy0 = fy0 + 22;
+    sKokiriFy1 = fy1 - 20;
+    MapViewParchment(play, sKokiriFx0 - 2, sKokiriFy0 - 2, sKokiriFx1 + 2, sKokiriFy1 + 2, alpha);
+
+    // Forest floor and clearings.
+    MapViewKokiriFill(play, 30, 30, 970, 970, 168, 178, 118, alpha);
+    MapViewKokiriBlob(play, 430, 560, 330, 300, 196, 192, 132, alpha);
+    MapViewKokiriBlob(play, 800, 330, 190, 230, 186, 186, 124, alpha);
+    MapViewKokiriBlob(play, 180, 830, 220, 150, 150, 168, 108, alpha);
+
+    // Pond and stepping stones, centre-left of the village.
+    MapViewKokiriBlob(play, 330, 620, 150, 92, 92, 178, 188, alpha);
+    MapViewKokiriBlob(play, 300, 600, 96, 54, 124, 204, 208, alpha);
+    for (i = 0; i < 4; i++) {
+        MapViewKokiriBlob(play, 250.0f + i * 52.0f, 648.0f - i * 14.0f, 20, 13, 196, 186, 160, alpha);
+    }
+
+    // Dirt paths: village ring to the Deku Tree, Lost Woods and the field.
+    {
+        static const f32 pathPts[][2] = {
+            { 430, 880 }, { 430, 720 }, { 452, 580 }, { 540, 470 }, { 660, 400 }, { 790, 350 },
+            { 452, 580 }, { 380, 460 }, { 300, 330 }, { 250, 190 }, { 430, 720 }, { 430, 880 },
+        };
+        s32 p;
+        for (p = 0; p < 10; p++) {
+            s32 step;
+            for (step = 0; step <= 8; step++) {
+                f32 f = step / 8.0f;
+                f32 px = pathPts[p][0] + (pathPts[p + 1][0] - pathPts[p][0]) * f;
+                f32 py = pathPts[p][1] + (pathPts[p + 1][1] - pathPts[p][1]) * f;
+                MapViewKokiriBlob(play, px, py, 30, 20, 216, 192, 140, alpha);
+            }
+        }
+    }
+
+    for (i = 0; i < (s32)ARRAY_COUNT(treePos); i++) {
+        MapViewKokiriTree(play, treePos[i][0], treePos[i][1], treePos[i][2], alpha);
+    }
+
+    // Great Deku Tree, east clearing.
+    MapViewKokiriFill(play, 812, 300, 868, 470, 128, 92, 58, alpha);
+    MapViewKokiriBlob(play, 840, 270, 118, 104, 84, 140, 70, alpha);
+    MapViewKokiriBlob(play, 800, 220, 76, 62, 104, 158, 82, alpha);
+    MapViewKokiriFill(play, 826, 392, 854, 452, 52, 38, 26, alpha);
+
+    // Stump houses around the pond.
+    MapViewKokiriHouse(play, 470, 430, 92, alpha); // Link's house, raised east
+    MapViewKokiriHouse(play, 560, 560, 84, alpha); // shop
+    MapViewKokiriHouse(play, 330, 430, 80, alpha); // Saria's house
+    MapViewKokiriHouse(play, 210, 540, 76, alpha);
+    MapViewKokiriHouse(play, 600, 700, 80, alpha);
+    MapViewKokiriHouse(play, 380, 790, 76, alpha);
+
+    MapViewKokiriLabel(play, MapViewText("Link's House", "Rumah Link"), 470, 372, 52, alpha);
+    MapViewKokiriLabel(play, MapViewText("Shop", "Toko"), 560, 502, 52, alpha);
+    MapViewKokiriLabel(play, MapViewText("Saria's House", "Rumah Saria"), 330, 374, 52, alpha);
+    MapViewKokiriLabel(play, MapViewText("Great Deku Tree", "Pohon Deku Agung"), 840, 478, 54, alpha);
+    MapViewKokiriLabel(play, MapViewText("to Lost Woods", "ke Hutan Tersesat"), 250, 118, 54, alpha);
+    MapViewKokiriLabel(play, MapViewText("to Hyrule Field", "ke Padang Hyrule"), 430, 932, 54, alpha);
+
+    // Destination flag, synced with the world marker / minimap flag.
+    if (sMapViewWorldMarker && sMapViewWorldMarkerPoint == 10) {
+        MapViewKokiriPoint(790, 430, &sx, &sy);
+        MapViewFill(play, sx - 1, sy - 14, sx + 1, sy, 255, 255, 255, alpha);
+        MapViewFill(play, sx + 1, sy - 14, sx + 11, sy - 8, 220, 64, 48, alpha);
+        MapViewFill(play, sx - 3, sy - 2, sx + 4, sy + 1, 220, 64, 48, alpha);
+    }
+
+    // Link pin: pulsing ring + red arrow head, exact when in the scene.
+    MapViewKokiriLinkPos(play, &linkNx, &linkNy, &linkExact);
+    MapViewKokiriPoint(linkNx, linkNy, &sx, &sy);
+    {
+        s32 pulse = 7 + (play->state.frames % 30) / 6;
+        MapViewBorder(play, sx - pulse, sy - pulse, sx + pulse, sy + pulse, 80, 200, 110, alpha);
+        MapViewFill(play, sx - 4, sy - 6, sx + 5, sy - 2, 220, 52, 40, alpha);
+        MapViewFill(play, sx - 3, sy - 2, sx + 4, sy + 2, 220, 52, 40, alpha);
+        MapViewFill(play, sx - 1, sy + 2, sx + 2, sy + 7, 220, 52, 40, alpha);
+        MapViewFill(play, sx - 1, sy - 3, sx + 2, sy, 255, 255, 255, alpha);
+    }
+    if (!linkExact) {
+        MapViewKokiriLabel(play, MapViewText("Link (area)", "Link (area)"), linkNx, linkNy - 64, 50, alpha);
+    }
+
+    // World inset, bottom-right: where this page sits in Hyrule.
+    {
+        s32 ix1 = sKokiriFx1 - 4;
+        s32 iy1 = sKokiriFy1 - 4;
+        s32 ix0 = ix1 - 52;
+        s32 iy0 = iy1 - 40;
+
+        MapViewParchment(play, ix0, iy0, ix1, iy1, alpha);
+        for (i = 0; i < 12; i++) {
+            s32 dx = ix0 + 26 + sMapViewPointX[i] * 22 / 100;
+            s32 dy = iy0 + 20 - sMapViewPointY[i] * 16 / 100;
+            if (i == 10) {
+                MapViewFill(play, dx - 3, dy - 3, dx + 4, dy + 4, 220, 52, 40, alpha);
+            } else {
+                MapViewFill(play, dx - 1, dy - 1, dx + 2, dy + 2, 122, 98, 66, alpha);
+            }
+        }
+        MapViewTextFit(play, "Hyrule", (ix0 + ix1) / 2, iy0 + 2, 48, 48, 62, 42, 22, alpha);
+    }
+}
+
 void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     PauseContext* pauseCtx = &play->pauseCtx;
     u8 alpha = (pauseCtx->alpha > 255) ? 255 : (u8)pauseCtx->alpha;
@@ -1545,6 +1834,44 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     // Parchment ink colours.
     const u8 inkR = 62, inkG = 42, inkB = 22;
     const u8 dimR = 122, dimG = 98, dimB = 66;
+
+    if (MapViewKokiriActive() && !sMapViewListOpen) {
+        OPEN_DISPS(play->state.gfxCtx);
+        KaleidoScope_SetupFillState(play);
+        s32 x0, y0, x1, y1;
+
+        MapViewDrawKokiriPage(play, mode, alpha);
+        MapViewStripRect(mode, &x0, &y0, &x1, &y1);
+        if (sMapViewKokiriPage >= 2) {
+            snprintf(buf, sizeof(buf), "%s %s  -  %s %s  -  %s %s",
+                     RemakeHud_BindingLabel(BTN_CDOWN, "C-Down"), MapViewText("Zoom Out", "Perkecil"),
+                     RemakeHud_BindingLabel(BTN_A, "A"), MapViewText("Marker", "Penanda"),
+                     RemakeHud_BindingLabel(BTN_B, "B"), MapViewText("Back", "Kembali"));
+        } else {
+            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s",
+                     RemakeHud_BindingLabel(BTN_CUP, "C-Up"), RemakeHud_BindingLabel(BTN_A, "A"),
+                     MapViewText("Zoom In", "Perbesar"), RemakeHud_BindingLabel(BTN_CLEFT, "C-Left"),
+                     MapViewText("Regions", "Region"), RemakeHud_BindingLabel(BTN_B, "B"),
+                     MapViewText("Zoom Out", "Perkecil"));
+        }
+        {
+            s32 textW = KaleidoScope_FontWidthQ(buf, -1, 80) / 4 + 22;
+            s32 cx = (x0 + x1) / 2;
+            s32 px0 = cx - textW / 2;
+            s32 px1 = px0 + textW;
+            if (px0 < x0) {
+                px0 = x0;
+            }
+            if (px1 > x1) {
+                px1 = x1;
+            }
+            MapViewParchment(play, px0, y0, px1, y1, (u8)(alpha * 205 / 255));
+            MapViewTextFit(play, buf, cx, y0 + 3, x1 - x0 - 14, 80, inkR, inkG, inkB, alpha);
+        }
+        gDPPipeSync(POLY_OPA_DISP++);
+        CLOSE_DISPS(play->state.gfxCtx);
+        return;
+    }
 
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
@@ -1788,21 +2115,35 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
         s32 x0, y0, x1, y1;
 
         MapViewStripRect(mode, &x0, &y0, &x1, &y1);
-        MapViewParchment(play, x0, y0, x1, y1, alpha);
         if (sMapViewListOpen) {
             snprintf(buf, sizeof(buf), "%s %s  -  %s %s", RemakeHud_BindingLabel(BTN_A, "A"),
                      MapViewText("Go", "Ke sana"), RemakeHud_BindingLabel(BTN_B, "B"),
                      MapViewText("Close", "Tutup"));
         } else {
-            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %s %s  -  %s %d%%",
+            // A Marker lives in the footer; repeating it here forced tiny text.
+            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %d%%",
                      RemakeHud_BindingLabel(BTN_CUP, "C-Up"), RemakeHud_BindingLabel(BTN_CDOWN, "C-Down"),
                      MapViewText("Zoom", "Zoom"), RemakeHud_BindingLabel(BTN_CLEFT, "C-Left"),
                      sMapViewDungeon ? MapViewText("Floors", "Lantai") : MapViewText("Regions", "Region"),
                      RemakeHud_BindingLabel(BTN_CRIGHT, "C-Right"), MapViewText("Position", "Posisi"),
-                     RemakeHud_BindingLabel(BTN_A, "A"), MapViewText("Marker", "Penanda"),
-                     MapViewZoomLevelName(), (s32)(sMapViewZoom * 100.0f + 0.5f));
+                     (s32)(sMapViewZoom * 100.0f + 0.5f));
         }
-        MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 58, inkR, inkG, inkB, alpha);
+        {
+            // Parchment sized to the text, centred: a full-width strip left
+            // empty parchment covering the south of the map on wide screens.
+            s32 textW = KaleidoScope_FontWidthQ(buf, -1, 80) / 4 + 22;
+            s32 cx = (x0 + x1) / 2;
+            s32 px0 = cx - textW / 2;
+            s32 px1 = px0 + textW;
+            if (px0 < x0) {
+                px0 = x0;
+            }
+            if (px1 > x1) {
+                px1 = x1;
+            }
+            MapViewParchment(play, px0, y0, px1, y1, (u8)(alpha * 205 / 255));
+            MapViewTextFit(play, buf, cx, y0 + 3, x1 - x0 - 14, 80, inkR, inkG, inkB, alpha);
+        }
     }
 
     gDPPipeSync(POLY_OPA_DISP++);
@@ -1922,7 +2263,7 @@ static void MapViewDrawMapRemakeLayer(PlayState* play, GraphicsContext* gfxCtx) 
     u8 alpha = (play->pauseCtx.alpha > 255) ? 255 : (u8)play->pauseCtx.alpha;
     s32 i;
 
-    if (MapRemake_UnexploredDarkOn()) {
+    if (MapRemake_UnexploredDarkOn() && CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0) {
         // Area box sizes from DrawWorldMap (same order as the centres).
         static const s16 sAreaW[22] = { 96, 32, 32, 48, 48, 32, 48, 32, 32, 32, 16,
                                         32, 32, 16, 32, 32, 32, 32, 32, 32, 16, 32 };
@@ -2115,9 +2456,75 @@ void KaleidoScope_MapViewUpdate(PlayState* play) {
         return;
     }
 
+    if (MapViewKokiriActive()) {
+        // Tiered page owns zoom/back/marker; the world cursor must not step
+        // underneath it. C-Left still opens the region list below.
+        if (CHECK_BTN_ALL(input->press.button, BTN_CUP)) {
+            input->press.button &= ~BTN_CUP;
+            if (sMapViewKokiriPage < 2) {
+                sMapViewKokiriPage++;
+                MapViewSfx(NA_SE_SY_CURSOR);
+            }
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
+            input->press.button &= ~BTN_CDOWN;
+            sMapViewKokiriPage--;
+            MapViewSfx(NA_SE_SY_CANCEL);
+        }
+        if (focus && CHECK_BTN_ALL(input->press.button, BTN_B)) {
+            input->press.button &= ~BTN_B;
+            input->cur.button &= ~BTN_B;
+            sMapViewKokiriPage--;
+            MapViewSfx(NA_SE_SY_CANCEL);
+        }
+        if (focus && CHECK_BTN_ALL(input->press.button, BTN_A)) {
+            input->press.button &= ~BTN_A;
+            input->cur.button &= ~BTN_A;
+            if (sMapViewKokiriPage < 2) {
+                sMapViewKokiriPage++;
+                MapViewSfx(NA_SE_SY_CURSOR);
+            } else {
+                MapViewToggleMarkerAtCursor(play);
+            }
+        }
+        if (CHECK_BTN_ALL(input->press.button, BTN_CRIGHT)) {
+            input->press.button &= ~BTN_CRIGHT;
+            sMapViewKokiriPanX = 0.0f;
+            sMapViewKokiriPanY = 0.0f;
+            MapViewSfx(NA_SE_SY_CURSOR);
+        }
+        if (sMapViewKokiriPage >= 2) {
+            if (pauseCtx->stickRelX > 12 || pauseCtx->stickRelX < -12) {
+                sMapViewKokiriPanX -= pauseCtx->stickRelX * 0.045f;
+            }
+            if (pauseCtx->stickRelY > 12 || pauseCtx->stickRelY < -12) {
+                sMapViewKokiriPanY += pauseCtx->stickRelY * 0.045f;
+            }
+            if (sMapViewKokiriPanX > 95.0f) {
+                sMapViewKokiriPanX = 95.0f;
+            } else if (sMapViewKokiriPanX < -95.0f) {
+                sMapViewKokiriPanX = -95.0f;
+            }
+            if (sMapViewKokiriPanY > 62.0f) {
+                sMapViewKokiriPanY = 62.0f;
+            } else if (sMapViewKokiriPanY < -62.0f) {
+                sMapViewKokiriPanY = -62.0f;
+            }
+        }
+        pauseCtx->stickRelX = 0;
+        pauseCtx->stickRelY = 0;
+        if (!CHECK_BTN_ALL(input->press.button, BTN_CLEFT)) {
+            return;
+        }
+    }
     if (CHECK_BTN_ALL(input->press.button, BTN_CUP)) {
         input->press.button &= ~BTN_CUP;
-        MapViewZoomStep(1, mode);
+        if (MapViewKokiriSelected(play) && sMapViewZoom <= 1.01f) {
+            sMapViewKokiriPage = 1;
+            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 10;
+        } else {
+            MapViewZoomStep(1, mode);
+        }
         MapViewSfx(NA_SE_SY_CURSOR);
     }
     if (CHECK_BTN_ALL(input->press.button, BTN_CDOWN)) {
@@ -2141,11 +2548,18 @@ void KaleidoScope_MapViewUpdate(PlayState* play) {
         MapViewCenterOnLink(mode);
     }
     if (focus && CHECK_BTN_ALL(input->press.button, BTN_A)) {
-        // A/OK on the map places/clears the marker at the selected place.
-        // Consumed so no vanilla handler also reacts to the same press.
+        // A/OK on Kokiri at world level steps into its parchment page
+        // (Perbesar); elsewhere it places/clears the marker. Consumed so
+        // no vanilla handler also reacts to the same press.
         input->press.button &= ~BTN_A;
         input->cur.button &= ~BTN_A;
-        MapViewToggleMarkerAtCursor(play);
+        if (MapViewKokiriSelected(play) && sMapViewZoom <= 1.01f) {
+            sMapViewKokiriPage = 1;
+            pauseCtx->cursorPoint[PAUSE_WORLD_MAP] = 10;
+            MapViewSfx(NA_SE_SY_CURSOR);
+        } else {
+            MapViewToggleMarkerAtCursor(play);
+        }
     }
 
     if (focus && sMapViewZoom > 1.01f) {
@@ -2391,6 +2805,9 @@ s32 KaleidoScope_MapViewPointer(PlayState* play, s32 mode, f32 x, f32 y, s32 pha
     PauseContext* pauseCtx = &play->pauseCtx;
     s32 slot;
 
+    if (MapViewKokiriActive() && !sMapViewListOpen) {
+        return 1; // gamepad tiers own the Kokiri page; no invisible tap targets
+    }
     if (pauseCtx->state != 6 || pauseCtx->unk_1E4 != 0 || pauseCtx->pageIndex != PAUSE_MAP) {
         sMapViewPtrId[0] = sMapViewPtrId[1] = -1;
         sMapViewPinching = false;
