@@ -1307,7 +1307,7 @@ void DrawOcarinaPrompt(ImDrawList* dl, ImGuiViewport* vp, float W, float H, floa
 }
 // Bottom-centre context hint bar, as in the remake reference: a translucent
 // dark strip with two "label (button)" pairs, e.g. Move L / Change View R
-// while exploring, Jump Y while climbing.
+// while exploring, context prompts while climbing.
 void DrawBottomHint(ImDrawList* dl, ImGuiViewport* vp, float W, float H, float alpha, const char* label1,
                     const char* btn1, const char* label2, const char* btn2, int face1 = -1, int face2 = -1) {
     const float fs = H * 0.024f;
@@ -1539,31 +1539,17 @@ void DrawHudRemakeLayout() {
             DrawPromptPill(dl, ImVec2(cx, cy), BTN_B, nameB, H, alpha, true);
         }
     }
-    // Bottom context hint: Jump while climbing, otherwise the
-    // Move / Change View tutorial hint for the first seconds of a scene,
-    // fading out like the reference instead of staying on screen.
+    // Bottom context hint: real A/B prompts in special states (climbing,
+    // hanging, swimming), otherwise the Move / Change View tutorial hint
+    // for the first seconds of a scene, fading out like the reference
+    // instead of staying on screen.
     // Bottom strip labels follow the live binding too (button swap included).
     char btnA[16], btnB[16];
     snprintf(btnA, sizeof(btnA), "%s", BindingLabel(BTN_A, ButtonFamily(), "A"));
     snprintf(btnB, sizeof(btnB), "%s", BindingLabel(BTN_B, ButtonFamily(), "B"));
     const int faceA = LiveFaceButton(BTN_A);
     const int faceB = LiveFaceButton(BTN_B);
-    // Strip Jump reads the Manual Jump binding when that feature is on and
-    // bound; otherwise the C-Down carrier it always used.
-    const int jumpMask = (CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) != 0 &&
-                          BindingIsBound(BTN_CUSTOM_JUMP))
-                             ? BTN_CUSTOM_JUMP
-                             : BTN_CDOWN;
-    const int faceJump = LiveFaceButton(jumpMask);
-    char btnJump[16];
-    snprintf(btnJump, sizeof(btnJump), "%s", BindingLabel(jumpMask, ButtonFamily(), "Y"));
-    if (climbing) {
-        if (nameA != nullptr) {
-            DrawBottomHint(dl, vp, W, H, alpha, nameA, btnA, "Jump", btnJump, faceA, faceJump);
-        } else {
-            DrawBottomHint(dl, vp, W, H, alpha, "Jump", btnJump, nullptr, nullptr, faceJump);
-        }
-    } else if (special && (nameA != nullptr || nameB != nullptr)) {
+    if (special && (nameA != nullptr || nameB != nullptr)) {
         DrawBottomHint(dl, vp, W, H, alpha, nameA != nullptr ? nameA : nameB, nameA != nullptr ? btnA : btnB,
                        nameA != nullptr && nameB != nullptr ? nameB : nullptr,
                        nameA != nullptr && nameB != nullptr ? btnB : nullptr,

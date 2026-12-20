@@ -14,7 +14,6 @@
 #include <stdlib.h>
 #include <libultraship/bridge/consolevariablebridge.h>
 #include "soh/Enhancements/Sprint/Sprint.h"
-#include "soh/Enhancements/ManualJump/ManualJump.h"
 
 typedef struct {
     /* 0x00 */ u8 flag;
@@ -1256,8 +1255,6 @@ void func_8008F87C(PlayState* play, Player* this, SkelAnime* skelAnime, Vec3f* p
 s32 Player_OverrideLimbDrawGameplayCommon(PlayState* play, s32 limbIndex, Gfx** dList, Vec3f* pos, Vec3s* rot,
                                           void* thisx) {
     Player* this = (Player*)thisx;
-
-    ManualJump_ApplyClimbHopPose(this, limbIndex, pos, rot);
 
     if (CVarGetInteger(CVAR_ENHANCEMENT("EquipmentAlwaysVisible"), 0) &&
         CVarGetInteger(CVAR_ENHANCEMENT("ScaleAdultEquipmentAsChild"), 0) && LINK_IS_CHILD) {
