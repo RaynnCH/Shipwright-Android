@@ -28,7 +28,8 @@ An Android port of [Ship of Harkinian](https://github.com/HarbourMasters/Shipwri
 
 | Branch | What it is | Who it is for |
 | - | - | - |
-| `main` | The Android port with the ReDemake features described below | Most players |
+| `main` | Android base updated to linkzenic 9.3.3 (`ports-9.3.3-release.1`) with RaynnCH package/data identity; ReDemake features live on `build/gameplay-overhaul` | Base testing |
+| `update/linkzenic-9.3.3` | Same 9.3.3 base before it is promoted to `main` | Testers |
 | `build/gameplay-overhaul` | Gameplay and language work being prepared for `main` | Testers |
 | `build/native-touch-pause` | **Experimental**: native touch pause, the standalone ReDemake Glass pause layout, a single item-assignment model and the redesigned ocarina panel | Testers who want the newest pause/touch work and can report problems |
 | `build/**` | Other work-in-progress branches; CI builds them automatically | Developers/testers |
@@ -42,6 +43,8 @@ Experimental branches can change or break between builds. Keep a backup of your 
 Screenshots will be added here once the current interface polish pass is finished.
 
 ## Features
+
+> **9.3.3 base note:** this branch/main base does not include the ReDemake feature set below; those features remain on `build/gameplay-overhaul` until merged onto this base.
 
 Most custom features live in the **ReDemake** tab of the in-game menu (next to Enhancements). Touch options live in **Settings > Touch Controls**.
 

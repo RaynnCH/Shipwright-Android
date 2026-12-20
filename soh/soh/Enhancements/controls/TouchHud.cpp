@@ -6,7 +6,6 @@
 #include "TouchRightStick.h"
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
-#include "soh/SohGui/SohGui.hpp"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include <ship/Context.h>
 #include <libultraship/bridge/consolevariablebridge.h>
@@ -23,9 +22,12 @@ extern "C" {
 #include "macros.h"
 #include "variables.h"
 extern PlayState* gPlayState;
+int16_t OTRGetRectDimensionFromLeftEdge(float value);
+int16_t OTRGetRectDimensionFromRightEdge(float value);
 }
 namespace {
 std::atomic<bool> active{false};
+std::atomic<bool> regularHudVisible{false};
 std::atomic<bool> naviUtilityIcon{false};
 std::atomic<int> state{0}; // low bits: menu/play/Navi-on-L/jump/free-look; bits 8..17: drawn content
 std::atomic<uint32_t> drawnContent{0};
@@ -36,6 +38,7 @@ std::atomic<int> stickX{0}, stickY{0};
 std::atomic<int> rightX{0}, rightY{0};
 std::mutex layoutMutex;
 std::array<TouchHud::Anchor, 10> anchors;
+float walletX = .84f, walletY = .945f;
 void Reset() { held = pending = 0; pendingMap = mapPressed = pendingNavi = naviPressed = false; stickX = stickY = rightX = rightY = 0; }
 bool ManualJumpActive() {
     return CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"), 0) &&
@@ -67,10 +70,7 @@ void Init() {
 }
 RegisterShipInitFunc init(Init);
 }
-extern "C" int RemakeControls_IsEnabled(void);
-// A modal popup (e.g. "No O2R Files", ROM prompts) can be open before the game loop runs, when nothing updates
-// `state`. Report it as a menu so the Android touch overlay stops claiming taps and they reach the popup.
-extern "C" int TouchHud_GetState() { return state | (SohGui::PopupsQueued() > 0 ? 1 : 0); }
+extern "C" int TouchHud_GetState() { return state; }
 extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
     if (!bindings || count != TouchHud::BindingCount) return 0;
     style = std::clamp<int>(style, 0, 3);
@@ -85,12 +85,6 @@ extern "C" int TouchHud_GetBindings(int style, int32_t* bindings, int count) {
         int index = TouchHud::JumpIndex(style, CVarGetInteger(TouchHud::JumpCvar(style), 0));
         if (index >= 0) bindings[index] = TouchHud::ManualJump;
     }
-    if (settingsReady && CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) && !OcarinaPlaying() &&
-        !(gPlayState && gPlayState->pauseCtx.state != 0)) {
-        int index = TouchHud::SprintIndex(style, CVarGetInteger(TouchHud::SprintCvar(style), 0));
-        const int jumpIndex = ManualJumpActive() ? TouchHud::JumpIndex(style, CVarGetInteger(TouchHud::JumpCvar(style), 0)) : -1;
-        if (index >= 0 && index != jumpIndex) bindings[index] = TouchHud::Sprint;
-    }
     return TouchHud::BindingCount;
 }
 extern "C" void TouchHud_SetButton(uint32_t mask, int down) {
@@ -99,8 +93,6 @@ extern "C" void TouchHud_SetButton(uint32_t mask, int down) {
     if (mask == 0x20000) {
         if (down && !(state.load() & 128)) pendingNavi = true;
         mask = 8; // Preserve the Fairy icon, but retain normal C-up look/note behavior.
-        // Modern Item Switching turns C-up into "use focused item" and moves Navi to D-pad up.
-        if (RemakeControls_IsEnabled() && !(state.load() & 128)) mask = 0x800;
     }
     if (down) { held.fetch_or(mask); pending.fetch_or(mask); }
     else held.fetch_and(~static_cast<uint32_t>(mask));
@@ -109,14 +101,14 @@ extern "C" void TouchHud_SetStick(int x, int y) {
     stickX = std::clamp(x, -85, 85); stickY = std::clamp(y, -85, 85);
 }
 extern "C" int TouchHud_SetRightStick(int x, int y) {
-    int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+    int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle);
     if (style != 1 && style != 2) { rightX = rightY = 0; return 0; }
     rightX = std::clamp(x, -85, 85); rightY = std::clamp(y, -85, 85);
     return 1;
 }
 extern "C" uint32_t TouchHud_RightStick(int8_t* x, int8_t* y) {
-    if (!active || (state.load() & 1)) return 0;
-    int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0);
+    if (!TouchHud_IsActive()) return 0;
+    int style = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle);
     if (style != 1 && style != 2) return 0;
     const auto result = TouchHud::RouteRightStick(style, (state.load() & 128) != 0,
         CVarGetInteger(CVAR_SETTING("CustomOcarina.RightStick"), 0),
@@ -129,13 +121,21 @@ extern "C" uint32_t TouchHud_RightStick(int8_t* x, int8_t* y) {
 extern "C" void TouchHud_Reset() { Reset(); active = false; }
 extern "C" void TouchHud_SetLayout(const float* values, int count, int visible, int useNaviIcon) {
     if (!visible) { active = false; return; }
-    if (values == nullptr || count != 30) { active = false; return; }
+    if (values == nullptr || count != 32) { active = false; return; }
     std::lock_guard lock(layoutMutex);
     for (int i = 0; i < 10; ++i) anchors[i] = {values[i*3], values[i*3+1], values[i*3+2]};
+    walletX = values[30];
+    walletY = values[31];
     naviUtilityIcon = useNaviIcon;
     active = true;
 }
+extern "C" void TouchHud_SetRegularHudVisible(int visible) {
+    if (regularHudVisible.exchange(visible != 0) != (visible != 0)) Reset();
+}
 #ifdef __ANDROID__
+extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_setRegularHudVisible(JNIEnv*, jobject, jboolean visible) {
+    TouchHud_SetRegularHudVisible(visible);
+}
 extern "C" JNIEXPORT jboolean JNICALL Java_com_dishii_soh_MainActivity_integratedRightStick(JNIEnv*, jobject, jint x, jint y) {
     return TouchHud_SetRightStick(x, y);
 }
@@ -157,18 +157,46 @@ extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTou
 }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchReset(JNIEnv*, jobject) { TouchHud_Reset(); }
 extern "C" JNIEXPORT void JNICALL Java_com_dishii_soh_MainActivity_integratedTouchLayout(JNIEnv* env, jobject, jfloatArray values, jboolean visible, jboolean useNaviIcon) {
-    if (!visible || !values || env->GetArrayLength(values) != 30) {
+    if (!visible || !values || env->GetArrayLength(values) != 32) {
         TouchHud_SetLayout(nullptr, 0, false, false);
         return;
     }
-    std::array<float, 30> data;
+    std::array<float, 32> data;
     env->GetFloatArrayRegion(values, 0, data.size(), data.data());
     if (env->ExceptionCheck()) { TouchHud_SetLayout(nullptr, 0, false, false); return; }
     TouchHud_SetLayout(data.data(), data.size(), visible, useNaviIcon);
 }
 #endif
+extern "C" int TouchHud_SwapCorners() {
+    if (!CVarGetInteger(CVAR_SETTING("TouchControls.SwapMinimapAndRupees"), 0) ||
+        TouchHud_RegularHudVisible() || CVarGetInteger(CVAR_SETTING("TouchControls.Disabled"), 0))
+        return false;
+    const bool classic = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0;
+    return classic ? !(state.load() & 1) : TouchHud_IsActive();
+}
+
+extern "C" void TouchHud_WalletOrigin(int16_t* x, int16_t* y) {
+    const bool classic = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0;
+    const int left = OTRGetRectDimensionFromLeftEdge(0);
+    const int width = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH) - left;
+    std::lock_guard lock(layoutMutex);
+    // Fit the icon and up to three digits between Map and the right edge, below the face buttons.
+    const float cx = classic || walletX <= 0 ? .84f : walletX;
+    const float cy = classic || walletY <= 0 ? .945f : walletY;
+    *x = left + std::clamp(int(cx * width) - 20, 0, std::max(0, width - 40));
+    *y = std::clamp(int(cy * SCREEN_HEIGHT) - 8, 16, SCREEN_HEIGHT - 18);
+}
+
+extern "C" int16_t TouchHud_MinimapShift(int16_t originalX) {
+    // Translate every layer by the same distance, including mirrored marks and compass arrows.
+    return OTRGetRectDimensionFromLeftEdge(12) - OTRGetRectDimensionFromRightEdge(originalX);
+}
+
 extern "C" int TouchHud_NaviUtilityIcon() { return TouchHud_IsActive() && naviUtilityIcon; }
-extern "C" int TouchHud_IsActive() { return active && !(state.load() & 1); }
+extern "C" int TouchHud_RegularHudVisible() {
+    return regularHudVisible;
+}
+extern "C" int TouchHud_IsActive() { return active && !TouchHud_RegularHudVisible() && !(state.load() & 1); }
 extern "C" void TouchHud_MarkContent(int slot) {
     if (TouchHud_IsActive() && slot >= 0 && slot < 10) drawnContent.fetch_or(1u << slot);
 }
@@ -186,7 +214,7 @@ extern "C" int TouchHud_ItemRect(int slot, int16_t* x, int16_t* y, int16_t* size
     return true;
 }
 extern "C" uint32_t TouchHud_Buttons() {
-    if (!active || (state.load() & 1)) { Reset(); return 0; }
+    if (!TouchHud_IsActive()) { Reset(); return 0; }
     mapPressed = pendingMap.exchange(false);
     naviPressed = pendingNavi.exchange(false);
     return TouchHud::OcarinaButtons(held.load() | pending.exchange(0), (state.load() & 128) != 0,
@@ -195,7 +223,7 @@ extern "C" uint32_t TouchHud_Buttons() {
 extern "C" int TouchHud_MapPressed() { return TouchHud_IsActive() && mapPressed.exchange(false); }
 extern "C" int TouchHud_NaviPressed() { return TouchHud_IsActive() && naviPressed.exchange(false); }
 extern "C" void TouchHud_Stick(int8_t* x, int8_t* y) {
-    if (!active || (state.load() & 1)) return;
+    if (!TouchHud_IsActive()) return;
     if (stickX != 0 || stickY != 0) { *x = stickX; *y = stickY; }
 }
 #else
@@ -206,6 +234,11 @@ extern "C" void TouchHud_SetStick(int, int) { }
 extern "C" void TouchHud_Reset() { }
 extern "C" void TouchHud_SetLayout(const float*, int, int, int) { }
 extern "C" int TouchHud_IsActive() { return 0; }
+extern "C" int TouchHud_SwapCorners() { return 0; }
+extern "C" void TouchHud_WalletOrigin(int16_t*, int16_t*) {}
+extern "C" int16_t TouchHud_MinimapShift(int16_t) { return 0; }
+extern "C" int TouchHud_RegularHudVisible() { return 0; }
+extern "C" void TouchHud_SetRegularHudVisible(int) { }
 extern "C" void TouchHud_MarkContent(int) { }
 extern "C" int TouchHud_MapPressed() { return 0; }
 extern "C" int TouchHud_NaviUtilityIcon() { return 0; }

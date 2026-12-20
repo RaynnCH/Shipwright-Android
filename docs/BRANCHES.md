@@ -8,7 +8,8 @@ Branch housekeeping notes, recorded 2026-12-16. At that point `main` was at
 
 | Branch | What it is |
 | - | - |
-| `main` | The Android port with the ReDemake features; the stable baseline |
+| `main` | linkzenic 9.3.3 Android base with RaynnCH identity; ReDemake features remain on gameplay-overhaul |
+| `update/linkzenic-9.3.3` | 9.3.3 base staging branch before promotion to main |
 | `build/gameplay-overhaul` | Gameplay, pause/touch and language work being prepared for `main` |
 | `build/hud-wwhd` | Restoration/WWHD HUD work (also ported into `build/gameplay-overhaul` without merging) |
 
