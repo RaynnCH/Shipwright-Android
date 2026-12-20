@@ -248,7 +248,7 @@ static void KaleidoScope_UpdateEquipLinkFraming(PlayState* play) {
     sEquipFramingLastFrame = play->state.frames;
 }
 
-// Equipment preview override (Glass picker): DrawPlayerWork renders Link with
+// Equipment preview override (TabbedRemake picker): DrawPlayerWork renders Link with
 // this type/value instead of the equipped one until cleared. -1 = no preview.
 static s16 sEquipPreviewType = -1;
 static s16 sEquipPreviewValue = 0;
@@ -908,14 +908,14 @@ static void KaleidoScope_DrawEquipOvalImage(PlayState* play) {
                                       EQUIP_OVAL_HH);
 }
 
-// Link oval in screen units (Glass layout). Page units map to the screen as
+// Link oval in screen units (TabbedRemake layout). Page units map to the screen as
 // sx = 160 + x * 1.03, sy = 120 - y * 1.03 (same rule as the touch hit-zones).
 // DrawPlayerWork must have run this frame; the framebuffer guard inside keeps
 // a missing render from sampling an invalid image.
 void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s32 hh) {
     // The oval vertices live in page units under the equipment page matrix
     // (scale 0.78, rotateY 1.57): screen = centre + page * 0.78 * 1.03.
-    // Glass must set that matrix itself; inheriting the previous page's
+    // TabbedRemake must set that matrix itself; inheriting the previous page's
     // matrix rendered Link giant and skewed.
     const f32 factor = 0.78f * 1.03f;
     s16 pcx = (s16)(((f32)cx - 160.0f) / factor);
@@ -926,7 +926,7 @@ void KaleidoScope_DrawLinkOvalScreen(PlayState* play, s32 cx, s32 cy, s32 hw, s3
     if (phw < 8 || phh < 8) {
         return;
     }
-    // Restore the Equipment page camera too: under the Glass camera (0,0,64)
+    // Restore the Equipment page camera too: under the TabbedRemake camera (0,0,64)
     // the oval projected ~3.25x and Link rendered giant/cropped.
     KaleidoScope_SetView(&play->pauseCtx, 64.0f, 0.0f, 0.0f);
     OPEN_DISPS(play->state.gfxCtx);
@@ -979,7 +979,7 @@ u16 KaleidoScope_EquipCursorItemForSlot(PlayState* play, s16 slot) {
 
 // Commits equipping an equipment slot (sword/shield/tunic/boots), including
 // the EquipmentCanBeRemoved toggles. Callable from the old page and from
-// Glass; on success the equip timer (unk_1E4 == 7) is armed like before.
+// TabbedRemake; on success the equip timer (unk_1E4 == 7) is armed like before.
 bool KaleidoScope_EquipCommitSlot(PlayState* play, s16 slot) {
     PauseContext* pauseCtx = &play->pauseCtx;
     s16 row = slot >> 2;
@@ -1067,7 +1067,7 @@ bool KaleidoScope_EquipCommitSlot(PlayState* play, s16 slot) {
 }
 
 // Advances the equip timer armed by KaleidoScope_EquipCommitSlot. The old page
-// ticks it inside its draw; Glass ticks it from its input update instead.
+// ticks it inside its draw; TabbedRemake ticks it from its input update instead.
 void KaleidoScope_EquipTimerTick(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
 

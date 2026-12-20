@@ -74,10 +74,10 @@ void PauseMapMark_Draw(PlayState* play);
 
 // Native map interface (z_kaleido_map_PAL.c): current-position pin/name,
 // zoom/pan, destination marker and area/floor list for Tabbed (mode 0) and
-// Glass (mode 1). Transform feeds the map matrix call sites; Update owns
+// TabbedRemake (mode 1). Transform feeds the map matrix call sites; Update owns
 // gamepad C-buttons/A and stick/D-pad pan while zoomed; Pointer consumes
 // tap/drag/pinch on the map UI; returns 0 for events that belong to the
-// tab bar / sidebar / Glass rail handlers, 1 when consumed, 2/3 for a
+// tab bar / sidebar / TabbedRemake rail handlers, 1 when consumed, 2/3 for a
 // zoom-1 horizontal tab swipe (left/right).
 void KaleidoScope_MapViewSetDungeon(bool dungeon);
 void KaleidoScope_MapViewTransform(f32* scale, f32* transY, f32* transZ);
@@ -91,17 +91,17 @@ void KaleidoScope_MapViewCloseList(void);
 
 void KaleidoScope_UpdateCursorSize(PauseContext* pauseCtx);
 bool KaleidoScope_PauseVtxUsable(const void* vtx);
-bool KaleidoScope_GlassMapTapStep(PlayState* play, s32 dirX, s32 dirY);
+bool KaleidoScope_TabbedRemakeMapTapStep(PlayState* play, s32 dirX, s32 dirY);
 
 void KaleidoScope_ResetItemCycling();
 void KaleidoScope_HandleItemCycles(PlayState* play);
 void KaleidoScope_SetView(PauseContext* pauseCtx, f32 x, f32 y, f32 z);
 void KaleidoScope_SwitchPage(PauseContext* pauseCtx, u8 pt);
 
-// Shared screen-space helpers for the standalone Glass pause (z_kaleido_glass.c).
+// Shared screen-space helpers for the standalone TabbedRemake pause (z_kaleido_tabbed_remake.c).
 // All of these draw colour fills, polygon shapes, the tab font or verified item
-// icons only; the IA8 quest disc texture is never used by Glass.
-bool KaleidoScope_GlassEnabled(void);
+// icons only; the IA8 quest disc texture is never used by TabbedRemake.
+bool KaleidoScope_TabbedRemakeEnabled(void);
 bool KaleidoScope_TabbedSavePanelActive(PlayState* play);
 bool KaleidoScope_SavePanelConfirm(PlayState* play, s32 index);
 void KaleidoScope_TabBarFill(PlayState* play, s32 left, s32 top, s32 right, s32 bottom, u8 r, u8 g, u8 b, u8 a);
@@ -112,22 +112,22 @@ void KaleidoScope_FontDrawCentered(PlayState* play, const char* str, s32 cxq, s3
 s32 KaleidoScope_FontDrawWrapped(PlayState* play, const char* str, s32 cxq, s32 y, s32 lineH, s32 maxWq, s32 sc,
                                  u8 r, u8 g, u8 b, u8 a);
 void KaleidoScope_DrawDiamond(PlayState* play, s32 cx, s32 cy, s32 r, u8 cr, u8 cg, u8 cb, u8 a);
-void KaleidoScope_GlassDrawBackdrop(PlayState* play, u8 alpha);
-const char* KaleidoScope_GlassLabel(s32 index);
+void KaleidoScope_TabbedRemakeDrawBackdrop(PlayState* play, u8 alpha);
 bool KaleidoScope_GetItemText(u16 item, const char** name, const char** desc, const char** magic);
 bool KaleidoScope_GetItemQty(u16 item, s32* qty, s32* maxQty);
 bool KaleidoScope_GetQuestSlotText(s16 slot, const char** name, const char** desc);
 bool KaleidoScope_IsQuestSlotOwned(s16 slot);
-void KaleidoScope_GlassDrawMapContent(PlayState* play, f32 shiftX);
+void KaleidoScope_TabbedRemakeDrawMapContent(PlayState* play, f32 shiftX);
 void KaleidoScope_MapSidebarOpenSavePrompt(PlayState* play);
 void KaleidoScope_MapSidebarLoadSlot(PlayState* play, s32 slot);
 bool KaleidoScope_MapSidebarSlotUsable(s32 slot);
 
-// Standalone Glass pause (z_kaleido_glass.c)
-void KaleidoScope_GlassDraw(PlayState* play);
-void KaleidoScope_GlassUpdateInput(PlayState* play);
-void KaleidoScope_GlassTouchUpdate(PlayState* play);
-bool KaleidoScope_GlassBlocksPageToggle(void);
-bool KaleidoScope_GlassMapInputActive(void);
+// Standalone TabbedRemake pause (z_kaleido_tabbed_remake.c)
+void KaleidoScope_TabbedRemakeDraw(PlayState* play);
+void KaleidoScope_TabbedRemakeUpdateInput(PlayState* play);
+void KaleidoScope_TabbedRemakeTouchUpdate(PlayState* play);
+bool KaleidoScope_TabbedRemakeBlocksPageToggle(void);
+bool KaleidoScope_TabbedRemakeMapInputActive(void);
+void KaleidoScope_TabbedRemakeCycleTab(PlayState* play, s32 dir);
 
 #endif

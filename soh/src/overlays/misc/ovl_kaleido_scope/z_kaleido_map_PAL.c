@@ -85,7 +85,7 @@ void KaleidoScope_DrawDungeonMap(PlayState* play, GraphicsContext* gfxCtx) {
     u16 rgba16;
 
     // Cold first Map open after loading: the frame-arena vertices may not
-    // exist yet (Glass skips InitVertices, Tabbed opening draws the final
+    // exist yet (TabbedRemake skips InitVertices, Tabbed opening draws the final
     // page during the fade) and mapIndex indexes dungeonItems[20]. Drawing
     // nothing for one frame beats dereferencing a stale/NULL vertex array
     // or reading past the dungeon tables.
@@ -928,7 +928,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// MapView: native map interface shared by the Tabbed and Glass pause Map pages.
+// MapView: native map interface shared by the Tabbed and TabbedRemake pause Map pages.
 //
 // The vanilla map only steps a cursor between 12 world points (or dungeon
 // floors) with the stick. MapView adds what a native game map has: a clear
@@ -939,9 +939,9 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 //
 // Pins are drawn in map (vertex) space inside DrawWorldMap/DrawDungeonMap, so
 // they stay glued to the map under the zoom/pan matrix. The buttons, list and
-// info strip are screen-space (TabBarFill + tab font, same helpers as Glass).
+// info strip are screen-space (TabBarFill + tab font, same helpers as TabbedRemake).
 // Zoom/pan itself is applied by the two matrix call sites (Tabbed PAUSE_MAP
-// page and GlassDrawMapContent) through KaleidoScope_MapViewTransform; the
+// page and TabbedRemakeDrawMapContent) through KaleidoScope_MapViewTransform; the
 // inactive-page preview and the opening/closing states always use identity.
 //
 // Screen<->map conversion for taps uses the empirical page projection the
@@ -954,7 +954,7 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
 #define MAPVIEW_K 1.03f              // screen units per map vertex unit at zoom 1
 #define MAPVIEW_CENTER_X_TABBED 244.0f // page centre 160 + sidebar shift (64 translate units)
-#define MAPVIEW_CENTER_X_GLASS 160.0f
+#define MAPVIEW_CENTER_X_TABBED_REMAKE 160.0f
 #define MAPVIEW_CENTER_Y 120.0f
 #define MAPVIEW_ZOOM_MIN 1.0f
 #define MAPVIEW_ZOOM_MAX 3.0f
@@ -1068,7 +1068,7 @@ static void MapViewSfx(u16 sfxId) {
 }
 
 static f32 MapViewCenterX(s32 mode) {
-    return (mode == 1) ? MAPVIEW_CENTER_X_GLASS : MAPVIEW_CENTER_X_TABBED;
+    return (mode == 1) ? MAPVIEW_CENTER_X_TABBED_REMAKE : MAPVIEW_CENTER_X_TABBED;
 }
 
 // Map-space centre the zoom scales around (world image centre / dungeon
@@ -1332,7 +1332,7 @@ static void MapViewCenterOnLink(s32 mode) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Overlay geometry: one source for drawing and hit-testing (screen units).
-// mode 0 = Tabbed (sidebar on the left, tab bar on top), 1 = Glass (content
+// mode 0 = Tabbed (sidebar on the left, tab bar on top), 1 = TabbedRemake (content
 // frame). Buttons sit in a column at the right edge; the area list replaces
 // them while open; the info strip runs along the bottom of the map area.
 // ---------------------------------------------------------------------------------------------------------------
@@ -1989,14 +1989,14 @@ void KaleidoScope_MapViewDrawDungeonPins(PlayState* play, GraphicsContext* gfxCt
 // Gamepad: C-up/C-down zoom, C-left area list, C-right centre on Link,
 // A/OK marker at the selected place, stick/D-pad pan while zoomed (the
 // vanilla cursor stepping keeps the stick at zoom 1 and the D-pad when
-// DPadOnPause is on at zoom 1). Runs before Glass/Touch input in
+// DPadOnPause is on at zoom 1). Runs before TabbedRemake/Touch input in
 // KaleidoScope_Update so an open list owns B (close) instead of the save
 // prompt, and consumed presses never reach the map draw's cursor stepping.
 // ---------------------------------------------------------------------------------------------------------------
 void KaleidoScope_MapViewUpdate(PlayState* play) {
     PauseContext* pauseCtx = &play->pauseCtx;
     Input* input = &play->state.input[0];
-    s32 mode = KaleidoScope_GlassEnabled() ? 1 : 0;
+    s32 mode = KaleidoScope_TabbedRemakeEnabled() ? 1 : 0;
     bool focus;
 
     if (pauseCtx->state != 6 && pauseCtx->state != 7) {
@@ -2009,11 +2009,11 @@ void KaleidoScope_MapViewUpdate(PlayState* play) {
         QuestLog_IsOpen() || (TouchHud_GetState() & 1) != 0) {
         return;
     }
-    // Focus is on the map itself, not the Tabbed sidebar / Glass rail, bar
+    // Focus is on the map itself, not the Tabbed sidebar / TabbedRemake rail, bar
     // or panel (those keep their own stick/D-pad/A/B meanings).
-    focus = (mode == 1) ? KaleidoScope_GlassMapInputActive() : (pauseCtx->cursorSpecialPos == 0);
+    focus = (mode == 1) ? KaleidoScope_TabbedRemakeMapInputActive() : (pauseCtx->cursorSpecialPos == 0);
     if (mode == 1 && !focus && !sMapViewListOpen) {
-        // Glass rail/bar/panel own C-buttons there (item assignment schemes
+        // TabbedRemake rail/bar/panel own C-buttons there (item assignment schemes
         // read them); Tabbed sidebar focus has no C-button meaning, so zoom
         // stays available from it below.
         return;
@@ -2123,7 +2123,7 @@ void KaleidoScope_MapViewUpdate(PlayState* play) {
 // Touch: one/two-pointer gesture on the Map page. Tap a button, list row or
 // the map itself (place/select/clear marker); drag pans while zoomed;
 // pinch zooms around the centroid. Events outside the map UI (tab bar,
-// sidebar, Glass rail/hints) are not consumed, so the existing Tabbed/Glass
+// sidebar, TabbedRemake rail/hints) are not consumed, so the existing Tabbed/TabbedRemake
 // gesture handling (tab swipe, sidebar taps, Back/OK) keeps working.
 // Returns true when the event was consumed.
 // ---------------------------------------------------------------------------------------------------------------
@@ -2142,7 +2142,7 @@ static bool MapViewInRect(f32 x, f32 y, s32 x0, s32 y0, s32 x1, s32 y1) {
 }
 
 // Is this point on MapView's own UI or the map area (vs tab bar / sidebar /
-// Glass rail and hints, which belong to the existing handlers)?
+// TabbedRemake rail and hints, which belong to the existing handlers)?
 static bool MapViewOwnsPoint(s32 mode, f32 x, f32 y) {
     s32 left = OTRGetRectDimensionFromLeftEdge(0);
     s32 right = OTRGetRectDimensionFromRightEdge(SCREEN_WIDTH);
@@ -2153,7 +2153,7 @@ static bool MapViewOwnsPoint(s32 mode, f32 x, f32 y) {
         return true; // tap outside closes, tap inside selects: both ours
     }
     if (mode == 1) {
-        // Glass content frame, minus the A/B hints row below it.
+        // TabbedRemake content frame, minus the A/B hints row below it.
         return x >= left + 12 && x < right - 12 && y >= 38 && y < 204;
     }
     // Tabbed: right of the sidebar, below the tab bar.
@@ -2417,7 +2417,7 @@ s32 KaleidoScope_MapViewPointer(PlayState* play, s32 mode, f32 x, f32 y, s32 pha
                 (dx >= 40.0f || dx <= -40.0f) && (dx >= 2.0f * dy || dx <= -2.0f * dy) &&
                 (dx >= -2.0f * dy || dx <= 2.0f * dy)) {
                 // Tab swipe from the map at zoom 1, same thresholds as the
-                // Tabbed/Glass gesture handlers.
+                // Tabbed/TabbedRemake gesture handlers.
                 if ((dx < 0.0f ? -dx : dx) >= 2.0f * (dy < 0.0f ? -dy : dy)) {
                     return (dx < 0.0f) ? 2 : 3;
                 }

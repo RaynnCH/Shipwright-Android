@@ -135,7 +135,7 @@ void KaleidoScope_DrawAmmoCount(PauseContext* pauseCtx, GraphicsContext* gfxCtx,
 
 void KaleidoScope_SetCursorVtx(PauseContext* pauseCtx, u16 index, Vtx* vtx) {
     if (!KaleidoScope_PauseVtxUsable(pauseCtx->cursorVtx) || !KaleidoScope_PauseVtxUsable(vtx) || index >= 512) {
-        return; // no InitVertices this frame (Glass) or a stale slot index
+        return; // no InitVertices this frame (TabbedRemake) or a stale slot index
     }
     pauseCtx->cursorVtx[0].v.ob[0] = vtx[index].v.ob[0];
     pauseCtx->cursorVtx[0].v.ob[1] = vtx[index].v.ob[1];
@@ -1060,7 +1060,7 @@ void KaleidoScope_DrawItemSelect(PlayState* play) {
 
 void KaleidoScope_SetupItemEquip(PlayState* play, u16 item, u16 slot, s16 animX, s16 animY) {
     // Legacy entry: the target still comes from the pressed button, through the
-    // same logical-target mapping the chips and Glass use explicitly.
+    // same logical-target mapping the chips and TabbedRemake use explicitly.
     Input* input = &play->state.input[0];
     bool dpadAssign = (RemakeControls_DpadEquipsActive() || ControllerHud_DpadEquipsEnabled()) &&
                       (!CVarGetInteger(CVAR_SETTING("DPadOnPause"), 0) || CHECK_BTN_ALL(input->cur.button, BTN_CUP));
