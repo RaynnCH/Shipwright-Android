@@ -26,6 +26,8 @@
 #include <ship/Context.h>
 #ifdef __ANDROID__
 #include <ship/port/mobile/MobileImpl.h>
+#include <SDL2/SDL.h>
+#include <jni.h>
 static bool sAimingThisFrame = false;
 static bool sWasAimingLastFrame = false;
 static int sAimingGraceFrames = 0;
@@ -33,10 +35,6 @@ static int sAimingGraceFrames = 0;
 #include <ship/resource/File.h>
 #include <ship/window/Window.h>
 #include <soh/GameVersions.h>
-#ifdef __ANDROID__
-#include "soh/Android/AdaptiveResolution.h"
-#include <cmath>
-#endif
 
 #include "Enhancements/gameconsole.h"
 #ifdef _WIN32
@@ -330,8 +328,6 @@ OTRGlobals::OTRGlobals() {
         BTN_CUSTOM_OCARINA_PITCH_UP,
         BTN_CUSTOM_OCARINA_PITCH_DOWN,
         BTN_CUSTOM_JUMP,
-        BTN_CUSTOM_SPRINT,
-        BTN_CUSTOM_MAP,
     }));
     context->InitControlDeck(controlDeck);
 #if defined(__IOS__) && !defined(__TVOS__)
@@ -893,8 +889,9 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                 }
                 lastExtractFailed = extractFailed;
                 if (extractFailed) {
-                    SohGui::RegisterPopup("Extraction Failed",
-                                          "The ROM could not be extracted. Check the log for details.", "OK", "");
+                    const std::string details = extract.GetExtractionError();
+                    SPDLOG_ERROR("Extraction Failed: {}", details);
+                    SohGui::RegisterPopup("Extraction Failed", details, "OK", "");
                     extractFailed = false;
                 }
                 extractionTask.reset();
@@ -1687,6 +1684,23 @@ extern "C" void InitOTR(int argc, char* argv[]) {
 #endif
     OTRGlobals::Instance = new OTRGlobals();
     OTRGlobals::Instance->RunExtract(argc, argv);
+#ifdef __ANDROID__
+    // Both Android overlays must yield to the entire boot flow, not just individual popups.
+    if (auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv())) {
+        if (auto activity = static_cast<jobject>(SDL_AndroidGetActivity())) {
+            jclass cls = env->GetObjectClass(activity);
+            if (auto ready = env->GetMethodID(cls, "onExtractionFinished", "()V")) {
+                env->CallVoidMethod(activity, ready);
+            }
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                SPDLOG_ERROR("Failed to enable Android touch controls after extraction");
+            }
+            env->DeleteLocalRef(cls);
+            env->DeleteLocalRef(activity);
+        }
+    }
+#endif
 
     OTRGlobals::Instance->Initialize();
     CustomMessageManager::Instance = new CustomMessageManager();
@@ -1941,33 +1955,6 @@ extern "C" void Graph_StartFrame() {
 #endif
 }
 
-#ifdef __ANDROID__
-namespace {
-SohAndroid::AdaptiveResolutionController gAdaptiveResolutionController;
-
-void UpdateAndroidAdaptiveResolution() {
-    auto window = Ship::Context::GetRawInstance()->GetWindow();
-    const uint32_t targetFps = OTRGlobals::Instance->GetInterpolationFPS();
-    const float configuredScale = CVarGetFloat(CVAR_INTERNAL_RESOLUTION, 1.0f);
-    const bool enabled = CVarGetInteger(CVAR_SETTING("AdaptiveResolution"), 1) &&
-                         !CVarGetInteger(CVAR_PREFIX_ADVANCED_RESOLUTION ".Enabled", 0) &&
-                         !CVarGetInteger(CVAR_LOW_RES_MODE, 0) && !GfxDebuggerIsDebugging();
-    const int sceneId = gPlayState != nullptr ? gPlayState->sceneNum : -1;
-    const float effectiveScale = gAdaptiveResolutionController.Update(configuredScale, ImGui::GetIO().DeltaTime,
-                                                                      targetFps, enabled, sceneId);
-    static float sAppliedScale = -1.0f;
-    if (std::fabs(effectiveScale - sAppliedScale) > 0.0001f) {
-        if (sAppliedScale >= 0.0f || std::fabs(effectiveScale - configuredScale) > 0.0001f) {
-            window->SetResolutionMultiplier(effectiveScale);
-            SPDLOG_INFO("Android adaptive internal resolution: {:.0f}% ({} FPS target)", effectiveScale * 100.0f,
-                        targetFps);
-        }
-        sAppliedScale = effectiveScale;
-    }
-}
-} // namespace
-#endif
-
 // Interpolated frames of a tick are evenly spaced numerators time+step, time+2*step, ... over denom.
 void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(OTRGlobals::Instance->context->GetWindow());
@@ -1990,14 +1977,7 @@ void RunCommands(Gfx* Commands, int time, int step, int denom, int count) {
         std::unordered_map<Mtx*, MtxF> mtx_replacements =
             (time == denom) ? std::unordered_map<Mtx*, MtxF>() : FrameInterpolation_Interpolate((float)time / denom);
         intp->mInterpolationT = (float)time / denom;
-        const bool rendered = wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
-#ifdef __ANDROID__
-        if (rendered) {
-            UpdateAndroidAdaptiveResolution();
-        }
-#else
-        (void)rendered;
-#endif
+        wnd->DrawAndRunGraphicsCommands(Commands, mtx_replacements);
         intp->mInterpolationIndex++;
     }
     ImGui::PopStyleColor();

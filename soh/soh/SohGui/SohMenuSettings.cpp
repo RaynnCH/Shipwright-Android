@@ -11,6 +11,7 @@
 #include <ship/Context.h>
 #include <algorithm>
 #include "soh/Enhancements/controls/TouchHudBindings.h"
+#include "soh/Enhancements/controls/ControllerHud.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #include <SDL2/SDL.h>
@@ -135,21 +136,15 @@ static void SetMobileIntegratedTouch() {
     jclass type = env->GetObjectClass(activity);
     jmethodID method = env->GetMethodID(type, "setIntegratedTouchFromNative", "(IFFZZ)V");
     if (method) env->CallVoidMethod(activity, method,
-        std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 0, 3),
+        std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle), 0, 3),
         CVarGetFloat(CVAR_SETTING("TouchControls.Scale"), 1),
         CVarGetFloat(CVAR_SETTING("TouchControls.Opacity"), .55f),
         static_cast<jboolean>(CVarGetInteger(CVAR_SETTING("TouchControls.TransparentSticks"), 0) != 0),
         static_cast<jboolean>(CVarGetInteger(CVAR_SETTING("TouchControls.FloatingRightStick"), 1) != 0));
     if (env->ExceptionCheck()) env->ExceptionClear();
-    jmethodID swipeMethod = env->GetMethodID(type, "setTouchSwipeLookFromNative", "(ZFZ)V");
-    if (swipeMethod) env->CallVoidMethod(activity, swipeMethod,
-        static_cast<jboolean>(CVarGetInteger(CVAR_SETTING("TouchControls.SwipeLook"), 1) != 0),
-        CVarGetFloat(CVAR_SETTING("TouchControls.SwipeLookSensitivity"), 1.0f),
-        static_cast<jboolean>(CVarGetInteger(CVAR_SETTING("TouchControls.SwipeLookInvertY"), 0) != 0));
-    if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(type); env->DeleteLocalRef(activity);
 #else
-    SOHiOS_ConfigureIntegratedTouch(CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0),
+    SOHiOS_ConfigureIntegratedTouch(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle),
         CVarGetFloat(CVAR_SETTING("TouchControls.Scale"),1),CVarGetFloat(CVAR_SETTING("TouchControls.Opacity"),.55f),
         CVarGetInteger(CVAR_SETTING("TouchControls.FloatingLeftStick"),1),
         CVarGetInteger(CVAR_SETTING("TouchControls.FloatingRightStick"),1),
@@ -695,15 +690,6 @@ void SohMenu::AddMenuSettings() {
                 .Min(0.5f)
                 .Max(2.0f));
 #ifndef __WIIU__
-#ifdef __ANDROID__
-    AddWidget(path, "Adaptive Internal Resolution", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_SETTING("AdaptiveResolution"))
-        .RaceDisable(false)
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Lowers the render resolution only after sustained missed refresh intervals, and keeps the lower "
-            "scale only when it measurably improves frame time. Your configured Internal Resolution is restored "
-            "when you change scene. Needs a 30+ FPS target and is disabled while Advanced Resolution is on."));
-#endif
     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_MSAA_VALUE)
         .RaceDisable(false)
@@ -777,41 +763,6 @@ void SohMenu::AddMenuSettings() {
     path.sidebarName = "Controls";
     path.column = SECTION_COLUMN_1;
     AddSidebarEntry("Settings", "Controls", 2);
-    static const std::map<int32_t, const char*> buttonIconStyles = { { 0, "Original (N64)" },
-                                                                    { 1, "Xbox" },
-                                                                    { 2, "PlayStation" },
-                                                                    { 3, "Switch" },
-                                                                    { 4, "ReDemake" } };
-    AddWidget(path, "Button Icon Style", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("RemakeHudStyle"))
-        .RaceDisable(false)
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(buttonIconStyles).Tooltip(
-            "Changes the button pictures in the game: the attack and action circles on the HUD, the button icons "
-            "in dialogs, the ocarina notes and the corner item names. Xbox, PlayStation and Switch use that "
-            "controller's symbols and colours. ReDemake uses light keys with dark letters. Face buttons always "
-            "match the gamepad button that is really bound; Original keeps the N64 look."));
-    static const std::map<int32_t, const char*> redemakeIconLayouts = { { 0, "Default" }, { 1, "Xbox" }, { 2, "PlayStation" }, { 3, "Switch" } };
-    AddWidget(path, "ReDemake Icon Layout", WIDGET_CVAR_COMBOBOX)
-        .CVar(CVAR_ENHANCEMENT("RemakeHudLayout"))
-        .RaceDisable(false)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_ENHANCEMENT("RemakeHudStyle"), 0) != 4; })
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(redemakeIconLayouts).Tooltip(
-            "Only for the ReDemake icon style. Default uses ReDemake's light keys with Xbox letters. Xbox uses the "
-            "Xbox colours and letters, PlayStation uses cross / circle / square / triangle, Switch uses the Switch "
-            "letters. In all of them X (Square) attacks and Y (Triangle) jumps."));
-    AddWidget(path, "Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_ENHANCEMENT("ManualJump"))
-        .Options(CheckboxOptions().Tooltip("Experimental: enable grounded jumps with your Jump binding. Disabled by "
-                                          "default and during race lockout. Configure the button in Manual Jump Bindings."));
-    AddWidget(path, "Manual Jump Bindings", WIDGET_BUTTON)
-        .Callback([](WidgetInfo& info) {
-            auto window = std::dynamic_pointer_cast<SohInputEditorWindow>(
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->GetGuiWindow("Configure Controller"));
-            if (window != nullptr) {
-                window->OpenManualJumpMenu();
-            }
-        })
-        .Options(ButtonOptions().Size(Sizes::Inline));
     AddWidget(path, "Clear Devices", WIDGET_BUTTON)
         .Callback([](WidgetInfo& info) {
             SohGui::mModalWindow->RegisterPopup(
@@ -835,6 +786,12 @@ void SohMenu::AddMenuSettings() {
         .HideInSearch(true)
         .Options(WindowButtonOptions().Tooltip("Enables the separate Bindings Window."));
 
+    path.sidebarName = "Controller HUD";
+    path.column = SECTION_COLUMN_1;
+    AddSidebarEntry("Settings", path.sidebarName, 1);
+    AddWidget(path, "Controller HUD Settings", WIDGET_CUSTOM)
+        .CustomFunction([](WidgetInfo&) { DrawControllerHudOptions(); });
+
 #if defined(__ANDROID__) || (defined(__IOS__) && !defined(__TVOS__))
     // Touch Controls
     path.sidebarName = "Touch Controls";
@@ -844,24 +801,24 @@ void SohMenu::AddMenuSettings() {
         .CVar(CVAR_SETTING("TouchControls.Style"))
         .RaceDisable(false)
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
-        .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchStyleMap).Tooltip(
+        .Options(ComboboxOptions().DefaultIndex(TouchHud::DefaultStyle).ComboMap(touchStyleMap).Tooltip(
             "Classic preserves the existing controls and HUD. Integrated presets place live item icons on the touch buttons."));
     AddWidget(path, "Edit Integrated Touch Layout", WIDGET_BUTTON)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { EditMobileIntegratedTouch(); });
     AddWidget(path, "Size", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_SETTING("TouchControls.Scale"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(FloatSliderOptions().Min(.75f).Max(1.5f).DefaultValue(1).IsPercentage());
     AddWidget(path, "Opacity", WIDGET_CVAR_SLIDER_FLOAT)
         .CVar(CVAR_SETTING("TouchControls.Opacity"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .RaceDisable(false).Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(FloatSliderOptions().Min(.15f).Max(1).DefaultValue(.55f).IsPercentage());
     AddWidget(path, "Touch Face Buttons", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.FaceButtonLayout"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) != 0; })
         .RaceDisable(false)
         .Callback([](WidgetInfo& info) {
             SetMobileTouchFaceButtonLayout(
@@ -894,57 +851,12 @@ void SohMenu::AddMenuSettings() {
         .Options(CheckboxOptions().DefaultValue(true).Tooltip(
             "Sets the right camera stick's origin where you touch inside its area. "
             "When disabled, its origin is fixed. Independent of Floating Left Stick."));
-    AddWidget(path, "Modern-Xbox Preset", WIDGET_BUTTON)
-        .Callback([](WidgetInfo&) {
-            // Xbox layout of Modern Item Switching on the Modern touch style. Order of keys:
-            // a, b, cl, cd, cr, cu, z, l, r, du, dd, dl, dr, start, fairy, map
-            static const int xbox[TouchHud::BindingCount] = {
-                TouchHud::ActionA,    // a      A: actions, hold after a roll to sprint
-                TouchHud::ItemDown,   // b      X: jump (like the original ReDemake gamepad layout)
-                TouchHud::ItemLeft,   // cl     LB: hold for quick select items
-                TouchHud::SwordB,     // cd     Y: attack
-                TouchHud::ItemRight,  // cr     picks the next item while quick select is open
-                TouchHud::FirstPerson,// cu     RT: use the selected item
-                TouchHud::Target,     // z      LT: target
-                TouchHud::ExtraL,     // l      B: put away
-                TouchHud::Shield,     // r      RB: shield
-                TouchHud::DpadUp,     // du     talk to Navi
-                TouchHud::DpadDown,   // dd     free item slot (boots)
-                TouchHud::DpadLeft,   // dl     free slot / previous item in quick select
-                TouchHud::DpadRight,  // dr     free slot (ocarina) / next item in quick select
-                TouchHud::Pause,      // start  open menu
-                TouchHud::Disabled,   // fairy
-                TouchHud::ToggleMap,  // map    open map
-            };
-            for (int i = 0; i < TouchHud::BindingCount; ++i) CVarSetInteger(TouchHud::BindingCvar(3, i), xbox[i]);
-            CVarSetInteger(CVAR_SETTING("TouchControls.Style"), 3);
-            CVarSetInteger(CVAR_ENHANCEMENT("RemakeControls"), 1);
-            CVarSetInteger(CVAR_ENHANCEMENT("Sprint"), 1);
-            CVarSetInteger(CVAR_ENHANCEMENT("SprintMode"), 2);
-            CVarSetInteger(CVAR_SETTING("FreeLook.Enabled"), 1);
-            SetMobileIntegratedTouch();
-        })
-        .Options(ButtonOptions().Size(Sizes::Inline).Tooltip(
-            "Sets the Modern touch style to the Xbox layout of Modern Item Switching: LB held opens quick select "
-            "(D-pad left/right or the left stick picks), RT uses the item, Y attacks, X jumps, B puts away, A "
-            "acts and rolls (hold after a roll to sprint). Also turns on Modern Item Switching, Sprint and Free Look."));
-    AddWidget(path, "Swipe To Look", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_SETTING("TouchControls.SwipeLook"))
+    AddWidget(path, "Swap Minimap and Rupees", WIDGET_CVAR_CHECKBOX)
+        .CVar(CVAR_SETTING("TouchControls.SwapMinimapAndRupees"))
         .RaceDisable(false)
-        .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
-        .Options(CheckboxOptions().DefaultValue(true).Tooltip(
-            "Drag a finger on an empty part of the screen to turn the camera, without using the right stick. "
-            "Requires Free Look (or the GameCube stick camera) to be enabled."));
-    AddWidget(path, "Swipe Look Sensitivity", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_SETTING("TouchControls.SwipeLookSensitivity"))
-        .RaceDisable(false)
-        .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
-        .Options(FloatSliderOptions().Min(0.25f).Max(3.0f).DefaultValue(1.0f).Step(0.05f).Format("%.2fx"));
-    AddWidget(path, "Swipe Look Invert Y", WIDGET_CVAR_CHECKBOX)
-        .CVar(CVAR_SETTING("TouchControls.SwipeLookInvertY"))
-        .RaceDisable(false)
-        .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
-        .Options(CheckboxOptions().Tooltip("Inverts the vertical direction of Swipe To Look."));
+        .Options(CheckboxOptions().DefaultValue(false).Tooltip(
+            "Moves the minimap to the left and rupees to the right while touch controls are visible. "
+            "Hide touch controls to restore your usual HUD positions."));
     AddWidget(path, "Disable Touch Controls", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_SETTING("TouchControls.Disabled"))
         .RaceDisable(false)
@@ -968,18 +880,18 @@ void SohMenu::AddMenuSettings() {
 
     path.column = SECTION_COLUMN_2;
     AddWidget(path, "Touch Button Assignments", WIDGET_SEPARATOR_TEXT)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; });
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; });
     static const std::map<int32_t,const char*> touchCStickModes = {{0,"C-buttons"},{1,"Camera"}};
     AddWidget(path,"C-stick Mode",WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.GameCubeStickCamera"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != 2; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) != 2; })
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchCStickModes).Tooltip(
             "C-buttons or camera, never both. Camera requires Free Camera in Controls. "
             "During ocarina play, follows Right Stick Ocarina Playback."));
     AddWidget(path, "Enable Manual Jump (Experimental)", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJump"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .Callback([](WidgetInfo&) { SetMobileIntegratedTouch(); })
         .Options(CheckboxOptions().Tooltip(
             "The existing Manual Jump enhancement. Enables grounded jumps and disables automatic ledge jumps. "
@@ -992,7 +904,7 @@ void SohMenu::AddMenuSettings() {
     for (int style=1; style<=3; ++style) {
         AddWidget(path,"Jump Button##TouchJump"+std::to_string(style),WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::JumpCvar(style))
-            .PreFunc([style](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != style; })
+            .PreFunc([style](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) != style; })
             .RaceDisable(false)
             .Callback([](WidgetInfo&) {
                 SetMobileIntegratedTouch();
@@ -1003,38 +915,17 @@ void SohMenu::AddMenuSettings() {
                 "Off restores its saved assignment. If this button was Navi, Navi returns to the Fairy/C-up control. "
                 "Physical controller bindings are unchanged."));
     }
-    static const std::map<int32_t,const char*> touchSprintButtons[3] = {
-        {{0,"Off"},{1,"C-left"},{2,"C-down"},{3,"C-right"},{4,"L"},{5,"R"}},
-        {{0,"Off"},{1,"X"},{2,"Y"},{3,"Z"},{4,"L"},{5,"R"}},
-        {{0,"Off"},{1,"X"},{2,"Y"},{3,"ZR"},{4,"L"},{5,"R"}}
-    };
-    for (int style=1; style<=3; ++style) {
-        AddWidget(path,"Sprint Button##TouchSprint"+std::to_string(style),WIDGET_CVAR_COMBOBOX)
-            .CVar(TouchHud::SprintCvar(style))
-            .PreFunc([style](WidgetInfo& info) {
-                info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) != style ||
-                                !CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0);
-            })
-            .RaceDisable(false)
-            .Callback([](WidgetInfo&) {
-                SetMobileIntegratedTouch();
-                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
-            })
-            .Options(ComboboxOptions().DefaultIndex(0).ComboMap(touchSprintButtons[style-1]).Tooltip(
-                "Touch button used for Sprint (turn Sprint on and pick how it works under ReDemake > Sprint). It replaces that button's item assignment (Off restores it) and is "
-                "not used if Manual Jump already uses the same button. Physical controller bindings are unchanged."));
-    }
     static const std::map<int32_t,const char*> touchVaultModes = {{0,"Automatic"},{1,"Manual"}};
     AddWidget(path,"Vaulting Mode",WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("ManualJumpVaultMode"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"),0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .Options(ComboboxOptions().DefaultIndex(1).ComboMap(touchVaultModes).Tooltip(
             "The shared Manual Jump gameplay option: Automatic keeps native vaults and short step-ups. "
             "Manual requires Jump while moving into these obstacles, with a 180 ms buffer. "
             "Tall climbs and A-button climbing remain unchanged. Manual Jump must be enabled."));
     AddWidget(path, "Navi Button", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("TouchControls.GameCubeNaviLocation"))
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != 2; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) != 2; })
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
             int location = CVarGetInteger(CVAR_SETTING("TouchControls.GameCubeNaviLocation"), 0);
@@ -1064,7 +955,7 @@ void SohMenu::AddMenuSettings() {
         AddWidget(path, std::string(labels[style-1][i]) + "##TouchBinding" + std::to_string(style) + "_" + TouchHud::Keys[i], WIDGET_CVAR_COMBOBOX)
             .CVar(TouchHud::BindingCvar(style, i))
             .PreFunc([style, i](WidgetInfo& info) {
-                info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) != style ||
+                info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) != style ||
                     (i == 14 && style != 2) ||
                     (i == 15 && style == 1 && !CVarGetInteger(CVAR_CHEAT("MoonJumpOnL"),0));
                 bool jumpOverride = CVarGetInteger(CVAR_ENHANCEMENT("ManualJump"),0) &&
@@ -1091,14 +982,13 @@ void SohMenu::AddMenuSettings() {
                 "check Settings > General > Reset Button Combination before assigning it."));
     }
     AddWidget(path, "Restore Default Assignments", WIDGET_BUTTON)
-        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0; })
+        .PreFunc([](WidgetInfo& info) { info.isHidden = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle) == 0; })
         .RaceDisable(false)
         .Callback([](WidgetInfo&) {
-            int style = std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0), 1, 3);
+            int style = std::clamp(CVarGetInteger(CVAR_SETTING("TouchControls.Style"), TouchHud::DefaultStyle), 1, 3);
             for (int i=0; i<TouchHud::BindingCount; ++i)
                 CVarSetInteger(TouchHud::BindingCvar(style, i), TouchHud::DefaultAction(style, i));
             CVarSetInteger(TouchHud::JumpCvar(style), 0);
-            CVarSetInteger(TouchHud::SprintCvar(style), 0);
             SetMobileIntegratedTouch();
             Ship::Context::GetRawInstance()->GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
         }).Options(ButtonOptions().Tooltip("Restores only this preset's touch assignments. Positions, sizes and physical controllers are unchanged."));
