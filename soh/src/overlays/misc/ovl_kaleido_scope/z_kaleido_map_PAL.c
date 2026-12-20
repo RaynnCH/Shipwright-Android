@@ -722,7 +722,8 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
 
         gDPSetCombineLERP(POLY_OPA_DISP++, 1, 0, PRIMITIVE, 0, TEXEL0, 0, PRIMITIVE, 0, 1, 0, PRIMITIVE, 0, TEXEL0, 0,
                           PRIMITIVE, 0);
-        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 235, 235, 235, pauseCtx->alpha);
+        // Soft fog: translucent clouds, never a solid grey slab over unexplored areas.
+        gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 228, 232, 238, (u8)(pauseCtx->alpha * 150 / 255));
 
         for (k = 0; k < 15; k += 8) {
             gSPVertex(POLY_OPA_DISP++, &pauseCtx->mapPageVtx[60 + k * 4], 32, 0);
@@ -888,7 +889,11 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
         gSP1Quadrangle(POLY_OPA_DISP++, 0, 2, 3, 1, 0);
     }
 
-    if ((gSaveContext.worldMapArea >= 0) && (gSaveContext.worldMapArea < 22)) {
+    // Tabbed pause: the MapView chip already names the current area once, in
+    // the Settings language; the vanilla name + CURRENT POSITION textures
+    // (save-language only) would repeat it in English underneath.
+    if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0 && (gSaveContext.worldMapArea >= 0) &&
+        (gSaveContext.worldMapArea < 22)) {
         gDPPipeSync(POLY_OPA_DISP++);
         gDPSetCombineLERP(POLY_OPA_DISP++, PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0,
                           PRIMITIVE, ENVIRONMENT, TEXEL0, ENVIRONMENT, TEXEL0, 0, PRIMITIVE, 0);
@@ -903,7 +908,8 @@ void KaleidoScope_DrawWorldMap(PlayState* play, GraphicsContext* gfxCtx) {
                       PRIMITIVE, 0);
     gDPSetPrimColor(POLY_OPA_DISP++, 0, 0, 0, 0, 0, pauseCtx->alpha);
 
-    if (KaleidoScope_MapTextureUsable(currentPosTitleTexs[KaleidoScope_MapSafeLanguage()])) {
+    if (CVarGetInteger(CVAR_ENHANCEMENT("TabbedPauseMenu"), 0) == 0 &&
+        KaleidoScope_MapTextureUsable(currentPosTitleTexs[KaleidoScope_MapSafeLanguage()])) {
         gDPLoadTextureBlock_4b(POLY_OPA_DISP++, currentPosTitleTexs[KaleidoScope_MapSafeLanguage()], G_IM_FMT_I, 64, 8,
                                0, G_TX_WRAP | mirrorMode, G_TX_WRAP | G_TX_NOMIRROR, G_TX_NOMASK, G_TX_NOMASK,
                                G_TX_NOLOD, G_TX_NOLOD);
@@ -1060,6 +1066,40 @@ static void MapViewGsCounts(s32 gsArea, s32* collected, s32* total) {
 static const char* MapViewText(const char* en, const char* id) {
     // Languages setting (4 = Indonesian); gSaveContext.language never holds it.
     return (CVarGetInteger(CVAR_SETTING("Languages"), LANGUAGE_ENG) == LANGUAGE_INDONESIAN_SETTING) ? id : en;
+}
+
+const char* RemakeHud_BindingLabel(int mask, const char* fallback);
+
+// Indonesian place names, same order as the English tables above. Proper
+// nouns with no Indonesian form (Gerudo, Kakariko, Zora, Kokiri, Hyrule)
+// stay; descriptive names translate so the Map never mixes languages.
+static const char* sMapViewPointNamesId[12] = {
+    "Gurun Berhantu", "Benteng Gerudo", "Lembah Gerudo", "Danau Hylia",
+    "Peternakan Lon Lon", "Pasar", "Padang Hyrule", "Gunung Kematian",
+    "Desa Kakariko", "Hutan Tersesat", "Hutan Kokiri", "Wilayah Zora",
+};
+static const char* sMapViewAreaNamesId[22] = {
+    "Padang Hyrule", "Desa Kakariko", "Pemakaman", "Sungai Zora",
+    "Hutan Kokiri", "Padang Hutan Suci", "Danau Hylia", "Wilayah Zora",
+    "Air Mancur Zora", "Lembah Gerudo", "Hutan Tersesat", "Gurun Colossus",
+    "Benteng Gerudo", "Gurun Berhantu", "Pasar", "Istana Hyrule",
+    "Jalur Gunung Kematian", "Kawah Gunung Kematian", "Kota Goron", "Peternakan Lon Lon",
+    "???", "Istana Ganon",
+};
+static const char* sMapViewDungeonNamesId[10] = {
+    "Dalam Pohon Deku", "Gua Dodongo", "Perut Jabu-Jabu", "Kuil Hutan",
+    "Kuil Api", "Kuil Air", "Kuil Roh", "Kuil Bayangan",
+    "Dasar Sumur", "Gua Es",
+};
+
+static const char* MapViewPointName(s32 i) {
+    return MapViewText(sMapViewPointNames[i], sMapViewPointNamesId[i]);
+}
+static const char* MapViewAreaName(s32 i) {
+    return MapViewText(sMapViewAreaNames[i], sMapViewAreaNamesId[i]);
+}
+static const char* MapViewDungeonName(s32 i) {
+    return MapViewText(sMapViewDungeonNames[i], sMapViewDungeonNamesId[i]);
 }
 
 static void MapViewSfx(u16 sfxId) {
@@ -1366,10 +1406,12 @@ static void MapViewStripRect(s32 mode, s32* x0, s32* y0, s32* x1, s32* y1) {
         *y0 = 186;
         *y1 = 204;
     } else {
+        // Own row inside the map frame, above the footer hints (221+):
+        // the old 218..234 strip parchment covered Select/Save.
         *x0 = 112;
-        *x1 = right - 72; // clear of the Java OK pill in the bottom-right corner
-        *y0 = 218;
-        *y1 = 234;
+        *x1 = right - 10;
+        *y0 = 196;
+        *y1 = 212;
     }
 }
 
@@ -1433,11 +1475,13 @@ static const char* MapViewCurrentName(PlayState* play, char* buf, s32 bufSize) {
             floor = sMapViewFloorNames[gMapData->floorID[interfaceCtx->unk_25A][slot - 3]];
         }
         snprintf(buf, bufSize, "%s %s",
-                 (gSaveContext.mapIndex < 10) ? sMapViewDungeonNames[gSaveContext.mapIndex] : "Dungeon", floor);
+                 (gSaveContext.mapIndex < 10) ? MapViewDungeonName(gSaveContext.mapIndex)
+                                              : MapViewText("Dungeon", "Dungeon"),
+                 floor);
         return buf;
     }
     if (gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22) {
-        return sMapViewAreaNames[gSaveContext.worldMapArea];
+        return MapViewAreaName(gSaveContext.worldMapArea);
     }
     return "Hyrule";
 }
@@ -1458,81 +1502,71 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     OPEN_DISPS(play->state.gfxCtx);
     KaleidoScope_SetupFillState(play);
 
-    // Full-map cartography frame: parchment border, title cartouche and a
-    // compass rose around the whole Hyrule map, so the world reads as one
-    // complete illustrated map with every region on it at once.
+    // Map frame only: no HYRULE cartouche (the tab already says Map/Peta)
+    // and a small compass in the top-right corner, clear of the chip.
     {
         s32 fx0 = (mode == 1) ? left + 12 : 108;
         s32 fx1 = right - 6;
         s32 fy0 = (mode == 1) ? 38 : 26;
         s32 fy1 = (mode == 1) ? 204 : 214;
-        s32 ccx = fx0 + 16;
-        s32 ccy = fy1 - 16;
+        s32 ccx = fx1 - 14;
+        s32 ccy = fy0 + 14;
 
         MapViewBorder(play, fx0, fy0, fx1, fy1, 96, 66, 34, alpha);
         MapViewBorder(play, fx0 + 2, fy0 + 2, fx1 - 2, fy1 - 2, 190, 150, 84, (u8)(alpha * 170 / 255));
-        if (!sMapViewDungeon) {
-            s32 tx = (fx0 + fx1) / 2;
-
-            MapViewParchment(play, tx - 34, fy0 + 3, tx + 34, fy0 + 17, alpha);
-            MapViewTextFit(play, "HYRULE", tx, fy0 + 5, 60, 72, inkR, inkG, inkB, alpha);
-        }
-        // Compass rose (code-drawn): ring, cardinal spikes, N label.
-        MapViewBorder(play, ccx - 9, ccy - 9, ccx + 10, ccy + 10, 96, 66, 34, (u8)(alpha * 200 / 255));
-        MapViewFill(play, ccx - 1, ccy - 12, ccx + 2, ccy, 170, 60, 44, alpha);
-        MapViewFill(play, ccx - 1, ccy, ccx + 2, ccy + 9, 96, 66, 34, alpha);
-        MapViewFill(play, ccx - 9, ccy - 1, ccx, ccy + 2, 96, 66, 34, alpha);
-        MapViewFill(play, ccx, ccy - 1, ccx + 10, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx - 1, ccy - 8, ccx + 2, ccy, 170, 60, 44, alpha);
+        MapViewFill(play, ccx - 1, ccy, ccx + 2, ccy + 7, 96, 66, 34, alpha);
+        MapViewFill(play, ccx - 7, ccy - 1, ccx, ccy + 2, 96, 66, 34, alpha);
+        MapViewFill(play, ccx, ccy - 1, ccx + 8, ccy + 2, 96, 66, 34, alpha);
         MapViewFill(play, ccx - 2, ccy - 2, ccx + 3, ccy + 3, 236, 200, 116, alpha);
-        MapViewTextFit(play, "N", ccx, ccy - 22, 12, 62, inkR, inkG, inkB, alpha);
+        MapViewTextFit(play, "N", ccx, ccy - 18, 12, 54, inkR, inkG, inkB, alpha);
     }
 
-    // Region name labels on the world map itself: every region of the full
-    // map is labelled at once (unvisited regions dimmer), projected with
-    // the same empirical conversion the tap inverse uses, so a label always
-    // sits on the point a tap would select.
+    // One label only: the selected/hovered point. Labelling all twelve
+    // regions at once stacked Gerudo/Market/Kakariko/Lost Woods/Kokiri
+    // over each other and over the chip; the list (C-left) names them all.
     if (!sMapViewDungeon && !sMapViewListOpen) {
         f32 mcx;
         f32 mcy;
         bool mirrored = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) != 0;
+        s32 sel = pauseCtx->cursorPoint[PAUSE_WORLD_MAP];
 
         MapViewMapCenter(&mcx, &mcy);
-        for (i = 0; i < 12; i++) {
-            f32 mx = sMapViewPointX[i];
+        if (sel >= 0 && sel <= 11 && pauseCtx->worldMapPoints[sel] != 0 && pauseCtx->cursorSpecialPos == 0) {
+            f32 mx = sMapViewPointX[sel];
             f32 sx;
             f32 sy;
             s32 labelW;
             s32 lx0;
             s32 ly0;
+            s32 frameL = (mode == 1) ? left + 12 : 108;
+            s32 frameR = right - 6;
 
             if (mirrored) {
                 mx = 2.0f * mcx - mx;
             }
             sx = MapViewCenterX(mode) + sMapViewPanX + (mx - mcx) * MAPVIEW_K * sMapViewZoom;
-            sy = MAPVIEW_CENTER_Y + sMapViewPanY - (sMapViewPointY[i] - mcy) * MAPVIEW_K * sMapViewZoom;
-            if (sx < left + 30 || sx > right - 30 || sy < 40 || sy > 212) {
-                continue;
-            }
-            if (mode == 0 && sx < 150) {
-                continue; // keep labels clear of the System sidebar
-            }
-            labelW = KaleidoScope_FontWidthQ(sMapViewPointNames[i], -1, 46) / 4 + 8;
+            sy = MAPVIEW_CENTER_Y + sMapViewPanY - (sMapViewPointY[sel] - mcy) * MAPVIEW_K * sMapViewZoom;
+            labelW = KaleidoScope_FontWidthQ(MapViewPointName(sel), -1, 54) / 4 + 10;
             lx0 = (s32)sx - labelW / 2;
-            ly0 = (s32)sy - 16;
-            {
-                bool visited = pauseCtx->worldMapPoints[i] != 0;
-                bool isCurrent = gSaveContext.worldMapArea >= 0 && gSaveContext.worldMapArea < 22 &&
-                                 sMapViewAreaGsArea[gSaveContext.worldMapArea] == sMapViewPointGsArea[i];
-                u8 la = visited ? (u8)(alpha * 215 / 255) : (u8)(alpha * 130 / 255);
-
-                if (isCurrent) {
-                    MapViewFill(play, lx0 - 2, ly0 - 2, lx0 + labelW + 2, ly0 + 13, 236, 200, 116, alpha);
-                }
-                MapViewFill(play, lx0, ly0, lx0 + labelW, ly0 + 11, 226, 198, 148, la);
-                MapViewBorder(play, lx0, ly0, lx0 + labelW, ly0 + 11, 120, 88, 48, la);
-                MapViewTextFit(play, sMapViewPointNames[i], (s32)sx, ly0 + 2, labelW - 4, 46,
-                               visited ? inkR : dimR, visited ? inkG : dimG, visited ? inkB : dimB, alpha);
+            ly0 = (s32)sy - 18;
+            if (lx0 < frameL + 3) {
+                lx0 = frameL + 3;
             }
+            if (lx0 + labelW > frameR - 3) {
+                lx0 = frameR - 3 - labelW;
+            }
+            if (ly0 < 56) {
+                ly0 = (s32)sy + 8; // below the point, clear of the chip row
+            }
+            if (ly0 > 182) {
+                ly0 = 182;
+            }
+            MapViewFill(play, lx0 - 2, ly0 - 2, lx0 + labelW + 2, ly0 + 14, 236, 200, 116, alpha);
+            MapViewFill(play, lx0, ly0, lx0 + labelW, ly0 + 12, 240, 220, 172, alpha);
+            MapViewBorder(play, lx0, ly0, lx0 + labelW, ly0 + 12, 120, 88, 48, alpha);
+            MapViewTextFit(play, MapViewPointName(sel), lx0 + labelW / 2, ly0 + 2, labelW - 4, 54, inkR, inkG,
+                           inkB, alpha);
         }
     }
 
@@ -1540,8 +1574,8 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
     // collectible counts, like the region panel on a remake world map.
     {
         s32 cx0 = (mode == 1) ? left + 20 : 112;
-        s32 cy0 = (mode == 1) ? 42 : 26;
-        s32 cw = 176;
+        s32 cy0 = (mode == 1) ? 42 : 30;
+        s32 cw = 158;
         s32 gsGot = 0;
         s32 gsTotal = 0;
         s32 heartPieces = -1;
@@ -1561,11 +1595,12 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
         snprintf(buf, sizeof(buf), "%s: %s", MapViewText("You are here", "Kamu di sini"), current);
         MapViewTextFit(play, buf, cx0 + cw / 2 + 6, cy0 + 3, cw - 24, 64, inkR, inkG, inkB, alpha);
         if (gsTotal > 0 && heartPieces >= 0) {
-            snprintf(buf, sizeof(buf), "Skulltula %d/%d  -  Heart Pieces %d", gsGot, gsTotal, heartPieces);
+            snprintf(buf, sizeof(buf), "Skulltula %d/%d  -  %s %d", gsGot, gsTotal,
+                     MapViewText("Heart Pieces", "Kepingan Hati"), heartPieces);
         } else if (gsTotal > 0) {
             snprintf(buf, sizeof(buf), "Skulltula %d/%d", gsGot, gsTotal);
         } else {
-            snprintf(buf, sizeof(buf), "%s", MapViewText("Hyrule", "Hyrule"));
+            snprintf(buf, sizeof(buf), "Skulltula %d/100", gSaveContext.inventory.gsTokens);
         }
         MapViewTextFit(play, buf, cx0 + cw / 2 + 6, cy0 + 15, cw - 24, 54, dimR, dimG, dimB, alpha);
     }
@@ -1613,7 +1648,7 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
                     sMapViewAreaGsArea[gSaveContext.worldMapArea] == sMapViewPointGsArea[i]) {
                     isCurrent = true;
                 }
-                label = usable ? sMapViewPointNames[i] : "???";
+                label = usable ? MapViewPointName(i) : "???";
                 if (usable) {
                     MapViewGsCounts(sMapViewPointGsArea[i], &gsGot, &gsTotal);
                     snprintf(countBuf, sizeof(countBuf), "%d/%d  HP %d", gsGot, gsTotal,
@@ -1670,84 +1705,36 @@ void KaleidoScope_MapViewDrawOverlay(PlayState* play, s32 mode) {
                 snprintf(buf, sizeof(buf), "Skulltula %d/%d", gsGot, gsTotal);
             } else {
                 snprintf(buf, sizeof(buf), "%s %d/100  -  %s %d/4", MapViewText("Skulltula", "Skulltula"),
-                         gSaveContext.inventory.gsTokens, MapViewText("Pieces", "Kepingan"), pieces);
+                         gSaveContext.inventory.gsTokens, MapViewText("Heart Pieces", "Kepingan Hati"), pieces);
             }
             MapViewTextFit(play, buf, (x0 + x1) / 2, fy, x1 - x0 - 14, 54, dimR, dimG, dimB, alpha);
         }
-    } else {
-        for (i = 0; i < MAPVIEW_BTN_COUNT; i++) {
-            s32 x0, y0, x1, y1;
-            s32 cx;
-            s32 cy;
-            bool dim = (i == 3 && !MapViewMarkerActive());
-            u8 fg = dim ? 150 : 62;
-            u8 fgg = dim ? 124 : 42;
-            u8 fgb = dim ? 88 : 22;
-
-            MapViewButtonRect(mode, i, &x0, &y0, &x1, &y1);
-            cx = (x0 + x1) / 2;
-            cy = (y0 + y1) / 2;
-            MapViewParchment(play, x0, y0, x1, y1, alpha);
-            switch (i) {
-                case 0: // zoom in: +
-                    MapViewFill(play, cx - 6, cy - 1, cx + 7, cy + 2, fg, fgg, fgb, alpha);
-                    MapViewFill(play, cx - 1, cy - 6, cx + 2, cy + 7, fg, fgg, fgb, alpha);
-                    break;
-                case 1: // zoom out: -
-                    MapViewFill(play, cx - 6, cy - 1, cx + 7, cy + 2, fg, fgg, fgb, alpha);
-                    break;
-                case 2: // centre on Link: ring + dot
-                    MapViewBorder(play, cx - 7, cy - 7, cx + 8, cy + 8, 46, 160, 84, alpha);
-                    MapViewFill(play, cx - 2, cy - 2, cx + 3, cy + 3, 46, 160, 84, alpha);
-                    break;
-                case 3: // destination marker flag (tap clears / places at cursor)
-                    MapViewFill(play, cx - 4, cy - 8, cx - 2, cy + 9, fg, fgg, fgb, alpha);
-                    MapViewFill(play, cx - 2, cy - 8, cx + 7, cy - 2, 200, 52, 40, alpha);
-                    break;
-                default: // area list: three lines
-                    MapViewFill(play, cx - 7, cy - 6, cx + 8, cy - 4, fg, fgg, fgb, alpha);
-                    MapViewFill(play, cx - 7, cy - 1, cx + 8, cy + 1, fg, fgg, fgb, alpha);
-                    MapViewFill(play, cx - 7, cy + 4, cx + 8, cy + 6, fg, fgg, fgb, alpha);
-                    break;
-            }
-        }
     }
+    // No vertical button column: pause is gamepad-only, and the parchment
+    // +/-/flag/list squares read as touch buttons. Every action stays on
+    // the gamepad (C-buttons + A) and is named in the strip below.
 
-    // Info strip: selected region with its collectibles, zoom, marker state.
+    // Hint strip: gamepad controls only. Position is named once (chip),
+    // the selected region once (its label); this row never repeats them.
     {
         s32 x0, y0, x1, y1;
-        const char* selected = "";
-        s32 selPoint = -1;
 
         MapViewStripRect(mode, &x0, &y0, &x1, &y1);
         MapViewParchment(play, x0, y0, x1, y1, alpha);
-        if (!sMapViewDungeon) {
-            s32 point = pauseCtx->cursorPoint[PAUSE_WORLD_MAP];
-
-            if (point >= 0 && point <= 11 && pauseCtx->worldMapPoints[point] != 0) {
-                selected = sMapViewPointNames[point];
-                selPoint = point;
-            }
-        }
         if (sMapViewListOpen) {
-            snprintf(buf, sizeof(buf), "%s",
-                     MapViewText("Tap a region to go there - B / tap outside closes",
-                                 "Tap region untuk ke sana - B / tap luar untuk tutup"));
-        } else if (selPoint >= 0) {
-            s32 gsGot;
-            s32 gsTotal;
-
-            MapViewGsCounts(sMapViewPointGsArea[selPoint], &gsGot, &gsTotal);
-            snprintf(buf, sizeof(buf), "%s  -  Skulltula %d/%d  -  Heart Pieces %d  -  %d%%", selected, gsGot,
-                     gsTotal, sMapViewPointHeartPieces[selPoint], (s32)(sMapViewZoom * 100.0f + 0.5f));
-        } else if (selected[0] != '\0') {
-            snprintf(buf, sizeof(buf), "%s  -  %d%%", selected, (s32)(sMapViewZoom * 100.0f + 0.5f));
+            snprintf(buf, sizeof(buf), "%s %s  -  %s %s", RemakeHud_BindingLabel(BTN_A, "A"),
+                     MapViewText("Go", "Ke sana"), RemakeHud_BindingLabel(BTN_B, "B"),
+                     MapViewText("Close", "Tutup"));
         } else {
-            snprintf(buf, sizeof(buf), "%d%%  -  %s", (s32)(sMapViewZoom * 100.0f + 0.5f),
-                     MapViewMarkerActive() ? MapViewText("marker set, tap it to clear", "penanda terpasang, tap untuk hapus")
-                                           : MapViewText("tap map to mark, pinch to zoom", "tap peta untuk menandai, cubit untuk zoom"));
+            snprintf(buf, sizeof(buf), "%s/%s %s  -  %s %s  -  %s %s  -  %s %s  -  %d%%",
+                     RemakeHud_BindingLabel(BTN_CUP, "C-Up"), RemakeHud_BindingLabel(BTN_CDOWN, "C-Down"),
+                     MapViewText("Zoom", "Zoom"), RemakeHud_BindingLabel(BTN_CLEFT, "C-Left"),
+                     sMapViewDungeon ? MapViewText("Floors", "Lantai") : MapViewText("Regions", "Region"),
+                     RemakeHud_BindingLabel(BTN_CRIGHT, "C-Right"), MapViewText("Position", "Posisi"),
+                     RemakeHud_BindingLabel(BTN_A, "A"), MapViewText("Marker", "Penanda"),
+                     (s32)(sMapViewZoom * 100.0f + 0.5f));
         }
-        MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 62, inkR, inkG, inkB, alpha);
+        MapViewTextFit(play, buf, (x0 + x1) / 2, y0 + 4, x1 - x0 - 14, 58, inkR, inkG, inkB, alpha);
     }
 
     gDPPipeSync(POLY_OPA_DISP++);
@@ -1877,12 +1864,22 @@ static void MapViewDrawMapRemakeLayer(PlayState* play, GraphicsContext* gfxCtx) 
             if (i == 20 || (gSaveContext.worldMapAreaData & gBitFlags[i])) {
                 continue; // visited (or the unused slot) stays bright
             }
-            // Dark veil over the vanilla clouds: unexplored reads as night
-            // on the map, explored areas keep their full colour.
-            MapViewPinQuad(gfxCtx, sMapViewAreaCenterX[i] - sAreaW[i] * 0.45f,
-                           sMapViewAreaCenterY[i] - sAreaH[i] * 0.45f,
-                           sMapViewAreaCenterX[i] + sAreaW[i] * 0.45f,
-                           sMapViewAreaCenterY[i] + sAreaH[i] * 0.45f, 8, 12, 26, (u8)(alpha * 120 / 255));
+            // Soft fog over unexplored areas: three nested translucent
+            // layers feather the edge instead of one hard grey rectangle
+            // (which read as a glitch box over the vanilla clouds).
+            {
+                static const f32 sFogScale[3] = { 0.52f, 0.46f, 0.40f };
+                static const u8 sFogAlpha[3] = { 26, 34, 42 };
+                s32 layer;
+
+                for (layer = 0; layer < 3; layer++) {
+                    MapViewPinQuad(gfxCtx, sMapViewAreaCenterX[i] - sAreaW[i] * sFogScale[layer],
+                                   sMapViewAreaCenterY[i] - sAreaH[i] * sFogScale[layer],
+                                   sMapViewAreaCenterX[i] + sAreaW[i] * sFogScale[layer],
+                                   sMapViewAreaCenterY[i] + sAreaH[i] * sFogScale[layer], 24, 30, 46,
+                                   (u8)(alpha * sFogAlpha[layer] / 255));
+                }
+            }
         }
     }
 
@@ -2278,7 +2275,9 @@ static bool MapViewTap(PlayState* play, s32 mode, f32 x, f32 y) {
         }
         return true;
     }
-    for (i = 0; i < MAPVIEW_BTN_COUNT; i++) {
+    // The button column is not drawn (gamepad-only pause); its old rects
+    // must not remain invisible tap targets either.
+    for (i = 0; i < 0; i++) {
         MapViewButtonRect(mode, i, &x0, &y0, &x1, &y1);
         if (MapViewInRect(x, y, x0 - 2, y0 - 2, x1 + 2, y1 + 2)) {
             switch (i) {
