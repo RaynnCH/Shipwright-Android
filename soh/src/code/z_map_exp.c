@@ -613,6 +613,11 @@ void Map_Init(PlayState* play) {
     }
 }
 
+static s16 TouchMinimapShift(PlayState* play) {
+    const bool dungeon = play->sceneNum >= SCENE_DEKU_TREE && play->sceneNum <= SCENE_ICE_CAVERN;
+    return TouchHud_MinimapShift(dungeon ? R_DGN_MINIMAP_X : R_OW_MINIMAP_X);
+}
+
 void Minimap_DrawCompassIcons(PlayState* play) {
     s32 pad;
     Player* player = GET_PLAYER(play);
@@ -625,9 +630,13 @@ void Minimap_DrawCompassIcons(PlayState* play) {
     if (CVarGetInteger(CVAR_COSMETIC("HUD.MinimapPosition.Changed"), 0)) {
         currentPositionColor = CVarGetColor24(CVAR_COSMETIC("HUD.MinimapPosition.Value"), currentPositionColor);
     }
-    s16 X_Margins_Minimap;
+    const bool swapCorners = TouchHud_SwapCorners();
+    s16 X_Margins_Minimap = 0;
     s16 Y_Margins_Minimap;
-    if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
+    if (swapCorners) {
+        X_Margins_Minimap = TouchMinimapShift(play);
+        Y_Margins_Minimap = 8;
+    } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ORIGINAL_LOCATION) {
             X_Margins_Minimap = Right_MM_Margin;
         };
@@ -671,7 +680,7 @@ void Minimap_DrawCompassIcons(PlayState* play) {
 
         s16 tempXOffset =
             R_COMPASS_OFFSET_X + (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? mirrorOffset : 0);
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+        if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
                 if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
                     X_Margins_Minimap = Left_MM_Margin;
@@ -724,7 +733,7 @@ void Minimap_DrawCompassIcons(PlayState* play) {
         tempZ = sPlayerInitialPosZ;
         tempX /= R_COMPASS_SCALE_X * (CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? -1 : 1);
         tempZ /= R_COMPASS_SCALE_Y;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+        if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
                 if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
                     X_Margins_Minimap = Left_MM_Margin;
@@ -778,7 +787,6 @@ void Minimap_DrawCompassIcons(PlayState* play) {
     }
 }
 
-int RemakeControls_IsEnabled(void);
 void Minimap_Draw(PlayState* play) {
     s32 pad[2];
     const int touchMapPressed = TouchHud_MapPressed();
@@ -798,9 +806,13 @@ void Minimap_Draw(PlayState* play) {
 
     if (play->pauseCtx.state < 4) {
         // Minimap margins
-        s16 X_Margins_Minimap;
+        const bool swapCorners = TouchHud_SwapCorners();
+        s16 X_Margins_Minimap = 0;
         s16 Y_Margins_Minimap;
-        if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
+        if (swapCorners) {
+            X_Margins_Minimap = TouchMinimapShift(play);
+            Y_Margins_Minimap = 8;
+        } else if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ORIGINAL_LOCATION) {
                 X_Margins_Minimap = Right_MM_Margin;
             };
@@ -838,7 +850,7 @@ void Minimap_Draw(PlayState* play) {
 
                         s16 dgnMiniMapX = OTRGetRectDimensionFromRightEdge(R_DGN_MINIMAP_X + X_Margins_Minimap);
                         s16 dgnMiniMapY = R_DGN_MINIMAP_Y + Y_Margins_Minimap;
-                        if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+                        if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
                             dgnMiniMapY = R_DGN_MINIMAP_Y + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) +
                                           Y_Margins_Minimap;
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
@@ -878,7 +890,7 @@ void Minimap_Draw(PlayState* play) {
                     }
                 }
 
-                if ((touchMapPressed || CHECK_BTN_ALL(play->state.input[0].press.button, 0x02000000 /* BTN_CUSTOM_MAP */) || (enableMapToggle && !RemakeControls_IsEnabled() && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
+                if ((touchMapPressed || (enableMapToggle && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
                     osSyncPrintf("Game_play_demo_mode_check=%d\n", Play_InCsMode(play));
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
@@ -925,7 +937,7 @@ void Minimap_Draw(PlayState* play) {
 
                     s16 oWMiniMapX = OTRGetRectDimensionFromRightEdge(R_OW_MINIMAP_X + X_Margins_Minimap);
                     s16 oWMiniMapY = R_OW_MINIMAP_Y + Y_Margins_Minimap;
-                    if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+                    if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
                         oWMiniMapY =
                             R_OW_MINIMAP_Y + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) + Y_Margins_Minimap;
                         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
@@ -987,7 +999,7 @@ void Minimap_Draw(PlayState* play) {
 
                         s16 entranceX = OTRGetRectDimensionFromRightEdge(newX + X_Margins_Minimap);
                         s16 entranceY = newY + Y_Margins_Minimap;
-                        if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+                        if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
                             entranceY = newY + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0) + Y_Margins_Minimap;
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
                                 if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
@@ -1035,7 +1047,7 @@ void Minimap_Draw(PlayState* play) {
                     s16 origX = CVarGetInteger(CVAR_ENHANCEMENT("MirroredWorld"), 0) ? 256 : 270;
                     s16 entranceX = OTRGetRectDimensionFromRightEdge(origX + X_Margins_Minimap);
                     s16 entranceY = 154 + Y_Margins_Minimap;
-                    if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
+                    if (!swapCorners && CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) != ORIGINAL_LOCATION) {
                         entranceY = 154 + Y_Margins_Minimap + CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosY"), 0);
                         if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.PosType"), 0) == ANCHOR_LEFT) {
                             if (CVarGetInteger(CVAR_COSMETIC("HUD.Minimap.UseMargins"), 0) != 0) {
@@ -1070,7 +1082,7 @@ void Minimap_Draw(PlayState* play) {
                     Minimap_DrawCompassIcons(play); // Draw icons for the player spawn and current position
                 }
 
-                if ((touchMapPressed || CHECK_BTN_ALL(play->state.input[0].press.button, 0x02000000 /* BTN_CUSTOM_MAP */) || (enableMapToggle && !RemakeControls_IsEnabled() && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
+                if ((touchMapPressed || (enableMapToggle && CHECK_BTN_ALL(play->state.input[0].press.button, BTN_L))) && !Play_InCsMode(play)) {
                     // clang-format off
                     if (!R_MINIMAP_DISABLED) { Audio_PlaySfxGeneral(NA_SE_SY_CAMERA_ZOOM_UP, &gSfxDefaultPos, 4,
                                                                       &gSfxDefaultFreqAndVolScale, &gSfxDefaultFreqAndVolScale, &gSfxDefaultReverb); }
