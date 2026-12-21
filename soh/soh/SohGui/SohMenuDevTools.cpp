@@ -32,6 +32,60 @@ static const std::map<int32_t, const char*> debugSaveFileModes = {
     { 2, "Maxed" },
 };
 
+static bool DevToolsAndroidStyle() {
+#ifdef __ANDROID__
+    return CVarGetInteger("gSettings.Menu.AndroidStyle", 1) != 0;
+#else
+    return CVarGetInteger("gSettings.Menu.AndroidStyle", 0) != 0;
+#endif
+}
+
+// Android style only: every debug window as one big tap target on the
+// General page, so the sidebar pages are no longer the only way in.
+// Classic style draws nothing here and keeps the sidebar pages as-is.
+static void DevToolsWindowGrid(WidgetInfo& info) {
+    (void)info;
+    if (!DevToolsAndroidStyle()) {
+        return;
+    }
+    struct DebugWindowEntry {
+        const char* label;
+        const char* cvar;
+        const char* windowName;
+    };
+    static const DebugWindowEntry windows[] = {
+        { "Stats", CVAR_WINDOW("SohStats"), "Stats##Soh" },
+        { "Console", CVAR_WINDOW("SohConsole"), "Console##SoH" },
+        { "Save Editor", CVAR_WINDOW("SaveEditor"), "Save Editor" },
+        { "Hook", CVAR_WINDOW("HookDebugger"), "Hook Debugger" },
+        { "Collision", CVAR_WINDOW("CollisionViewer"), "Collision Viewer" },
+        { "Actor", CVAR_WINDOW("ActorViewer"), "Actor Viewer" },
+        { "DList", CVAR_WINDOW("DisplayListViewer"), "Display List Viewer" },
+        { "Value", CVAR_WINDOW("ValueViewer"), "Value Viewer" },
+        { "Message", CVAR_WINDOW("MessageViewer"), "Message Viewer" },
+        { "Gfx", CVAR_WINDOW("SohGfxDebugger"), "GfxDebugger##SoH" },
+    };
+    const float availWidth = ImGui::GetContentRegionAvail().x;
+    const int columns = availWidth > 900.0f ? 5 : availWidth > 560.0f ? 3 : 2;
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    const float cellWidth = (availWidth - spacing * (columns - 1)) / columns;
+    for (int i = 0; i < 10; i++) {
+        if (i % columns != 0) {
+            ImGui::SameLine();
+        }
+        ButtonOptions options;
+        options.size = ImVec2(cellWidth, 56.0f);
+        options.color = CVarGetInteger(windows[i].cvar, 0) ? Colors::LightBlue : Colors::Gray;
+        if (Button(windows[i].label, options)) {
+            auto window =
+                Ship::Context::GetRawInstance()->GetWindow()->GetGui()->GetGuiWindow(windows[i].windowName);
+            if (window) {
+                window->ToggleVisibility();
+            }
+        }
+    }
+}
+
 void SohMenu::AddMenuDevTools() {
     // Add Dev Tools Menu
     AddMenuEntry("Dev Tools", CVAR_SETTING("Menu.DevToolsSidebarSection"));
@@ -39,6 +93,10 @@ void SohMenu::AddMenuDevTools() {
     // General
     AddSidebarEntry("Dev Tools", "General", 3);
     WidgetPath path = { "Dev Tools", "General", SECTION_COLUMN_1 };
+
+    AddWidget(path, "MODE DEBUG", WIDGET_SEPARATOR_TEXT)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !DevToolsAndroidStyle(); })
+        .HideInSearch(true);
 
     AddWidget(path, "Popout Menu", WIDGET_CVAR_CHECKBOX)
         .CVar("gSettings.Menu.Popout")
@@ -48,19 +106,19 @@ void SohMenu::AddMenuDevTools() {
         .Options(
             CheckboxOptions().Tooltip("Enables Debug Mode, allowing you to select maps with L + R + Z, noclip "
                                       "with L + D-pad Right, and open the debug menu with L on the pause screen."));
-    AddWidget(path, "Map Select Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
+    AddWidget(path, "Kombinasi Map Select", WIDGET_CVAR_BTN_SELECTOR)
         .CVar("gDeveloperTools.MapSelectBtn")
         .Options(BtnSelectorOptions().DefaultValue(BTN_R | BTN_L | BTN_Z))
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); });
-    AddWidget(path, "No Clip Button Combination:", WIDGET_CVAR_BTN_SELECTOR)
+    AddWidget(path, "Kombinasi No Clip", WIDGET_CVAR_BTN_SELECTOR)
         .CVar("gDeveloperTools.NoClipBtn")
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
         .Options(BtnSelectorOptions().DefaultValue(BTN_L | BTN_DRIGHT));
-    AddWidget(path, "OoT Registry Editor", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Registry Editor", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("RegEditEnabled"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
         .Options(CheckboxOptions().Tooltip("Enables the registry editor."));
-    AddWidget(path, "Debug Save File Mode", WIDGET_CVAR_COMBOBOX)
+    AddWidget(path, "Debug Save File", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("DebugSaveFileMode"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
         .Options(ComboboxOptions()
@@ -71,13 +129,13 @@ void SohMenu::AddMenuDevTools() {
                               "- Maxed: The debug save file will be a save file with all of the items & upgrades.")
                      .ComboMap(debugSaveFileModes)
                      .DefaultIndex(1));
-    AddWidget(path, "OoT Skulltula Debug", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Skulltula Debug", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("SkulltulaDebugEnabled"))
         .PreFunc([](WidgetInfo& info) { info.isHidden = !CVarGetInteger(CVAR_DEVELOPER_TOOLS("DebugEnabled"), 0); })
         .Options(CheckboxOptions().Tooltip("Enables Skulltula Debug, when moving the cursor in the menu above various "
                                            "map icons (boss key, compass, map screen locations, etc.) will set the GS "
                                            "bits in that area.\nUSE WITH CAUTION AS IT DOES NOT UPDATE THE GS COUNT!"));
-    AddWidget(path, "Resource logging", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Resource Logging", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("ResourceLogging"))
         .Options(CheckboxOptions().Tooltip("Logs some resources as XML when they're loaded in binary format."));
 
@@ -96,14 +154,14 @@ void SohMenu::AddMenuDevTools() {
             }
         });
     AddWidget(path, "Advance 1", WIDGET_BUTTON)
-        .Options(ButtonOptions().Tooltip("Advance 1 frame.").Size(Sizes::Inline))
+        .Options(ButtonOptions().Tooltip("Advance 1 frame.").Size(ImVec2(0.0f, 56.0f)))
         .Callback([](WidgetInfo& info) { CVarSetInteger(CVAR_DEVELOPER_TOOLS("FrameAdvanceTick"), 1); })
         .PreFunc([](WidgetInfo& info) {
             info.isHidden = mSohMenu->disabledMap.at(DISABLE_FOR_FRAME_ADVANCE_OFF).active ||
                             mSohMenu->disabledMap.at(DISABLE_FOR_DEBUG_MODE_OFF).active;
         });
     AddWidget(path, "Advance (Hold)", WIDGET_BUTTON)
-        .Options(ButtonOptions().Tooltip("Advance frames while the button is held.").Size(Sizes::Inline))
+        .Options(ButtonOptions().Tooltip("Advance frames while the button is held.").Size(ImVec2(0.0f, 56.0f)))
         .PreFunc([](WidgetInfo& info) {
             info.isHidden = mSohMenu->disabledMap.at(DISABLE_FOR_FRAME_ADVANCE_OFF).active ||
                             mSohMenu->disabledMap.at(DISABLE_FOR_DEBUG_MODE_OFF).active;
@@ -127,19 +185,23 @@ void SohMenu::AddMenuDevTools() {
         });
 
     path.column = SECTION_COLUMN_2;
-    AddWidget(path, "Warping", WIDGET_SEPARATOR_TEXT);
-    AddWidget(path, "Better Debug Warp Screen", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "WARP & FRAME", WIDGET_SEPARATOR_TEXT);
+    AddWidget(path, "Better Debug Warp", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("BetterDebugWarpScreen"))
         .Options(
             CheckboxOptions()
                 .Tooltip("Optimized Debug Warp Screen, with the added ability to choose entrances and time of day.")
                 .DefaultValue(true));
-    AddWidget(path, "Debug Warp Screen Translation", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "Terjemahan Warp Screen", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_DEVELOPER_TOOLS("DebugWarpScreenTranslation"))
         .Options(CheckboxOptions()
                      .Tooltip("Translate the Debug Warp Screen based on the game language.")
                      .DefaultValue(true));
     AddWidget(path, "Warp Points", WIDGET_CUSTOM).CustomFunction(WarpPointsWidget).HideInSearch(true);
+    AddWidget(path, "JENDELA DEBUG", WIDGET_SEPARATOR_TEXT)
+        .PreFunc([](WidgetInfo& info) { info.isHidden = !DevToolsAndroidStyle(); })
+        .HideInSearch(true);
+    AddWidget(path, "Jendela Debug", WIDGET_CUSTOM).CustomFunction(DevToolsWindowGrid).HideInSearch(true);
 
     // Stats
     path.sidebarName = "Stats";
@@ -149,7 +211,7 @@ void SohMenu::AddMenuDevTools() {
         .RaceDisable(false)
         .WindowName("Stats##Soh")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Stats Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Stats Window."));
 
     // Console
     path.sidebarName = "Console";
@@ -158,7 +220,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("SohConsole"))
         .WindowName("Console##SoH")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Console Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Console Window."));
 
     // Save Editor
     path.sidebarName = "Save Editor";
@@ -167,7 +229,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("SaveEditor"))
         .WindowName("Save Editor")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Save Editor Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Save Editor Window."));
 
     // Hook Debugger
     path.sidebarName = "Hook Debugger";
@@ -176,7 +238,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("HookDebugger"))
         .WindowName("Hook Debugger")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Hook Debugger Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Hook Debugger Window."));
 
     // Collision Viewer
     path.sidebarName = "Collision Viewer";
@@ -185,7 +247,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("CollisionViewer"))
         .WindowName("Collision Viewer")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Collision Viewer Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Collision Viewer Window."));
 
     // Actor Viewer
     path.sidebarName = "Actor Viewer";
@@ -194,7 +256,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("ActorViewer"))
         .WindowName("Actor Viewer")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Actor Viewer Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Actor Viewer Window."));
 
     // Display List Viewer
     path.sidebarName = "DList Viewer";
@@ -203,7 +265,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("DisplayListViewer"))
         .WindowName("Display List Viewer")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Display List Viewer Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Display List Viewer Window."));
 
     // Value Viewer
     path.sidebarName = "Value Viewer";
@@ -212,7 +274,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("ValueViewer"))
         .WindowName("Value Viewer")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Value Viewer Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Value Viewer Window."));
 
     // Message Viewer
     path.sidebarName = "Message Viewer";
@@ -221,7 +283,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("MessageViewer"))
         .WindowName("Message Viewer")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Message Viewer Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Message Viewer Window."));
 
     // Gfx Debugger
     path.sidebarName = "Gfx Debugger";
@@ -230,7 +292,7 @@ void SohMenu::AddMenuDevTools() {
         .CVar(CVAR_WINDOW("SohGfxDebugger"))
         .WindowName("GfxDebugger##SoH")
         .HideInSearch(true)
-        .Options(WindowButtonOptions().Tooltip("Enables the separate Gfx Debugger Window."));
+        .Options(WindowButtonOptions().Size(ImVec2(-1.0f, 56.0f)).Tooltip("Enables the separate Gfx Debugger Window."));
 }
 
 } // namespace SohGui

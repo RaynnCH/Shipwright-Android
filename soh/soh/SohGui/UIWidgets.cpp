@@ -309,6 +309,58 @@ bool Checkbox(const char* _label, bool* value, const CheckboxOptions& options) {
 
     const char* label = labelStr.c_str();
 
+#ifdef __ANDROID__
+    const bool androidSwitch = CVarGetInteger("gSettings.Menu.AndroidStyle", 1) != 0;
+#else
+    const bool androidSwitch = CVarGetInteger("gSettings.Menu.AndroidStyle", 0) != 0;
+#endif
+    if (androidSwitch && options.labelPosition == LabelPositions::Near &&
+        options.alignment == ComponentAlignments::Left && !none) {
+        // Android-style switch row: full-width card, 56px touch target, pill
+        // switch on the right. Classic style keeps the checkbox below.
+        ImGuiContext& g = *GImGui;
+        const ImGuiStyle& style = g.Style;
+        const ImGuiID id = window->GetID(label);
+        const float rowHeight = 56.0f;
+        const float availWidth = ImGui::GetContentRegionAvail().x;
+        ImVec2 pos = window->DC.CursorPos;
+        const ImRect total_bb(pos, pos + ImVec2(availWidth, rowHeight));
+        ImGui::ItemSize(total_bb, style.FramePadding.y);
+        if (!ImGui::ItemAdd(total_bb, id)) {
+            ImGui::EndDisabled();
+            return false;
+        }
+        bool hovered, held;
+        bool pressed = ImGui::ButtonBehavior(total_bb, id, &hovered, &held);
+        if (pressed) {
+            *value = !(*value);
+            ImGui::MarkItemEdited(id);
+        }
+        window->DrawList->AddRectFilled(
+            total_bb.Min, total_bb.Max,
+            ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImVec4(0.07f, 0.08f, 0.11f, 0.92f)), 12.0f);
+        const float labelWrapWidth = availWidth - 112.0f;
+        const ImVec2 label_size = ImGui::CalcTextSize(label, NULL, true, labelWrapWidth);
+        RenderText(pos + ImVec2(16.0f, (rowHeight - label_size.y) / 2), label, ImGui::FindRenderedTextEnd(label),
+                   true, labelWrapWidth);
+        const ImVec2 switchMax(total_bb.Max.x - 16.0f, pos.y + (rowHeight + 36.0f) / 2);
+        const ImVec2 switchMin = switchMax - ImVec2(64.0f, 36.0f);
+        const ImVec4 trackColor = *value ? ColorValues.at(options.color) : ImVec4(0.25f, 0.28f, 0.33f, 1.0f);
+        window->DrawList->AddRectFilled(switchMin, switchMax, ImGui::GetColorU32(trackColor), 18.0f);
+        const float knobX = *value ? switchMax.x - 18.0f : switchMin.x + 18.0f;
+        window->DrawList->AddCircleFilled(ImVec2(knobX, (switchMin.y + switchMax.y) / 2), 14.0f,
+                                          ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
+        ImGui::RenderNavHighlight(total_bb, id);
+        ImGui::EndDisabled();
+        if (options.disabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) &&
+            !options.disabledTooltip.empty()) {
+            ImGui::SetTooltip("%s", WrappedText(options.disabledTooltip).c_str());
+        } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !options.tooltip.empty()) {
+            ImGui::SetTooltip("%s", WrappedText(options.tooltip).c_str());
+        }
+        return pressed;
+    }
+
     PushStyleCheckbox(options.color, options.padding);
     ImGuiContext& g = *GImGui;
     const ImGuiStyle& style = g.Style;

@@ -162,12 +162,8 @@ void Menu::UpdateElement() {
 
 bool ModernMenuSidebarEntry(std::string label, bool androidStyle = false) {
     // Android-style menu (stage 1): native-feel rail/cards/touch targets in ImGui.
-    // Classic remains one toggle away in Settings > General.
-#ifdef __ANDROID__
-    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 1) != 0;
-#else
-    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 0) != 0;
-#endif
+    // Classic remains one toggle away in Settings > General. The caller
+    // (DrawElement) reads Menu.AndroidStyle once and passes it in.
     if (androidStyle) {
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 12.0f);
@@ -199,12 +195,17 @@ bool ModernMenuSidebarEntry(std::string label, bool androidStyle = false) {
     if (pressed) {
         ImGui::MarkItemEdited(sidebarId);
     }
-    window->DrawList->AddRectFilled(pos - style.FramePadding, pos + labelSize + style.FramePadding,
+    window->DrawList->AddRectFilled(androidStyle ? bb.Min : pos - style.FramePadding,
+                                    androidStyle ? bb.Max : pos + labelSize + style.FramePadding,
                                     ImGui::GetColorU32((held && hovered) ? ImGuiCol_ButtonActive
                                                        : hovered         ? ImGuiCol_ButtonHovered
                                                                          : ImGuiCol_Button),
                                     androidStyle ? 12.0f : 3.0f);
     UIWidgets::RenderText(pos, label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()), true);
+    if (androidStyle) {
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(5);
+    }
     return pressed;
 }
 
@@ -619,6 +620,11 @@ void Menu::DrawElement() {
         info.active = info.evaluation(info);
     }
     const char* headerCvar = CVAR_SETTING("Menu.ActiveHeader");
+#ifdef __ANDROID__
+    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 1) != 0;
+#else
+    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 0) != 0;
+#endif
 
     if (navigateToWidget) {
         if (menuEntries.contains(navigateMainEntry) &&
@@ -1033,12 +1039,21 @@ void Menu::DrawElement() {
     size_t columns = sidebar->at(sectionIndex).columnCount;
     size_t columnFuncs = sidebar->at(sectionIndex).columnWidgets.size();
     if (windowWidth < 800 ||
-        (androidStyle && headerIndex == "Settings" && (sectionIndex == "General" || sectionIndex == "Touch Controls"))) {
-        // Stage 1 pages read as one card list instead of desktop columns.
+        (androidStyle && ((headerIndex == "Settings" &&
+                           (sectionIndex == "General" || sectionIndex == "Touch Controls")) ||
+                          (headerIndex == "Dev Tools" && sectionIndex == "General")))) {
+        // Android-style pages read as one card list instead of desktop columns.
         columns = 1;
     }
     float columnWidth = (sectionWidth - style.ItemSpacing.x * columns) / columns;
     bool useColumns = columns > 1;
+    const bool androidCard = androidStyle && !useColumns;
+    if (androidCard) {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.06f, 0.09f, 0.92f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 16.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 12.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 22.0f);
+    }
     if (!useColumns || (headerSearch && menuSearchText.length() > 0)) {
         ImGui::SameLine();
         ImGui::SetNextWindowSizeConstraints({ sectionWidth, 0 }, { sectionWidth, columnHeight });
@@ -1108,6 +1123,10 @@ void Menu::DrawElement() {
     if (!useColumns || menuSearchText.length() > 0) {
         ImGui::EndChild();
     }
+    if (androidCard) {
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor();
+    }
 
     if (!popout) {
         ImGui::PopStyleVar();
@@ -1120,8 +1139,6 @@ void Menu::DrawElement() {
     if (androidStyle) {
         ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 0.45f),
                            "Sentuh: ketuk baris  |  Gamepad: D-pad pindah, A pilih, B kembali");
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(5);
     }
     if (freshOpen) {
         freshOpen = false;
