@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "SOHiOSTouchControls.h"
+#include "soh/Enhancements/controls/TouchHud.h"
 
 namespace {
 
@@ -639,18 +640,12 @@ typedef NS_ENUM(NSInteger, SOHAndroidButtonShape) {
 - (void)setSOHFaceButtonLayout:(NSInteger)layout {
     self.faceButtonLayout = std::clamp<NSInteger>(layout, 0, 2);
 
-    // Match Linkzenic Android's positional SDL mappings exactly.
-    if (self.faceButtonLayout == 0) {
-        self.buttonA.controllerButton = kButtonB;
-        self.buttonB.controllerButton = kButtonA;
-        self.buttonX.controllerButton = kButtonY;
-        self.buttonY.controllerButton = kButtonX;
-    } else {
-        self.buttonA.controllerButton = kButtonA;
-        self.buttonB.controllerButton = kButtonB;
-        self.buttonX.controllerButton = kButtonX;
-        self.buttonY.controllerButton = kButtonY;
-    }
+    // Layout changes placement; the printed letters keep their logical SDL identities.
+    // This matches the Android overlay and the button names shown by the input editor.
+    self.buttonA.controllerButton = kButtonA;
+    self.buttonB.controllerButton = kButtonB;
+    self.buttonX.controllerButton = kButtonX;
+    self.buttonY.controllerButton = kButtonY;
     [self setNeedsLayout];
 }
 
@@ -667,11 +662,13 @@ typedef NS_ENUM(NSInteger, SOHAndroidButtonShape) {
 }
 
 - (void)toggleControlsVisibility {
+    [self cancelAllInputs];
     self.controlsHiddenByUser = !self.controlsHiddenByUser;
     [self applyVisibility];
 }
 
 - (void)applyVisibility {
+    TouchHud_SetRegularHudVisible(self.controlsHiddenByUser);
     BOOL hideGameplayControls = self.controlsHiddenByUser || self.menuVisible;
     for (UIView* view in self.controlGroup.subviews) {
         view.hidden = hideGameplayControls;
@@ -852,6 +849,7 @@ static void ApplyTouchControlsState() {
     }
     SOHiOS_ApplyIntegratedTouch((__bridge void*)window,NO,NO);
     if (!sTouchControlsDesired) {
+        TouchHud_SetRegularHudVisible(NO);
         [sTouchOverlay cancelAllInputs];
         [sTouchOverlay removeFromSuperview];
         sTouchOverlay = nil;
@@ -873,6 +871,7 @@ static void ApplyTouchControlsState() {
         [window addSubview:sTouchOverlay];
     }
     [sTouchOverlay setSOHMenuVisible:sTouchControlsMenuVisible.load()];
+    [sTouchOverlay applyVisibility];
     [window bringSubviewToFront:sTouchOverlay];
 }
 

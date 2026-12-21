@@ -20,7 +20,7 @@ set(CMAKE_C_STANDARD 23 CACHE STRING "The C standard to use")
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum OS X deployment version")
 
-project(Ship VERSION 9.3.2 LANGUAGES C CXX)
+project(Ship VERSION 9.3.3 LANGUAGES C CXX)
 include(CMake/soh-cvars.cmake)
 include(CMake/lus-cvars.cmake)
 include(CMake/ControllerHudInputSupport.cmake)
@@ -198,12 +198,8 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 # Set LUS vars
 ################################################################################
 
-# Enable the Gfx debugger in LUS, which fetches its own libgfxd (desktop-only developer tool)
-if(ANDROID)
-    set(GFX_DEBUG_DISASSEMBLER OFF)
-else()
-    set(GFX_DEBUG_DISASSEMBLER ON)
-endif()
+# Enable the Gfx debugger in LUS, which fetches its own libgfxd
+set(GFX_DEBUG_DISASSEMBLER ON)
 
 # Tell LUS we're using F3DEX_GBI_2 (in a way that doesn't break libgfxd)
 set(GBI_UCODE F3DEX_GBI_2)
@@ -405,6 +401,15 @@ endif() # Host-only tools; Android packages their output and links Torch in-proc
 # Sub-projects
 ################################################################################
 add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship SYSTEM)
+if(CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/CMake/patch_sdl_motion.py" "${SDL2_SOURCE_DIR}"
+        RESULT_VARIABLE motion_patch_result)
+    if(NOT motion_patch_result EQUAL 0)
+        message(FATAL_ERROR "SDL controller-motion patch did not match this version")
+    endif()
+endif()
+
 quiet_target(libultraship "${WARNING_OVERRIDE}")
 target_compile_definitions(libultraship PUBLIC INCLUDE_MPQ_SUPPORT)
 if(CMAKE_SYSTEM_NAME STREQUAL "tvOS" AND TARGET SDL2-static)

@@ -90,7 +90,7 @@ UIFont* TouchFont(CGFloat size) {
     }
     return self;
 }
-- (void)shutdown { [self cancelInputs];[_displayLink invalidate];_displayLink=nil;[NSNotificationCenter.defaultCenter removeObserver:self]; }
+- (void)shutdown { TouchHud_SetRegularHudVisible(NO);[self cancelInputs];[_displayLink invalidate];_displayLink=nil;[NSNotificationCenter.defaultCenter removeObserver:self]; }
 - (void)suspend:(NSNotification*)note { if(_editing)[self finishEditing:NO];_suspended=YES;[self cancelInputs]; }
 - (void)resume:(NSNotification*)note { _suspended=NO;[self rebuild]; }
 - (void)configure:(Config)config {
@@ -125,13 +125,25 @@ UIFont* TouchFont(CGFloat size) {
     [self publish];[self setNeedsDisplay];
 }
 - (void)publish {
-    std::array<float,30> anchors{};bool navi=false;
+    TouchHud_SetRegularHudVisible(!_shown&&!_editing);
+    std::array<float,32> anchors{};bool navi=false;
     if(_layout.width<=0||_layout.height<=0) return;
     for(auto& c:_layout.controls) if(c.slot>=0&&_placement.visible(c.key)) {
         anchors[c.slot*3]=c.bounds.cx()/_layout.width;anchors[c.slot*3+1]=c.bounds.cy()/_layout.height;
         anchors[c.slot*3+2]=std::min(c.bounds.w,c.bounds.h)*.76f/_layout.height;
         if(c.slot==8)navi=c.key=="fairy"||c.key=="map"||(_config.style==3&&c.key=="cu");
     }
+    auto* map = _layout.find("map");
+    const float mapRight = map ? (map->bounds.x+map->bounds.w)/_layout.width : .68f;
+    float diamondBottom = .0f;
+    for (auto& c : _layout.controls) {
+        if (_placement.visible(c.key) && (c.key=="a" || c.key=="b" || c.key=="cl" || c.key=="cd" ||
+            (_config.style!=3 && c.key=="cr"))) {
+            diamondBottom=std::max(diamondBottom,(c.bounds.y+c.bounds.h)/_layout.height);
+        }
+    }
+    anchors[30]=(1+mapRight)*.5f;
+    anchors[31]=(1+(diamondBottom>0?diamondBottom:.89f))*.5f;
     TouchHud_SetLayout(anchors.data(),anchors.size(),_shown&&!_editing&&!_suspended&&!_menuVisible&&!(_state&1),navi);
 }
 - (BOOL)floating:(const TouchHud::Control&)c { return c.stick==0?_config.left:c.stick==1&&_config.right; }
@@ -179,14 +191,32 @@ UIFont* TouchFont(CGFloat size) {
     if(_editing) { [Color(0x080b12,.94) setFill];UIRectFill(self.bounds); }
     if(_config.style==3&&(_shown||_editing)&&(_editing||(!(_state&1)&&!_menuVisible))&&(_editing||_placement.visible("pad"))) {
         auto pad=_layout.find("pad");if(pad) {
-            CGRect b=TouchRect(pad->bounds);float arm=b.size.width/3;
-            UIBezierPath* cross=[UIBezierPath bezierPath];
-            const CGPoint outline[]={{1,0},{2,0},{2,1},{3,1},{3,2},{2,2},{2,3},{1,3},{1,2},{0,2},{0,1},{1,1}};
-            [cross moveToPoint:CGPointMake(b.origin.x+outline[0].x*arm,b.origin.y+outline[0].y*arm)];
-            for(int i=1;i<12;i++)[cross addLineToPoint:CGPointMake(b.origin.x+outline[i].x*arm,b.origin.y+outline[i].y*arm)];
-            [cross closePath];cross.lineJoinStyle=kCGLineJoinRound;
-            [Color(0x626b78,_editing?(_placement.visible("pad")?.7:.2):_config.opacity*.7) setFill];[cross fill];
-            [Color(0x626b78,_config.opacity) setStroke];cross.lineWidth=1.5*u;[cross stroke];
+            CGRect b=TouchRect(pad->bounds);
+            // Match Android's modern_touch_cross vector, including rounded inner corners.
+            const CGPoint outline[]={{75.57,0},{146.21,0},{146.21,75.57},{221.78,75.57},
+                {221.78,146.21},{146.21,146.21},{146.21,221.78},{75.57,221.78},
+                {75.57,146.21},{0,146.21},{0,75.57},{75.57,75.57}};
+            CGMutablePathRef shape=CGPathCreateMutable();
+            CGPathMoveToPoint(shape,nullptr,75.57,37.785);
+            for(int i=0;i<12;i++) {
+                CGPoint corner=outline[i],next=outline[(i+1)%12];
+                CGPathAddArcToPoint(shape,nullptr,corner.x,corner.y,next.x,next.y,i%3==2?5.41:11.5);
+            }
+            CGPathCloseSubpath(shape);
+            CGAffineTransform transform=CGAffineTransformMake(b.size.width/221.78,0,0,b.size.height/221.78,b.origin.x,b.origin.y);
+            UIBezierPath* cross=[UIBezierPath bezierPathWithCGPath:shape];CGPathRelease(shape);
+            [cross applyTransform:transform];
+            CGContextSaveGState(context);
+            if(!_editing) for(const auto& direction:_layout.controls)
+                if(TouchHud::DpadDirection(direction.key)&&!_placement.visible(direction.key)) {
+                    UIBezierPath* clip=[UIBezierPath bezierPathWithRect:self.bounds];
+                    [clip appendPath:[UIBezierPath bezierPathWithRect:TouchRect(direction.bounds)]];
+                    clip.usesEvenOddFillRule=YES;[clip addClip];
+                }
+            CGFloat alpha=_editing?(_placement.visible("pad")?.75:.25):_config.opacity;
+            [Color(0xffffff,std::min(1.0,alpha*(37.0/255.0)/.28)) setStroke];
+            cross.lineWidth=2.5*b.size.width/221.78;[cross stroke];
+            CGContextRestoreGState(context);
         }
     }
     for(auto& c:_layout.controls) {
@@ -354,7 +384,7 @@ void SOHiOS_ConfigureIntegratedTouch(int style,float scale,float opacity,int lef
 void SOHiOS_ApplyIntegratedTouch(void* target,int enabled,int menuVisible) {
     UIWindow* window=(__bridge UIWindow*)target;
     if(!enabled||current.style==0) {
-        [integrated shutdown];[integrated removeFromSuperview];integrated=nil;TouchHud_Reset();return;
+        [integrated shutdown];[integrated removeFromSuperview];integrated=nil;TouchHud_SetRegularHudVisible(NO);TouchHud_Reset();return;
     }
     if(!integrated) {
         integrated=[[SOHIntegratedTouchOverlay alloc] initWithFrame:window.bounds];

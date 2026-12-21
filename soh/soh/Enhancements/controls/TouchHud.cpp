@@ -482,6 +482,16 @@ extern "C" void TouchHud_SetRegularHudVisible(int visible) {
 }
 extern "C" int TouchHud_RegularHudVisible() { return regularHudVisible; }
 extern "C" int TouchHud_IsActive() { return active && !TouchHud_RegularHudVisible() && !(state.load() & 1); }
+extern "C" int TouchHud_SwapCorners() {
+    if (!CVarGetInteger(CVAR_SETTING("TouchControls.SwapMinimapAndRupees"), 0) ||
+        TouchHud_RegularHudVisible() || CVarGetInteger(CVAR_SETTING("TouchControls.Disabled"), 0))
+        return false;
+    const bool classic = CVarGetInteger(CVAR_SETTING("TouchControls.Style"), 0) == 0;
+    return classic ? !(state.load() & 1) : TouchHud_IsActive();
+}
+extern "C" int16_t TouchHud_MinimapShift(int16_t originalX) {
+    return OTRGetRectDimensionFromLeftEdge(12) - OTRGetRectDimensionFromRightEdge(originalX);
+}
 extern "C" void TouchHud_MarkContent(int slot) {
     if (TouchHud_IsActive() && slot >= 0 && slot < 10) drawnContent.fetch_or(1u << slot);
 }
@@ -531,6 +541,8 @@ extern "C" void TouchHud_SetStick(int, int) { }
 extern "C" void TouchHud_Reset() { }
 extern "C" void TouchHud_SetLayout(const float*, int, int, int) { }
 extern "C" int TouchHud_IsActive() { return 0; }
+extern "C" int TouchHud_SwapCorners() { return 0; }
+extern "C" int16_t TouchHud_MinimapShift(int16_t) { return 0; }
 extern "C" int TouchHud_RegularHudVisible() { return 0; }
 extern "C" void TouchHud_SetRegularHudVisible(int) { }
 extern "C" void TouchHud_MarkContent(int) { }
