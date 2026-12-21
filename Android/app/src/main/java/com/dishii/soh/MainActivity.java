@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
-import java.util.concurrent.CountDownLatch;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,13 +57,24 @@ import android.os.VibrationEffect;
 
 //This class is the main SDLActivity and just sets up a bunch of default files
 public class MainActivity extends SDLActivity{
+    private ControllerMotion controllerMotion;
+
+    // Called by the native gyro mapping for the controller assigned to its port.
+    public float[] getControllerGyro(String name) {
+        return controllerMotion == null ? null : controllerMotion.read(name);
+    }
+    public boolean hasControllerGyro(String name) {
+        return controllerMotion != null && controllerMotion.has(name);
+    }
 
     SharedPreferences preferences;
-    private static final CountDownLatch setupLatch = new CountDownLatch(1);
+    private final SetupGate activitySetupGate = new SetupGate();
+    private static volatile SetupGate setupGate = new SetupGate();
+    private SetupDiagnostics setupDiagnostics;
     private volatile boolean mIsAiming = false;
     private static final int COPY_BUFFER_SIZE = 65536;
     private static final int RUMBLE_MAX_DURATION_MS = 5000;
-    private static final String DATA_FOLDER_NAME = "SOHR";
+    private static final String DATA_FOLDER_NAME = BuildConfig.DEBUG ? "SOHR-Test" : "SOHR";
     private static String currentDataRootPath = "/storage/emulated/0/" + DATA_FOLDER_NAME;
     private static final String PREF_DATA_ROOT_PATH = "dataRootPath";
     private static final String PREF_LEGACY_DATA_MIGRATION_COMPLETE = "legacyDataMigrationComplete";
@@ -78,14 +88,16 @@ public class MainActivity extends SDLActivity{
     private static final int TOUCH_FACE_BUTTON_LAYOUT_GAMECUBE = 2;
     private static final String SUPPORT_FILES_VERSION_MARKER = ".android_support_files_version";
     // Bump only for support archive/layout changes. Extractor YAML is content-versioned separately.
-    private static final String SUPPORT_FILES_VERSION = "soh-9.3.1-torch-support-3";
+    private static final String SUPPORT_FILES_VERSION = "soh-9.3.3-support-1";
     private AlertDialog dataRootMigrationDialog;
     private AlertDialog setupProgressDialog;
+    private boolean awaitingStorageSettings;
+    private boolean startupComplete;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setupGate = activitySetupGate;
         super.onCreate(savedInstanceState);
-        recordPreviousExit();
 
         Log.i("SoH", "onCreate start");
 
@@ -103,7 +115,8 @@ public class MainActivity extends SDLActivity{
         if (hasStoragePermission()) {
             beginSetupOrChooseDataRoot();
         } else {
-            requestStoragePermission();
+            // Launch Settings after the first resume, so it cannot be mistaken for the return.
+            getWindow().getDecorView().post(this::requestStoragePermission);
         }
 
         setupControllerOverlay();
@@ -112,12 +125,8 @@ public class MainActivity extends SDLActivity{
         Log.i("SoH", "onCreate complete");
     }
 
-    public static void waitForSetupFromNative() {
-        try {
-            setupLatch.await();  // Block until setup is complete
-        } catch (InterruptedException e) {
-            e.printStackTrace();
-        }
+    public static boolean waitForSetupFromNative() {
+        return setupGate.awaitReady();
     }
 
     public static String getDataRootPathFromNative() {
@@ -133,15 +142,15 @@ public class MainActivity extends SDLActivity{
         }
     }
 
-    private void refreshBundledSupportFiles() {
+    private void refreshBundledSupportFiles() throws IOException {
         File targetRootFolder = getTargetRootFolder();
 
         // These files come from the APK. ROM archives are user-generated and
         // are retained across support updates; native version checks request
         // re-extraction only when their format is actually incompatible.
-        deleteIfExists(new File(targetRootFolder, "soh.otr"));
-        deleteIfExists(new File(targetRootFolder, "soh.o2r"));
-        deleteIfExists(getSupportFilesMarkerFile(targetRootFolder));
+        deleteRequiredFile(new File(targetRootFolder, "soh.otr"));
+        deleteRequiredFile(new File(targetRootFolder, "soh.o2r"));
+        deleteRequiredFile(getSupportFilesMarkerFile(targetRootFolder));
     }
 
     private File getSupportFilesMarkerFile(File targetRootFolder) {
@@ -222,79 +231,6 @@ public class MainActivity extends SDLActivity{
         }
 
         return new File(configuredPath);
-    }
-
-    /**
-     * Records why the previous process ended (Android 11+) into last-exit.txt in the data folder, or in the app's own
-     * external files folder when the data folder is not writable yet. A native crash trace is added as readable text
-     * (frames, signal) and, raw, as last-exit-trace.bin. It only reads system history, installs no crash handler and
-     * runs on a background thread so it cannot delay or affect start-up.
-     */
-    private void recordPreviousExit() {
-        if (Build.VERSION.SDK_INT < 30) {
-            return;
-        }
-        final File primary = getDefaultDataRootFolder();
-        final File fallback = getExternalFilesDir(null);
-        new Thread(() -> {
-            try {
-                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
-                java.util.List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(null, 0, 5);
-                if (exits == null || exits.isEmpty()) {
-                    return;
-                }
-                File dir = (primary.isDirectory() && primary.canWrite()) ? primary : fallback;
-                if (dir == null) {
-                    return;
-                }
-                StringBuilder report = new StringBuilder();
-                boolean savedRaw = false;
-                for (android.app.ApplicationExitInfo info : exits) {
-                    report.append(new java.util.Date(info.getTimestamp())).append(" reason=").append(info.getReason())
-                            .append(" status=").append(info.getStatus()).append(" importance=")
-                            .append(info.getImportance()).append(" desc=").append(info.getDescription()).append("\n");
-                    int reason = info.getReason();
-                    if (reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
-                        reason == android.app.ApplicationExitInfo.REASON_ANR) {
-                        try (InputStream trace = info.getTraceInputStream()) {
-                            if (trace != null) {
-                                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                                byte[] buffer = new byte[8192];
-                                int length;
-                                while ((length = trace.read(buffer)) > 0 && bytes.size() < 262144) {
-                                    bytes.write(buffer, 0, length);
-                                }
-                                byte[] data = bytes.toByteArray();
-                                if (!savedRaw && reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) {
-                                    try (FileOutputStream raw = new FileOutputStream(new File(dir, "last-exit-trace.bin"))) {
-                                        raw.write(data);
-                                    }
-                                    savedRaw = true;
-                                }
-                                // Readable parts of the trace (signal line, frames with library names and symbols)
-                                StringBuilder run = new StringBuilder();
-                                int lines = 0;
-                                for (byte b : data) {
-                                    if (b >= 32 && b < 127) {
-                                        run.append((char) b);
-                                    } else {
-                                        if (run.length() >= 6 && lines < 200) {
-                                            report.append("  ").append(run).append("\n");
-                                            lines++;
-                                        }
-                                        run.setLength(0);
-                                    }
-                                }
-                            }
-                        } catch (Throwable ignored) { }
-                    }
-                    report.append("\n");
-                }
-                try (FileOutputStream out = new FileOutputStream(new File(dir, "last-exit.txt"))) {
-                    out.write(report.toString().getBytes("UTF-8"));
-                }
-            } catch (Throwable ignored) { }
-        }, "SoH-last-exit").start();
     }
 
     private File getDefaultDataRootFolder() {
@@ -570,44 +506,30 @@ public class MainActivity extends SDLActivity{
         }
     }
 
-    private static final int MIC_PERMISSION_REQUEST_CODE = 2297;
-
-    // Called from native code (MicOcarina) when the microphone ocarina is turned on.
-    public boolean hasMicPermission() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M
-                || ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED;
-    }
-
-    // Permission is asked at most once per session: a denial must never turn
-    // into a dialog every second while the ocarina is out.
-    private boolean micPermissionRequested = false;
-    private boolean micPermissionDenied = false;
-
-    public boolean micPermissionDenied() {
-        return micPermissionDenied && !hasMicPermission();
-    }
-
-    public void requestMicPermission() {
-        runOnUiThread(() -> {
-            if (!hasMicPermission() && !micPermissionRequested) {
-                micPermissionRequested = true;
-                ActivityCompat.requestPermissions(this, new String[]{ Manifest.permission.RECORD_AUDIO },
-                        MIC_PERMISSION_REQUEST_CODE);
-            }
-        });
-    }
-
     private static final int STORAGE_PERMISSION_REQUEST_CODE = 2296;
     private static final int FILE_PICKER_REQUEST_CODE = 0;
 
     private void requestStoragePermission() {
+        if (isFinishing() || isDestroyed() || awaitingStorageSettings) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Android 11+ → MANAGE_EXTERNAL_STORAGE
             if (!Environment.isExternalStorageManager()) {
                 Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                 intent.setData(Uri.parse("package:" + getPackageName()));
-                startActivityForResult(intent, STORAGE_PERMISSION_REQUEST_CODE);
+                // A singleInstance activity can receive RESULT_CANCELED immediately.
+                // Settings does not return a useful result; check access on resume instead.
+                awaitingStorageSettings = true;
+                try {
+                    startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (android.content.ActivityNotFoundException | SecurityException failure) {
+                        awaitingStorageSettings = false;
+                        showStorageAccessFailure();
+                    }
+                }
             } else {
                 beginSetupOrChooseDataRoot();
             }
@@ -670,19 +592,27 @@ public class MainActivity extends SDLActivity{
 
     public void checkAndSetupFiles() {
         File targetRootFolder = getTargetRootFolder();
+        setupDiagnostics = new SetupDiagnostics(targetRootFolder, getFilesDir());
+        setupDiagnostics.add("App: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
+        setupDiagnostics.add("Android: " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT);
+        setupDiagnostics.add("Device: " + Build.MANUFACTURER + " " + Build.MODEL);
+        setupDiagnostics.add("Storage: " + (targetRootFolder.getAbsolutePath().startsWith(
+                Environment.getExternalStorageDirectory().getAbsolutePath()) ? "internal/shared" : "other volume"));
+        setupDiagnostics.add("Available bytes: " + targetRootFolder.getUsableSpace());
         File assetsFolder = new File(targetRootFolder, "assets");
         File sohOtrFile = new File(targetRootFolder, "soh.o2r");
 
         boolean isMissingAssets = !assetsFolder.exists() || assetsFolder.listFiles() == null || assetsFolder.listFiles().length == 0;
         boolean isMissingSohOtr = !sohOtrFile.isFile() || sohOtrFile.length() == 0;
 
-        if (!targetRootFolder.exists() || isMissingAssets || isMissingSohOtr || !isSupportFilesMarkerCurrent()
+        if ((BuildConfig.DEBUG && getIntent().getBooleanExtra("soh_setup_failure", false)) ||
+                !targetRootFolder.exists() || isMissingAssets || isMissingSohOtr || !isSupportFilesMarkerCurrent()
                 || !ExtractorAssetState.isCurrent(targetRootFolder, getBundledExtractorVersion())) {
             showSetupProgressDialog("Preparing Data Folder",
                     "Copying required support files. Please keep Ship of Harkinian open; SD cards may take a few minutes.");
             Executors.newSingleThreadExecutor().execute(() -> setupFilesInBackground(targetRootFolder));
         } else {
-            setupLatch.countDown();
+            activitySetupGate.succeed();
         }
     }
 
@@ -699,98 +629,72 @@ public class MainActivity extends SDLActivity{
     }
 
     private void setupFilesInBackground(File targetRootFolder) {
-        boolean setupFailed = false;
-        Log.i("setupFiles", "Copying support files to: " + targetRootFolder.getAbsolutePath());
-
-        if (!ensureTargetRootFolderReady(targetRootFolder)) {
-            dismissSetupProgressDialog();
-            showStorageAccessFailure();
-            return;
-        }
-
-        String extractorVersion = getBundledExtractorVersion();
-        if (extractorVersion == null) {
-            dismissSetupProgressDialog();
-            showSetupFailure("The bundled extractor version is missing. Please install a complete APK build.");
-            return;
-        }
-        // Read legacy state before refreshing its support marker. Code/shader-only
-        // updates must not delete and recopy over 20,000 unchanged YAML files.
-        boolean copyExtractor = ExtractorAssetState.needsCopy(targetRootFolder, extractorVersion);
-        if (!isSupportFilesMarkerCurrent()) {
-            refreshBundledSupportFiles();
-        }
-
-        migrateLegacyAppDataIfNeeded(targetRootFolder);
-
-        // Always ensure mods folder exists
-        File targetModsDir = new File(targetRootFolder, "mods");
-        if (!targetModsDir.exists() && !targetModsDir.mkdirs()) {
-            dismissSetupProgressDialog();
-            showSetupFailure("Failed to create the mods folder.");
-            return;
-        }
-
-        // Copy assets/ from internal
-        File targetAssetsDir = new File(targetRootFolder, "assets");
         try {
+            setupDiagnostics.step("Check data-folder access");
+            if (!ensureTargetRootFolderReady(targetRootFolder))
+                throw new IOException("The SOH folder is not writable. Check file access and storage availability.");
+
+            if (BuildConfig.DEBUG && getIntent().getBooleanExtra("soh_setup_failure", false)) {
+                setupDiagnostics.step("Copy extractor support files");
+                throw new IOException("Diagnostic test: cannot write " +
+                        new File(targetRootFolder, "assets/diagnostic-test.yaml"));
+            }
+
+            setupDiagnostics.step("Read bundled extractor revision");
+            String extractorVersion = getBundledExtractorVersion();
+            if (extractorVersion == null)
+                throw new IOException("The APK is missing a valid extractor.version file.");
+            boolean copyExtractor = ExtractorAssetState.needsCopy(targetRootFolder, extractorVersion);
+            setupDiagnostics.add("Extractor copy needed: " + copyExtractor);
+
+            if (!isSupportFilesMarkerCurrent()) {
+                setupDiagnostics.step("Refresh bundled support archive");
+                refreshBundledSupportFiles();
+            }
+
+            setupDiagnostics.step("Check legacy data");
+            migrateLegacyAppDataIfNeeded(targetRootFolder);
+            setupDiagnostics.step("Create mods folder");
+            File targetModsDir = new File(targetRootFolder, "mods");
+            if (!targetModsDir.isDirectory() && !targetModsDir.mkdirs())
+                throw new IOException("Cannot create " + targetModsDir);
+
+            File targetAssetsDir = new File(targetRootFolder, "assets");
             if (copyExtractor) {
-                // Invalidate first: an interrupted copy must never look complete.
+                setupDiagnostics.step("Invalidate extractor completion markers");
                 deleteRequiredFile(getSupportFilesMarkerFile(targetRootFolder));
                 deleteRequiredFile(new File(targetRootFolder, ExtractorAssetState.MARKER));
+                setupDiagnostics.step("Remove outdated extractor support files");
                 deleteRecursiveIfExists(targetAssetsDir);
-                if (!targetAssetsDir.mkdirs() && !targetAssetsDir.isDirectory()) {
-                    throw new IOException("Failed to create assets folder: " + targetAssetsDir.getAbsolutePath());
-                }
+                setupDiagnostics.step("Create extractor support folder");
+                if (!targetAssetsDir.mkdirs() && !targetAssetsDir.isDirectory())
+                    throw new IOException("Cannot create " + targetAssetsDir);
+                setupDiagnostics.step("Copy extractor support files");
                 AssetCopyUtil.copyAssetsToExternal(this, "assets", targetAssetsDir.getAbsolutePath());
-                Log.i("setupFiles", "Extractor files copied for revision " + extractorVersion);
-            } else {
-                Log.i("setupFiles", "Reusing unchanged extractor files");
             }
+            setupDiagnostics.step("Write extractor completion marker");
             ExtractorAssetState.markComplete(targetRootFolder, extractorVersion);
-        } catch (IOException e) {
-            e.printStackTrace();
-            setupFailed = true;
-            runOnUiThread(() -> Toast.makeText(this, "Error copying assets", Toast.LENGTH_LONG).show());
-        }
 
-        // The matching support archive is required and bundled with this APK.
-        File supportArchive = new File(targetRootFolder, "soh.o2r");
-        if (!isSupportFilesMarkerCurrent() || !supportArchive.isFile() || supportArchive.length() == 0) {
-            try (InputStream assetIn = getAssets().open("soh.o2r")) {
-                File targetOtrFile = new File(targetRootFolder, "soh.o2r");
-                targetOtrFile.delete();
-                try (OutputStream out = new FileOutputStream(targetOtrFile)) {
+            File supportArchive = new File(targetRootFolder, "soh.o2r");
+            if (!isSupportFilesMarkerCurrent() || !supportArchive.isFile() || supportArchive.length() == 0) {
+                setupDiagnostics.step("Copy bundled soh.o2r");
+                try (InputStream in = getAssets().open("soh.o2r");
+                     OutputStream out = new FileOutputStream(supportArchive)) {
                     byte[] buffer = new byte[COPY_BUFFER_SIZE];
                     int read;
-                    while ((read = assetIn.read(buffer)) != -1) {
-                        out.write(buffer, 0, read);
-                    }
+                    while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
                 }
-                runOnUiThread(() -> Toast.makeText(this, "soh.o2r copied", Toast.LENGTH_SHORT).show());
-            } catch (IOException e) {
-                Log.e("setupFiles", "Failed to copy bundled soh.o2r", e);
-                setupFailed = true;
             }
-        }
-
-        if (setupFailed) {
-            dismissSetupProgressDialog();
-            showSetupFailure("Required support files could not be copied. Please install a complete APK build.");
-            return;
-        }
-
-        try {
+            setupDiagnostics.step("Write support completion marker");
             writeSupportFilesMarker(targetRootFolder);
-        } catch (IOException e) {
-            Log.e("setupFiles", "Failed to write support files marker", e);
+            setupDiagnostics.add("Result: success");
+            saveSetupDiagnostics();
             dismissSetupProgressDialog();
-            showSetupFailure("Required support files could not be finalized.");
-            return;
+            activitySetupGate.succeed();
+        } catch (IOException | SecurityException e) {
+            setupDiagnostics.add("Available bytes at failure: " + targetRootFolder.getUsableSpace());
+            showSetupFailure(setupDiagnostics.failure(e));
         }
-
-        dismissSetupProgressDialog();
-        setupLatch.countDown();
     }
 
     private void migrateLegacyAppDataIfNeeded(File targetRootFolder) {
@@ -835,18 +739,66 @@ public class MainActivity extends SDLActivity{
         runOnUiThread(() -> Toast.makeText(this, "Existing save data checked", Toast.LENGTH_SHORT).show());
     }
 
-    private void showSetupFailure(String message) {
-        setupLatch.countDown();
-        runOnUiThread(() -> new AlertDialog.Builder(this)
-                .setTitle("Setup Failed")
-                .setMessage(message)
-                .setCancelable(false)
-                .setPositiveButton("Close", (dialog, which) -> finish())
-                .show());
+    private void saveSetupDiagnostics() {
+        if (setupDiagnostics == null) return;
+        try {
+            setupDiagnostics.write(new File(getFilesDir(), "setup-diagnostics.log"));
+        } catch (IOException | SecurityException e) {
+            Log.w("setupFiles", "Could not save private setup report", e);
+        }
+        try {
+            setupDiagnostics.write(new File(getTargetRootFolder(), "setup-diagnostics.log"));
+        } catch (IOException | SecurityException e) {
+            Log.w("setupFiles", "Could not save report in SOH folder");
+        }
     }
 
-
-
+    private void showSetupFailure(String message) {
+        boolean beforeStartup = !activitySetupGate.isReady();
+        activitySetupGate.fail();
+        dismissSetupProgressDialog();
+        if (setupDiagnostics == null) {
+            setupDiagnostics = new SetupDiagnostics(getTargetRootFolder(), getFilesDir());
+            setupDiagnostics.add(message);
+        }
+        saveSetupDiagnostics();
+        runOnUiThread(() -> {
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("Setup Failed")
+                    .setMessage(message + (beforeStartup ? "\n\nROM extraction has not started. " : "\n\n") +
+                            "Your saves and mods have not been removed. " +
+                            "Use Share details or Copy details to send the setup report.")
+                    .setCancelable(false)
+                    .setPositiveButton("Close", (d, which) -> {
+                        activitySetupGate.close();
+                        finish();
+                    })
+                    .setNegativeButton("Share details", null)
+                    .setNeutralButton("Copy details", null)
+                    .create();
+            dialog.setOnShowListener(d -> {
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+                    Intent share = new Intent(Intent.ACTION_SEND);
+                    share.setType("text/plain");
+                    share.putExtra(Intent.EXTRA_SUBJECT, "SOH setup diagnostic");
+                    share.putExtra(Intent.EXTRA_TEXT, setupDiagnostics.text());
+                    try {
+                        startActivity(Intent.createChooser(share, "Share setup report"));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(this, "No sharing app available. Use Copy details.", Toast.LENGTH_LONG).show();
+                    }
+                });
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                    android.content.ClipboardManager clipboard =
+                            (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                            "SOH setup diagnostic", setupDiagnostics.text()));
+                    Toast.makeText(this, "Setup details copied", Toast.LENGTH_SHORT).show();
+                });
+            });
+            dialog.show();
+        });
+    }
 
     private native void nativeHandleSelectedFile(String filePath);
     private native void nativeDialogResult(int result);
@@ -892,15 +844,6 @@ public class MainActivity extends SDLActivity{
 
         } else if (requestCode == FILE_PICKER_REQUEST_CODE) {
             nativeHandleSelectedFile(null);
-        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
-            // Handle MANAGE_EXTERNAL_STORAGE result
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                if (Environment.isExternalStorageManager()) {
-                    beginSetupOrChooseDataRoot();
-                } else {
-                    showStorageAccessFailure();
-                }
-            }
         }
     }
 
@@ -908,9 +851,7 @@ public class MainActivity extends SDLActivity{
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (requestCode == MIC_PERMISSION_REQUEST_CODE) {
-            micPermissionDenied = !hasMicPermission();
-        } else if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
+        if (requestCode == STORAGE_PERMISSION_REQUEST_CODE) {
             if (hasStoragePermission()) {
                 beginSetupOrChooseDataRoot();
             } else {
@@ -995,7 +936,14 @@ public class MainActivity extends SDLActivity{
     }
 
     @Override
+    protected void onDestroy() {
+        activitySetupGate.close();
+        super.onDestroy();
+    }
+
+    @Override
     protected void onPause() {
+        if (controllerMotion != null) controllerMotion.pause();
         if (integratedTouchView != null) integratedTouchView.suspend();
         super.onPause();
         setItemButtonHeld(false);
@@ -1005,27 +953,19 @@ public class MainActivity extends SDLActivity{
     @Override
     protected void onResume() {
         super.onResume();
+        if (controllerMotion == null) controllerMotion = new ControllerMotion(this);
+        controllerMotion.resume();
         if (integratedTouchView != null) integratedTouchView.resume();
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && integratedTouchView != null) {
-            Log.i("SoH", "onWindowFocusChanged(true): invalidate touch view");
-            integratedTouchView.invalidate();
+        if (awaitingStorageSettings) {
+            awaitingStorageSettings = false;
+            if (hasStoragePermission()) beginSetupOrChooseDataRoot();
+            else showStorageAccessFailure();
         }
     }
 
     @Override
     public void onBackPressed() {
-        if (integratedTouchView != null && integratedTouchView.cancelEditing()) return;
-        // A menu context (pause/journal/save prompt) consumes Back; otherwise the
-        // old path forwards it to SDL, which opens the SoH menu.
-        try {
-            if (integratedBackPressed()) return;
-        } catch (UnsatisfiedLinkError notYetImplemented) { }
-        super.onBackPressed();
+        if (integratedTouchView == null || !integratedTouchView.cancelEditing()) super.onBackPressed();
     }
 
     @Override
@@ -1056,43 +996,29 @@ public class MainActivity extends SDLActivity{
     private int rightStickPointerId = MotionEvent.INVALID_POINTER_ID;
     private float leftStickStartX;
     private float leftStickStartY;
-    private float leftStickFixedX = Float.NaN;
-    private float leftStickFixedY = Float.NaN;
     private float rightStickStartX;
     private float rightStickStartY;
     private boolean touchControlsMenuVisible = false;
+    native void setRegularHudVisible(boolean visible);
     private IntegratedTouchView integratedTouchView;
     private boolean integratedLookHeld;
     native int integratedTouchState();
-    native int[] integratedTouchRing();
-    native void integratedRingSelect(int index);
-    native void integratedQuickSelectSize(int percent, boolean commit);
     native int[] integratedTouchBindings(int mode);
     native void integratedTouchButton(int mask, boolean down);
     native void integratedTouchStick(int x, int y);
     native void integratedTouchReset();
     native void integratedTouchLayout(float[] anchors, boolean active, boolean naviUtilityIcon);
-    // Native-touch menu: normalized pointer (phase 0 down, 1 move, 2 up, 3 cancel),
-    // chrome action (1 Back, 2 OK), and system Back routing (true = menu handled it).
-    native void integratedTouchPointer(float x, float y, int phase, int pointerId);
-    native void integratedTouchMenuAction(int action);
-    native boolean integratedBackPressed();
 
     public void setIntegratedTouchFromNative(int mode, float scale, float opacity, boolean transparentSticks, boolean floatingRight) {
-        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(4, mode)))
+        preferences.edit().putInt("integratedTouchMode", Math.max(0, Math.min(3, mode)))
                 .putFloat("integratedTouchScale", scale).putFloat("integratedTouchOpacity", opacity)
                 .putBoolean("touchTransparentSticks", transparentSticks)
                 .putBoolean("touchRightStickFloating", floatingRight).apply();
         runOnUiThread(this::applyTouchControlsVisibility);
     }
-    public void setTouchSwipeLookFromNative(boolean enabled, float sensitivity, boolean invertY) {
-        preferences.edit().putBoolean("touchSwipeLook", enabled).putFloat("touchSwipeLookSens", sensitivity)
-                .putBoolean("touchSwipeLookInvertY", invertY).apply();
-        runOnUiThread(this::applyTouchControlsVisibility);
-    }
     public void editIntegratedTouchFromNative() {
         runOnUiThread(() -> {
-            if (preferences.getInt("integratedTouchMode", 0) == 0 ||
+            if (preferences.getInt("integratedTouchMode", 3) == 0 ||
                     preferences.getBoolean(PREF_TOUCH_CONTROLS_DISABLED, false)) {
                 Toast.makeText(this, "Select an integrated touch preset and enable touch controls first.", Toast.LENGTH_LONG).show();
             } else if (integratedTouchView != null) integratedTouchView.startEditing();
@@ -1103,7 +1029,6 @@ public class MainActivity extends SDLActivity{
                 mask == 0x100 ? 3 : mask == 0x8000 ? 4 : mask == 0x4000 ? 5 : -1;
         if (direction >= 0) nativeMenuNavKey(direction, down);
     }
-    native void setRegularHudVisible(boolean visible);
     native boolean integratedRightStick(int x, int y);
     void integratedLook(float x, float y, boolean active) {
         if (integratedRightStick(active ? Math.round(x*85) : 0, active ? Math.round(-y*85) : 0)) {
@@ -1240,6 +1165,13 @@ public class MainActivity extends SDLActivity{
 
     public void setTouchControlsMenuVisibleFromNative(boolean visible) {
         runOnUiThread(() -> {
+            if (touchControlsMenuVisible == visible) return;
+            if (visible && overlayView != null) {
+                MotionEvent cancel = MotionEvent.obtain(0, android.os.SystemClock.uptimeMillis(),
+                        MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                overlayView.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
             touchControlsMenuVisible = visible;
             applyTouchControlsVisibility();
         });
@@ -1250,11 +1182,12 @@ public class MainActivity extends SDLActivity{
             return;
         }
         boolean floating = preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true);
-        if (!floating && !Float.isNaN(leftStickFixedX)) {
-            leftJoystick.setX(leftStickFixedX);
-            leftJoystick.setY(leftStickFixedY);
-            leftJoystickKnob.setX(leftJoystick.getWidth() / 2.0f - leftJoystickKnob.getWidth() / 2.0f);
-            leftJoystickKnob.setY(leftJoystick.getHeight() / 2.0f - leftJoystickKnob.getHeight() / 2.0f);
+        if (!floating) {
+            // ConstraintLayout owns the fixed bottom-left anchor, even after resizing.
+            leftJoystick.setTranslationX(0);
+            leftJoystick.setTranslationY(0);
+            leftJoystickKnob.setTranslationX(0);
+            leftJoystickKnob.setTranslationY(0);
         }
         leftJoystick.setVisibility(floating ? View.INVISIBLE : View.VISIBLE);
     }
@@ -1325,8 +1258,21 @@ public class MainActivity extends SDLActivity{
         button.animate().scaleX(scale).scaleY(scale).setDuration(60).start();
     }
 
+    public void onExtractionFinished() {
+        runOnUiThread(() -> {
+            startupComplete = true;
+            applyTouchControlsVisibility();
+        });
+    }
+
     private void applyTouchControlsVisibility() {
         if (overlayView == null) {
+            return;
+        }
+        // Native extraction runs before gameplay can publish touch/menu state.
+        if (!startupComplete) {
+            overlayView.setVisibility(View.GONE);
+            if (integratedTouchView != null) integratedTouchView.setVisibility(View.GONE);
             return;
         }
 
@@ -1336,15 +1282,13 @@ public class MainActivity extends SDLActivity{
             leftJoystick.getBackground().mutate().setAlpha(
                     transparentSticks || preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true) ? 0 : 255);
         }
-        int integratedMode = preferences.getInt("integratedTouchMode", 0);
+        int integratedMode = preferences.getInt("integratedTouchMode", 3);
         if (integratedTouchView != null) {
             integratedTouchView.configure(integratedMode, !touchControlsDisabled,
                     preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true),
                     preferences.getBoolean("touchRightStickFloating", true),
                     preferences.getFloat("integratedTouchScale", 1),
-                    preferences.getFloat("integratedTouchOpacity", .55f), transparentSticks,
-                    preferences.getBoolean("touchSwipeLook", true), preferences.getFloat("touchSwipeLookSens", 1f),
-                    preferences.getBoolean("touchSwipeLookInvertY", false));
+                    preferences.getFloat("integratedTouchOpacity", .55f), transparentSticks);
             if (integratedMode != 0) {
                 overlayView.setVisibility(View.GONE);
                 DisableTouchArea();
@@ -1352,7 +1296,7 @@ public class MainActivity extends SDLActivity{
             }
         }
         setRegularHudVisible(!touchControlsDisabled && preferences.getBoolean(PREF_TOUCH_CONTROLS_HIDDEN, false));
-        overlayView.setVisibility(touchControlsDisabled ? View.GONE : View.VISIBLE);
+        overlayView.setVisibility(touchControlsDisabled || touchControlsMenuVisible ? View.GONE : View.VISIBLE);
 
         if (buttonGroup != null) {
             boolean controlsHidden = preferences.getBoolean(PREF_TOUCH_CONTROLS_HIDDEN, false);
@@ -1457,9 +1401,9 @@ public class MainActivity extends SDLActivity{
 
     private void setupFloatingJoystick(FrameLayout touchArea) {
         final float maxRadius = dpToPixels(51);
-        leftJoystick.post(() -> {
-            leftStickFixedX = leftJoystick.getX();
-            leftStickFixedY = leftJoystick.getY();
+        leftJoystick.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (l == oldL && t == oldT && r == oldR && b == oldB) return;
+            resetLeftStick();
             applyTouchLeftStickMode();
         });
         touchArea.setOnTouchListener((view, event) -> {
@@ -1468,6 +1412,7 @@ public class MainActivity extends SDLActivity{
             }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    leftStickPointerId = event.getPointerId(event.getActionIndex());
                     boolean floating = preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true);
                     if (floating) {
                         leftStickStartX = event.getX();
@@ -1483,8 +1428,10 @@ public class MainActivity extends SDLActivity{
                     leftJoystick.setVisibility(View.VISIBLE);
                     return true;
                 case MotionEvent.ACTION_MOVE:
-                    float deltaX = event.getX() - leftStickStartX;
-                    float deltaY = event.getY() - leftStickStartY;
+                    int index = event.findPointerIndex(leftStickPointerId);
+                    if (index < 0) { resetLeftStick(); return true; }
+                    float deltaX = event.getX(index) - leftStickStartX;
+                    float deltaY = event.getY(index) - leftStickStartY;
                     float distance = (float) Math.sqrt(deltaX * deltaX + deltaY * deltaY);
                     if (distance > maxRadius && distance > 0.0f) {
                         float scale = maxRadius / distance;
@@ -1498,13 +1445,11 @@ public class MainActivity extends SDLActivity{
                     setAxis(ControllerButtons.AXIS_LX, (short) (deltaX / maxRadius * Short.MAX_VALUE));
                     setAxis(ControllerButtons.AXIS_LY, (short) (deltaY / maxRadius * Short.MAX_VALUE));
                     return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (event.getPointerId(event.getActionIndex()) != leftStickPointerId) return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    setAxis(ControllerButtons.AXIS_LX, (short) 0);
-                    setAxis(ControllerButtons.AXIS_LY, (short) 0);
-                    if (preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true)) {
-                        leftJoystick.setVisibility(View.INVISIBLE);
-                    }
+                    resetLeftStick();
                     return true;
                 default:
                     return true;
@@ -1516,7 +1461,16 @@ public class MainActivity extends SDLActivity{
         leftStickPointerId = MotionEvent.INVALID_POINTER_ID;
         setAxis(ControllerButtons.AXIS_LX, (short) 0);
         setAxis(ControllerButtons.AXIS_LY, (short) 0);
-        leftJoystick.setVisibility(View.INVISIBLE);
+        if (leftJoystick != null) {
+            leftJoystickKnob.setTranslationX(0);
+            leftJoystickKnob.setTranslationY(0);
+            boolean floating = preferences.getBoolean(PREF_TOUCH_LEFT_STICK_FLOATING, true);
+            if (!floating) {
+                leftJoystick.setTranslationX(0);
+                leftJoystick.setTranslationY(0);
+            }
+            leftJoystick.setVisibility(floating ? View.INVISIBLE : View.VISIBLE);
+        }
     }
 
     private void resetRightTouch() {

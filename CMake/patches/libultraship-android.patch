@@ -13,16 +13,21 @@ index f47af27f..4d08b442 100644
      /**
       * @brief Returns the platform-specific directory where the application stores its data.
 diff --git a/include/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.h b/include/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.h
-index 6404c137..dddda299 100644
+index 6404c137..33a00b9b 100644
 --- a/include/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.h
 +++ b/include/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.h
-@@ -44,6 +44,10 @@ class SDLGyroMapping final : public ControllerGyroMapping {
+@@ -42,8 +42,15 @@ class SDLGyroMapping final : public ControllerGyroMapping {
+ 
+     /** @brief Returns the human-readable name of the SDL gamepad device. */
      std::string GetPhysicalDeviceName() override;
++#ifdef __ANDROID__
++    bool ReadAndroidGyro(float& pitch, float& yaw);
++#endif
  
    private:
 +#ifdef __ANDROID__
 +    SDL_Sensor* gyroSensor = nullptr;
-+    void GetAndroidGyroData(float gyroData[3]);
++    bool GetAndroidGyroData(float gyroData[3]);
 +#endif
      float mNeutralPitch;
      float mNeutralYaw;
@@ -302,10 +307,43 @@ index c57e9d1a..909a54f8 100644
          for (int32_t button = SDL_CONTROLLER_BUTTON_A; button < SDL_CONTROLLER_BUTTON_MAX; button++) {
              if (SDL_GameControllerGetButton(gamepad, static_cast<SDL_GameControllerButton>(button))) {
 diff --git a/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp b/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
-index 751e68b4..0f40ccf9 100644
+index 751e68b4..480a73ea 100644
 --- a/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
 +++ b/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
-@@ -21,13 +21,19 @@ void SDLGyroMapping::Recalibrate() {
+@@ -1,11 +1,16 @@
+ #include "ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.h"
+ #include "ship/controller/controldevice/controller/mapping/ControllerGyroMapping.h"
+ #include <spdlog/spdlog.h>
++#include <algorithm>
+ #include "ship/Context.h"
+ 
+ #include "ship/config/ConsoleVariable.h"
+ #include "ship/utils/StringHelper.h"
+ #include "ship/controller/controldeck/ControlDeck.h"
++#ifdef __ANDROID__
++#include <jni.h>
++#include <SDL_system.h>
++#endif
+ 
+ namespace Ship {
+ SDLGyroMapping::SDLGyroMapping(uint8_t portIndex, float sensitivity, float neutralPitch, float neutralYaw,
+@@ -16,18 +21,35 @@ SDLGyroMapping::SDLGyroMapping(uint8_t portIndex, float sensitivity, float neutr
+ }
+ 
+ void SDLGyroMapping::Recalibrate() {
++#ifdef __ANDROID__
++    float data[3] = {};
++    if (!GetAndroidGyroData(data)) return;
++    auto vars = Context::GetRawInstance()->GetConsoleVariables();
++    const std::string key = std::string(CVAR_PREFIX_CONTROLLERS ".GyroMappings.") + GetGyroMappingId();
++    const std::string source = vars->GetInteger((key + ".AndroidSource").c_str(), 0) == 1 ? ".Controller" : ".Device";
++    vars->SetFloat((key + source + "NeutralPitch").c_str(), data[0]);
++    vars->SetFloat((key + source + "NeutralYaw").c_str(), data[1]);
++    vars->SetFloat((key + source + "NeutralRoll").c_str(), data[2]);
++    return;
++#endif
+     for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
+                                                  ->GetControlDeck()
                                                   ->GetConnectedPhysicalDeviceManager()
                                                   ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
          if (!SDL_GameControllerHasSensor(gamepad, SDL_SENSOR_GYRO)) {
@@ -326,7 +364,17 @@ index 751e68b4..0f40ccf9 100644
  
          mNeutralPitch = gyroData[0];
          mNeutralYaw = gyroData[1];
-@@ -53,13 +59,19 @@ void SDLGyroMapping::UpdatePad(float& x, float& y) {
+@@ -48,18 +70,29 @@ void SDLGyroMapping::UpdatePad(float& x, float& y) {
+         return;
+     }
+ 
++#ifdef __ANDROID__
++    ReadAndroidGyro(x, y);
++    return;
++#endif
++
+     for (const auto& [instanceId, gamepad] : Context::GetRawInstance()
+                                                  ->GetControlDeck()
                                                   ->GetConnectedPhysicalDeviceManager()
                                                   ->GetConnectedSDLGamepadsForPort(mPortIndex)) {
          if (!SDL_GameControllerHasSensor(gamepad, SDL_SENSOR_GYRO)) {
@@ -347,21 +395,81 @@ index 751e68b4..0f40ccf9 100644
  
          x = (gyroData[0] - mNeutralPitch) * mSensitivity;
          y = (gyroData[1] - mNeutralYaw) * mSensitivity;
-@@ -112,4 +124,59 @@ void SDLGyroMapping::EraseFromConfig() {
- std::string SDLGyroMapping::GetPhysicalDeviceName() {
-     return "SDL Gamepad";
+@@ -110,6 +143,120 @@ void SDLGyroMapping::EraseFromConfig() {
  }
+ 
+ std::string SDLGyroMapping::GetPhysicalDeviceName() {
 +#ifdef __ANDROID__
-+void SDLGyroMapping::GetAndroidGyroData(float gyroData[3]) {
++    const std::string key = std::string(CVAR_PREFIX_CONTROLLERS ".GyroMappings.") + GetGyroMappingId();
++    return Context::GetRawInstance()->GetConsoleVariables()->GetInteger((key + ".AndroidSource").c_str(), 0) == 1
++               ? "Controller gyro" : "Device gyro";
++#else
+     return "SDL Gamepad";
++#endif
++}
++#ifdef __ANDROID__
++bool SDLGyroMapping::ReadAndroidGyro(float& pitch, float& yaw) {
++    float data[3] = {};
++    pitch = yaw = 0.0f;
++    if (!GetAndroidGyroData(data)) return false;
++    auto vars = Context::GetRawInstance()->GetConsoleVariables();
++    const std::string key = std::string(CVAR_PREFIX_CONTROLLERS ".GyroMappings.") + GetGyroMappingId();
++    bool controller = vars->GetInteger((key + ".AndroidSource").c_str(), 0) == 1;
++    const std::string source = controller ? ".Controller" : ".Device";
++    const float vertical = std::clamp(vars->GetInteger((key + source + "VerticalSensitivity").c_str(), controller ? 100 : GetSensitivityPercent()), 0, 300) / 100.0f;
++    const float horizontal = std::clamp(vars->GetInteger((key + source + "HorizontalSensitivity").c_str(), controller ? 150 : GetSensitivityPercent()), 0, 300) / 100.0f;
++    pitch = (data[0] - vars->GetFloat((key + source + "NeutralPitch").c_str(), controller ? 0.0f : mNeutralPitch)) * vertical;
++    yaw = (data[1] - vars->GetFloat((key + source + "NeutralYaw").c_str(), controller ? 0.0f : mNeutralYaw)) * horizontal;
++    return true;
++}
++
++bool SDLGyroMapping::GetAndroidGyroData(float gyroData[3]) {
++    const std::string key = std::string(CVAR_PREFIX_CONTROLLERS ".GyroMappings.") + GetGyroMappingId();
++    bool controller = Context::GetRawInstance()->GetConsoleVariables()->GetInteger((key + ".AndroidSource").c_str(), 0) == 1;
++    if (controller) {
 +    for (const auto& [instanceId, gamepad] :
 +         Context::GetRawInstance()->GetControlDeck()->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(
 +             mPortIndex)) {
 +        if (!SDL_GameControllerHasSensor(gamepad, SDL_SENSOR_GYRO)) {
 +            continue;
 +        }
-+        SDL_GameControllerSetSensorEnabled(gamepad, SDL_SENSOR_GYRO, SDL_TRUE);
-+        SDL_GameControllerGetSensorData(gamepad, SDL_SENSOR_GYRO, gyroData, 3);
-+        return;
++        if (SDL_GameControllerSetSensorEnabled(gamepad, SDL_SENSOR_GYRO, SDL_TRUE) == 0 &&
++            SDL_GameControllerGetSensorData(gamepad, SDL_SENSOR_GYRO, gyroData, 3) == 0) return true;
++    }
++
++    // Android may expose a controller's IMU as a separate sensor-only InputDevice.
++    JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
++    jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
++    if (env && activity) {
++        jclass cls = env->GetObjectClass(activity);
++        jmethodID method = env->GetMethodID(cls, "getControllerGyro", "(Ljava/lang/String;)[F");
++        if (env->ExceptionCheck()) env->ExceptionClear();
++        bool found = false;
++        if (method) {
++            for (const auto& [id, pad] : Context::GetRawInstance()->GetControlDeck()
++                     ->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
++                const char* name = SDL_JoystickName(SDL_GameControllerGetJoystick(pad));
++                if (!name) continue;
++                jstring javaName = env->NewStringUTF(name);
++                auto values = static_cast<jfloatArray>(env->CallObjectMethod(activity, method, javaName));
++                env->DeleteLocalRef(javaName);
++                if (env->ExceptionCheck()) {
++                    env->ExceptionClear();
++                } else if (values && env->GetArrayLength(values) == 3) {
++                    env->GetFloatArrayRegion(values, 0, 3, gyroData);
++                    found = true;
++                }
++                if (values) env->DeleteLocalRef(values);
++                if (found) break;
++            }
++        }
++        env->DeleteLocalRef(cls);
++        env->DeleteLocalRef(activity);
++        if (found) return true;
++    }
++
++    // Controller mode never silently substitutes the handheld's gyro.
++    return false;
 +    }
 +
 +    if (gyroSensor == nullptr) {
@@ -377,11 +485,11 @@ index 751e68b4..0f40ccf9 100644
 +        gyroData[0] = 0;
 +        gyroData[1] = 0;
 +        gyroData[2] = 0;
-+        return;
++        return false;
 +    }
 +
 +    SDL_SensorUpdate();
-+    SDL_SensorGetData(gyroSensor, gyroData, 3);
++    if (SDL_SensorGetData(gyroSensor, gyroData, 3) != 0) return false;
 +
 +    float gyroX = gyroData[0];
 +    float gyroY = gyroData[1];
@@ -403,7 +511,8 @@ index 751e68b4..0f40ccf9 100644
 +        case SDL_ORIENTATION_UNKNOWN:
 +            break;
 +    }
-+}
++    return true;
+ }
 +#endif
 +
  } // namespace Ship
@@ -507,20 +616,50 @@ index 13d97506..bd4b55a4 100644
      }
  
 diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
-index 1f9279bd..9f4ef172 100644
+index 1f9279bd..6208ea93 100644
 --- a/src/ship/window/gui/Gui.cpp
 +++ b/src/ship/window/gui/Gui.cpp
-@@ -15,6 +15,9 @@
+@@ -15,6 +15,11 @@
  #include "ship/window/gui/Fonts.h"
  #include "ship/window/gui/resource/GuiTextureFactory.h"
  #include "ship/window/gui/resource/GuiTexture.h"
 +#ifdef __ANDROID__
 +#include "ship/port/mobile/MobileImpl.h"
++#include <jni.h>
++#include <SDL_system.h>
 +#endif
  
  namespace Ship {
  #define TOGGLE_BTN ImGuiKey_F1
-@@ -226,17 +229,24 @@ void Gui::DrawMenu() {
+@@ -187,6 +192,27 @@ void Gui::UpdateGamepadNavigation() {
+ void Gui::DrawMenu() {
+     // Per frame: popups (boot prompts, the file browser) have no open/close event to hook.
+     UpdateGamepadNavigation();
++#ifdef __ANDROID__
++    // Classic Android Views must yield to native menus and boot/file-picker dialogs.
++    const bool touchBlocked = GetMenuOrMenubarVisible() ||
++        ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
++    static int lastTouchBlocked = -1;
++    if (lastTouchBlocked != static_cast<int>(touchBlocked)) {
++        auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
++        if (env) {
++            auto activity = static_cast<jobject>(SDL_AndroidGetActivity());
++            if (activity) {
++                jclass cls = env->GetObjectClass(activity);
++                jmethodID method = env->GetMethodID(cls, "setTouchControlsMenuVisibleFromNative", "(Z)V");
++                if (method) env->CallVoidMethod(activity, method, touchBlocked ? JNI_TRUE : JNI_FALSE);
++                if (env->ExceptionCheck()) env->ExceptionClear();
++                else if (method) lastTouchBlocked = touchBlocked;
++                env->DeleteLocalRef(cls);
++                env->DeleteLocalRef(activity);
++            }
++        }
++    }
++#endif
+ 
+     const std::shared_ptr<Window> wnd = Context::GetRawInstance()->GetWindow();
+     const std::shared_ptr<Config> conf = Context::GetRawInstance()->GetConfig();
+@@ -226,17 +252,24 @@ void Gui::DrawMenu() {
  
      ImGui::DockSpace(dockId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_None | ImGuiDockNodeFlags_NoDockingInCentralNode);
  
@@ -549,7 +688,7 @@ index 1f9279bd..9f4ef172 100644
              GetMenuOrMenubarVisible()) {
              mImGuiIo->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
          } else {
-@@ -288,6 +298,11 @@ void Gui::StartFrame() {
+@@ -288,6 +321,11 @@ void Gui::StartFrame() {
      HandleMouseCapture();
      ImGuiBackendNewFrame();
      ImGuiWMNewFrame();
@@ -779,257 +918,3 @@ index 00000000..09f119d0
 +}
 +
 +#endif
-diff --git a/include/fast/backends/gfx_rendering_api.h b/include/fast/backends/gfx_rendering_api.h
---- a/include/fast/backends/gfx_rendering_api.h
-+++ b/include/fast/backends/gfx_rendering_api.h
-@@ -42,6 +42,11 @@
-     virtual uint32_t NewTexture() = 0;
-     virtual void SelectTexture(int tile, uint32_t textureId) = 0;
-     virtual void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) = 0;
-+    // GPU bytes used by the most recent UploadTexture, for cache budgeting.
-+    // Backends that do not report it simply opt out of byte-budget eviction.
-+    virtual uint32_t GetLastUploadSizeBytes() {
-+        return 0;
-+    }
-     virtual void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) = 0;
-     virtual void SetDepthTestAndMask(bool depth_test, bool z_upd) = 0;
-     virtual void SetZmodeDecal(bool decal) = 0;
-diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
---- a/include/fast/interpreter.h
-+++ b/include/fast/interpreter.h
-@@ -202,6 +202,7 @@
-     uint32_t texture_id;
-     uint8_t cms, cmt;
-     bool linear_filter;
-+    uint32_t uploaded_bytes = 0;
- 
-     std::list<struct TextureCacheMapIter>::iterator lru_location;
- };
-@@ -338,6 +339,7 @@
-     TextureCacheMap map;
-     std::list<TextureCacheMapIter> lru;
-     std::vector<uint32_t> free_texture_ids;
-+    uint64_t total_uploaded_bytes = 0;
- };
- 
- struct ColorCombiner {
-@@ -423,6 +425,7 @@
-     std::shared_ptr<Ship::IResource> ResolveResourceCached(const char* path);
-     bool TextureCacheLookup(int i, const TextureCacheKey& key);
-     void TextureCacheDelete(const uint8_t* origAddr);
-+    void TextureCacheRecordUpload(int i);
-     void ImportTextureRgba16(int tile, bool importReplacement);
-     void ImportTextureRgba32(int tile, bool importReplacement);
-     void ImportTextureIA4(int tile, bool importReplacement);
-diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
---- a/include/fast/backends/gfx_opengl.h
-+++ b/include/fast/backends/gfx_opengl.h
-@@ -51,9 +51,10 @@
- };
- 
- struct TextureInfo {
--    uint16_t width;
--    uint16_t height;
--    uint16_t filtering;
-+    uint16_t width = 0;
-+    uint16_t height = 0;
-+    uint16_t filtering = 0;
-+    bool has_mipmaps = false;
- };
- 
- class GfxRenderingAPIOGL final : public GfxRenderingAPI {
-@@ -71,6 +72,9 @@
-     uint32_t NewTexture() override;
-     void SelectTexture(int tile, uint32_t textureId) override;
-     void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
-+    uint32_t GetLastUploadSizeBytes() override {
-+        return mLastUploadSizeBytes;
-+    }
-     void SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) override;
-     void SetDepthTestAndMask(bool depth_test, bool z_upd) override;
-     void SetCurrentPrimDepth(float depth) override;
-@@ -133,6 +137,7 @@
-     size_t mCurrentFrameBuffer = 0;
-     float mCurrentNoiseScale = 0.0f;
-     FilteringMode mCurrentFilterMode = FILTER_THREE_POINT;
-+    uint32_t mLastUploadSizeBytes = 0;
- 
-     GLint mMaxMsaaLevel = 1;
-     GLuint mPixelDepthRb = 0;
-diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
---- a/src/fast/backends/gfx_opengl.cpp
-+++ b/src/fast/backends/gfx_opengl.cpp
-@@ -559,6 +559,16 @@
- 
- void GfxRenderingAPIOGL::DeleteTexture(uint32_t texID) {
-     glDeleteTextures(1, &texID);
-+    // The driver may hand this id out again; forget it was ever bound so the
-+    // next SelectTexture really binds instead of trusting a stale cache.
-+    for (int tile = 0; tile < SHADER_MAX_TEXTURES; tile++) {
-+        if (mLastBoundTextures[tile] == texID) {
-+            mLastBoundTextures[tile] = 0;
-+        }
-+    }
-+    if (texID < textures.size()) {
-+        textures[texID] = TextureInfo{};
-+    }
- }
- 
- void GfxRenderingAPIOGL::SelectTexture(int tile, GLuint texture_id) {
-@@ -576,11 +586,23 @@
- 
- void GfxRenderingAPIOGL::UploadTexture(const uint8_t* rgba32_buf, uint32_t width, uint32_t height) {
-     if (width == 0 || height == 0) {
-+        mLastUploadSizeBytes = 0;
-         return;
-     }
-     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
--    textures[mCurrentTextureIds[mCurrentTile]].width = width;
--    textures[mCurrentTextureIds[mCurrentTile]].height = height;
-+    TextureInfo& info = textures[mCurrentTextureIds[mCurrentTile]];
-+    info.width = width;
-+    info.height = height;
-+    mLastUploadSizeBytes = width * height * 4;
-+    // HD mod textures sampled far away otherwise read the full-size image for
-+    // every fragment (GPU cache thrash and shimmer). Mipmaps fix that, but
-+    // only in Linear mode: Three-Point samples the base level by design, and
-+    // vanilla-sized textures are left exactly as before.
-+    info.has_mipmaps = mCurrentFilterMode == FILTER_LINEAR && width >= 128 && height >= 128;
-+    if (info.has_mipmaps) {
-+        glGenerateMipmap(GL_TEXTURE_2D);
-+        mLastUploadSizeBytes += mLastUploadSizeBytes / 3;
-+    }
- }
- 
- #ifdef USE_OPENGLES
-@@ -607,7 +629,10 @@
-         glActiveTexture(GL_TEXTURE0 + tile);
-     }
-     const GLint filter = linear_filter && mCurrentFilterMode == FILTER_LINEAR ? GL_LINEAR : GL_NEAREST;
--    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-+    const uint32_t textureId = mCurrentTextureIds[tile];
-+    const bool hasMipmaps = textureId < textures.size() && textures[textureId].has_mipmaps;
-+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-+                    filter == GL_LINEAR && hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : filter);
-     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-     textures[mCurrentTextureIds[tile]].filtering = !linear_filter ? FILTER_LINEAR : FILTER_THREE_POINT;
-     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, gfx_cm_to_opengl(cms));
-diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
---- a/src/fast/interpreter.cpp
-+++ b/src/fast/interpreter.cpp
-@@ -498,6 +498,7 @@
-     }
-     mTextureCache.map.clear();
-     mTextureCache.lru.clear();
-+    mTextureCache.total_uploaded_bytes = 0;
-     mResolvedResourceCache.clear();
-     // Pre-allocate buckets so the map never rehashes during normal operation.
-     // Rehashing invalidates all iterators, including those stored in LRU entries.
-@@ -525,6 +526,7 @@
-     if (mTextureCache.map.size() >= TEXTURE_CACHE_MAX_SIZE) {
-         // Remove the texture that was least recently used
-         it = mTextureCache.lru.front().it;
-+        mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
-         mTextureCache.free_texture_ids.push_back(it->second.texture_id);
-         for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
-             if (mRenderingState.mTextures[j] == &*it)
-@@ -573,6 +575,7 @@
-                         mRenderingState.mTextures[j] = nullptr;
-                 }
-                 mTextureCache.lru.erase(it->second.lru_location);
-+                mTextureCache.total_uploaded_bytes -= it->second.uploaded_bytes;
-                 mTextureCache.free_texture_ids.push_back(it->second.texture_id);
-                 mTextureCache.map.erase(it->first);
-                 again = true;
-@@ -585,6 +588,59 @@
-     }
- }
- 
-+// The count cap above bounds vanilla textures well, but says nothing about
-+// bytes: 1024 HD mod textures can mean gigabytes of GPU memory and the memory
-+// pressure stalls that come with it. Track uploaded bytes and, over the
-+// configured budget, release least-recently-used textures for real (DeleteTexture,
-+// not the free-id list, whose storage stays allocated). Textures bound to a
-+// shader slot right now are never evicted. Budget 0 disables the byte cap.
-+// Keep the CVar name in sync with SohMenuSettings (CVAR_SETTING).
-+void Interpreter::TextureCacheRecordUpload(int i) {
-+    TextureCacheNode* node = mRenderingState.mTextures[i];
-+    if (node == nullptr) {
-+        return;
-+    }
-+    const uint32_t uploadedBytes = mRapi->GetLastUploadSizeBytes();
-+    if (uploadedBytes == 0) {
-+        return;
-+    }
-+    mTextureCache.total_uploaded_bytes -= node->second.uploaded_bytes;
-+    node->second.uploaded_bytes = uploadedBytes;
-+    mTextureCache.total_uploaded_bytes += uploadedBytes;
-+
-+    const int32_t budgetMb =
-+        Ship::Context::GetRawInstance()->GetConsoleVariables()->GetInteger("gSettings.TextureCacheBudgetMB", 192);
-+    if (budgetMb <= 0) {
-+        return;
-+    }
-+    const uint64_t budgetBytes = static_cast<uint64_t>(budgetMb) * 1024 * 1024;
-+
-+    while (mTextureCache.total_uploaded_bytes > budgetBytes) {
-+        auto victim = mTextureCache.lru.end();
-+        for (auto it = mTextureCache.lru.begin(); it != mTextureCache.lru.end(); ++it) {
-+            bool bound = false;
-+            for (int j = 0; j < SHADER_MAX_TEXTURES; j++) {
-+                if (mRenderingState.mTextures[j] == &*it->it) {
-+                    bound = true;
-+                    break;
-+                }
-+            }
-+            if (!bound) {
-+                victim = it;
-+                break;
-+            }
-+        }
-+        if (victim == mTextureCache.lru.end()) {
-+            break;
-+        }
-+        TextureCacheMap::iterator entry = victim->it;
-+        mTextureCache.total_uploaded_bytes -= entry->second.uploaded_bytes;
-+        mRapi->DeleteTexture(entry->second.texture_id);
-+        mTextureCache.map.erase(entry);
-+        mTextureCache.lru.erase(victim);
-+    }
-+}
-+
- // Pick the per-line byte width for texture decode. Prefer the DRAM stride from
- // loaded_texture when it looks like real per-line info (differs from total size).
- // Fall back to the TMEM tile stride when loaded sizes match total (LoadBlock with
-@@ -1342,12 +1398,14 @@
- 
-     if ((texFlags & TEX_FLAG_LOAD_AS_IMG) != 0) {
-         ImportTextureImg(tile, importReplacement);
-+        TextureCacheRecordUpload(i);
-         return;
-     }
- 
-     // if load as raw is set then we load_raw();
-     if ((texFlags & TEX_FLAG_LOAD_AS_RAW) != 0) {
-         ImportTextureRaw(tile, importReplacement);
-+        TextureCacheRecordUpload(i);
-         return;
-     }
- 
-@@ -1406,6 +1464,8 @@
-             SPDLOG_ERROR("Invalid texture format. Fmt = {}", fmt);
-             break;
-     }
-+
-+    TextureCacheRecordUpload(i);
- }
- 
- void Interpreter::ImportTextureMask(int i, int tile) {
-@@ -1467,6 +1527,7 @@
-     }
- 
-     mRapi->UploadTexture(mTexUploadBuffer, width, height);
-+    TextureCacheRecordUpload(i);
- }
- 
- void Interpreter::NormalizeVector(float v[3]) {

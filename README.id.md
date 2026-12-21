@@ -28,7 +28,8 @@ Port Android dari [Ship of Harkinian](https://github.com/HarbourMasters/Shipwrig
 
 | Branch | Isinya | Untuk siapa |
 | - | - | - |
-| `main` | Port Android dengan fitur ReDemake di bawah ini | Kebanyakan pemain |
+| `main` | Basis Android linkzenic 9.3.3 (`ports-9.3.3-release.1`) dengan identitas package/data RaynnCH; fitur ReDemake ada di `build/gameplay-overhaul` | Tes basis |
+| `update/linkzenic-9.3.3` | Basis 9.3.3 yang sama, dipromosikan ke `main` pada 21 Desember 2026 | Penguji |
 | `build/gameplay-overhaul` | Pekerjaan gameplay dan bahasa yang disiapkan untuk `main` | Penguji |
 | `build/native-touch-pause` | **Eksperimental**: pause sentuh native, layout pause ReDemake Glass mandiri, model assignment item tunggal, dan panel ocarina baru | Penguji yang ingin pause/sentuh terbaru dan bisa melaporkan masalah |
 | `build/**` | Branch pekerjaan lain; dibuild otomatis oleh CI | Pengembang/penguji |
@@ -42,6 +43,8 @@ Branch eksperimental bisa berubah atau rusak antar-build. Cadangkan save file ka
 Tangkapan layar akan ditambahkan di sini setelah poles antarmuka saat ini selesai.
 
 ## Fitur
+
+> **Catatan basis 9.3.3:** branch/main ini belum berisi fitur ReDemake di bawah; fitur itu tetap di `build/gameplay-overhaul` sampai digabung ke basis ini.
 
 Kebanyakan fitur kustom ada di tab **ReDemake** pada menu dalam game (di sebelah Enhancements). Opsi sentuh ada di **Settings > Touch Controls**.
 
