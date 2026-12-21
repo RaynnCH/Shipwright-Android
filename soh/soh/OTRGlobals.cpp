@@ -894,8 +894,9 @@ void OTRGlobals::RunExtract(int argc, char* argv[]) {
                 }
                 lastExtractFailed = extractFailed;
                 if (extractFailed) {
-                    SohGui::RegisterPopup("Extraction Failed",
-                                          "The ROM could not be extracted. Check the log for details.", "OK", "");
+                    const std::string details = extract.GetExtractionError();
+                    SPDLOG_ERROR("Extraction Failed: {}", details);
+                    SohGui::RegisterPopup("Extraction Failed", details, "OK", "");
                     extractFailed = false;
                 }
                 extractionTask.reset();

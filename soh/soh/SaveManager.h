@@ -156,6 +156,17 @@ class SaveManager {
 
   private:
     std::filesystem::path GetFileName(int fileNum);
+    // Companion file (fileN.custom.sav) holding the non-core ("Custom Mod") save
+    // sections, kept out of the core fileN.sav. See WriteSplitSave/MergeCustomSections.
+    std::filesystem::path GetCustomFileName(int fileNum);
+    // Writes saveBlock split by the SaveFormat setting: core sections always go to
+    // fileN.sav; custom sections go to the companion file (Custom Mod) or are dropped
+    // from disk with the old companion moved to fileN.custom.sav.bak (Original).
+    // Caller must hold saveMtx.
+    bool WriteSplitSave(int fileNum);
+    // Merges companion custom sections into a parsed core save block, if present.
+    // A missing/corrupt companion is ignored so the core save still loads.
+    void MergeCustomSections(int fileNum, nlohmann::json& block);
     nlohmann::json saveBlock;
 
     void ConvertFromUnversioned();

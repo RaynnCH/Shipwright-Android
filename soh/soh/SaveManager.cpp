@@ -12,6 +12,7 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 
 #include "SaveManager.h"
+#include "cvar_prefixes.h"
 #include "OTRGlobals.h"
 #include "Enhancements/game-interactor/GameInteractor.h"
 #include "Enhancements/randomizer/SeedContext.h"
@@ -134,6 +135,111 @@ void SaveManager::ReadSaveFile(std::filesystem::path savePath, uintptr_t addr, v
 std::filesystem::path SaveManager::GetFileName(int fileNum) {
     const std::filesystem::path sSavePath(Ship::Context::GetPathRelativeToAppDirectory("Save"));
     return sSavePath / ("file" + std::to_string(fileNum + 1) + ".sav");
+}
+
+std::filesystem::path SaveManager::GetCustomFileName(int fileNum) {
+    const std::filesystem::path sSavePath(Ship::Context::GetPathRelativeToAppDirectory("Save"));
+    return sSavePath / ("file" + std::to_string(fileNum + 1) + ".custom.sav");
+}
+
+// Sections that define the game itself and always stay in the core fileN.sav, in the
+// original Ship of Harkinian layout. Everything else (sohStats, trackerData,
+// hintTrackerData, itemTrackerData, and any future registered section) is "custom"
+// data that only lives in the companion file in Custom Mod mode. The base section is
+// kept whole: its ship.* fields (randomizerInf, isMasterQuest, filenameLanguage,
+// backupFW, maskMemory) are part of the upstream base version 4 format and the file
+// select metadata reads some of them directly.
+static bool IsCoreSaveSection(const std::string& name) {
+    return name == "base" || name == "randomizer" || name == "speedrun";
+}
+
+// Enhancements > Quality of Life > Saving > Save Format: 0 = Original, 1 = Custom Mod.
+// Custom Mod is the default so existing custom data is preserved; it only moves to the
+// companion file on the next save.
+static bool SaveFormatIsCustom() {
+    return CVarGetInteger(CVAR_ENHANCEMENT("SaveFormat"), 1) != 0;
+}
+
+bool SaveManager::WriteSplitSave(int fileNum) {
+    nlohmann::json coreBlock = saveBlock;
+    nlohmann::json customBlock;
+    customBlock["version"] = 1;
+    customBlock["fileNum"] = fileNum + 1;
+    customBlock["sections"] = nlohmann::json::object();
+    if (coreBlock.contains("sections") && coreBlock["sections"].is_object()) {
+        std::vector<std::string> customNames;
+        for (auto& section : coreBlock["sections"].items()) {
+            if (!IsCoreSaveSection(section.key())) {
+                customBlock["sections"][section.key()] = section.value();
+                customNames.push_back(section.key());
+            }
+        }
+        for (const std::string& name : customNames) {
+            coreBlock["sections"].erase(name);
+        }
+    }
+
+    const std::filesystem::path customFileName = GetCustomFileName(fileNum);
+    if (SaveFormatIsCustom()) {
+        // Companion first: a crash between the two atomic writes leaves a newer
+        // companion next to the previous, still loadable core save.
+        if (!WriteFileSafely(customFileName, customBlock.dump(1))) {
+            return false;
+        }
+        return WriteFileSafely(GetFileName(fileNum), coreBlock.dump(1));
+    }
+
+    // Original: core first, then move any companion aside so loading this slot ignores
+    // it. One backup is kept (fileN.custom.sav.bak) instead of deleting custom data.
+    // A crash between the two steps leaves the companion in place, so the next load
+    // merges it once more; saving as Original again completes the switch.
+    if (!WriteFileSafely(GetFileName(fileNum), coreBlock.dump(1))) {
+        return false;
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(customFileName, ec)) {
+        std::filesystem::path backupFileName = customFileName;
+        backupFileName += ".bak";
+        std::filesystem::remove(backupFileName, ec);
+        ec.clear();
+        std::filesystem::rename(customFileName, backupFileName, ec);
+        if (ec) {
+            SPDLOG_WARN("Could not move {} aside for an Original save: {}", customFileName.string(), ec.message());
+        }
+    }
+    return true;
+}
+
+void SaveManager::MergeCustomSections(int fileNum, nlohmann::json& block) {
+    const std::filesystem::path customFileName = GetCustomFileName(fileNum);
+    std::error_code ec;
+    if (!std::filesystem::exists(customFileName, ec)) {
+        return;
+    }
+    try {
+        std::ifstream input(customFileName);
+        nlohmann::json customBlock;
+        input >> customBlock;
+        if (customBlock.value("version", 0) != 1 || !customBlock.contains("sections") ||
+            !customBlock["sections"].is_object()) {
+            SPDLOG_WARN("Ignoring {}: unrecognized companion save format", customFileName.string());
+            return;
+        }
+        if (!block.contains("sections") || !block["sections"].is_object()) {
+            block["sections"] = nlohmann::json::object();
+        }
+        // Only custom sections are taken from the companion, and they win over any
+        // same-named section still inside an old mixed core file. Core sections in a
+        // companion (hand-edited or stale) are never applied.
+        for (auto& section : customBlock["sections"].items()) {
+            if (!IsCoreSaveSection(section.key())) {
+                block["sections"][section.key()] = section.value();
+            }
+        }
+    } catch (const std::exception& e) {
+        // A corrupt companion must never block loading the core save.
+        SPDLOG_WARN("Ignoring unreadable companion save {}: {}", customFileName.string(), e.what());
+    }
 }
 
 std::vector<RandomizerHint> Rando::StaticData::oldVerHintOrder{
@@ -651,6 +757,10 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
         return;
     }
 
+    // Custom sections may live in the companion file; merge them for metadata and the
+    // randomizer version check below. They are stripped again before any rewrite of
+    // the core file.
+    MergeCustomSections(fileNum, metaSaveBlock);
     nlohmann::json& sections = metaSaveBlock["sections"];
     if (sections.contains("randomizer")) {
         // Old vanilla saves had a randomizer section from shared save block, so having section doesn't make a file
@@ -675,15 +785,33 @@ void SaveManager::StartupCheckAndInitMeta(int fileNum) {
                     "If this was a randomizer file, the file will not work, and should be deleted.");
             sections.erase("randomizer");
             metaSaveBlock["fileType"] = FILE_TYPE_SAVE_VANILLA;
+            nlohmann::json coreBlock = metaSaveBlock;
+            std::vector<std::string> customNames;
+            for (auto& section : coreBlock["sections"].items()) {
+                if (!IsCoreSaveSection(section.key())) {
+                    customNames.push_back(section.key());
+                }
+            }
+            for (const std::string& name : customNames) {
+                coreBlock["sections"].erase(name);
+            }
             std::lock_guard<std::mutex> guard(saveMtx);
-            WriteFileSafely(fileName, metaSaveBlock.dump(1));
+            WriteFileSafely(fileName, coreBlock.dump(1));
         } else {
-            nlohmann::json& statsBlock = sections["sohStats"]["data"];
+            // sohStats is a custom section: an Original save (or a companion moved to
+            // .bak) legitimately has none, so the version gate only runs when stats
+            // are actually present instead of treating the file as outdated.
+            nlohmann::json statsBlock = nlohmann::json::object();
+            if (sections.contains("sohStats") && sections["sohStats"].contains("data") &&
+                sections["sohStats"]["data"].is_object()) {
+                statsBlock = sections["sohStats"]["data"];
+            }
             s16 major = statsBlock.value("buildVersionMajor", 0);
             s16 minor = statsBlock.value("buildVersionMinor", 0);
             s16 patch = statsBlock.value("buildVersionPatch", 0);
             // block loading outdated rando save
-            if (!(major == gBuildVersionMajor && minor == gBuildVersionMinor && patch == gBuildVersionPatch)) {
+            if (!statsBlock.empty() &&
+                !(major == gBuildVersionMajor && minor == gBuildVersionMinor && patch == gBuildVersionPatch)) {
                 std::string newFileName =
                     Ship::Context::GetPathRelativeToAppDirectory("Save") +
                     ("/file" + std::to_string(fileNum + 1) + "-" + std::to_string(GetUnixTimestamp()) + ".bak");
@@ -1321,7 +1449,7 @@ void SaveManager::SaveFileThreaded(int fileNum, const SaveContext& saveContext, 
         svi.func(saveContext, sectionID, false);
     }
 
-    if (!WriteFileSafely(GetFileName(fileNum), saveBlock.dump(1))) {
+    if (!WriteSplitSave(fileNum)) {
         return;
     }
 
@@ -1402,6 +1530,11 @@ void SaveManager::LoadFile(int fileNum) {
             assert(false);
         }
         int fileType = saveBlock.value("fileType", (int)FILE_TYPE_SAVE_VANILLA);
+        // Custom Mod companion sections merge over the core file; an Original save has
+        // no companion in place (it was moved to .bak), so nothing is merged. Old mixed
+        // saves keep working: their in-core custom sections load as before and move to
+        // the companion on the next Custom Mod save.
+        MergeCustomSections(fileNum, saveBlock);
         if (fileType == FILE_TYPE_SAVE_RANDO) {
             gSaveContext.ship.quest.id = QUEST_RANDOMIZER;
         } else if (fileType == FILE_TYPE_SAVE_SPEEDRUN) {
@@ -2539,6 +2672,13 @@ void SaveManager::CopyZeldaFile(int from, int to) {
 #else
     std::filesystem::copy_file(GetFileName(from), GetFileName(to));
 #endif
+    if (std::filesystem::exists(GetCustomFileName(from))) {
+#if defined(__WIIU__) || defined(__SWITCH__)
+        copy_file(GetCustomFileName(from).c_str(), GetCustomFileName(to).c_str());
+#else
+        std::filesystem::copy_file(GetCustomFileName(from), GetCustomFileName(to));
+#endif
+    }
     fileMetaInfo[to] = fileMetaInfo[from];
 #if defined(__IOS__)
     if (CVarGetInteger(CVAR_SETTING("iCloudSync.Saves"), 0)) {
@@ -2552,6 +2692,15 @@ void SaveManager::DeleteZeldaFile(int fileNum) {
     if (std::filesystem::exists(fileName)) {
         std::filesystem::remove(fileName);
     }
+    // Deleting a slot also deletes its Custom Mod companion and the Original-mode
+    // backup, so a new file in this slot cannot inherit stale custom data.
+    std::filesystem::path customFileName = GetCustomFileName(fileNum);
+    std::filesystem::path customBackupFileName = customFileName;
+    customBackupFileName += ".bak";
+    std::error_code ec;
+    std::filesystem::remove(customFileName, ec);
+    ec.clear();
+    std::filesystem::remove(customBackupFileName, ec);
     fileMetaInfo[fileNum].valid = false;
     fileMetaInfo[fileNum].quest = QUEST_NORMAL;
     fileMetaInfo[fileNum].requiresMasterQuest = false;
