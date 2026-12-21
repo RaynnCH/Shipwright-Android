@@ -4,7 +4,7 @@ name: Android Build
 # keystore that is generated once and cached, so later builds can be installed over earlier ones.
 on:
   push:
-    branches: [main, "build/**", Sprint-Test]
+    branches: [main, "build/**", "update/**", Sprint-Test]
   workflow_dispatch:
 
 concurrency:
@@ -20,7 +20,6 @@ jobs:
         include:
           - name: armv64
             abi: arm64-v8a
-            artifact: soh-android-armv64-apk
     runs-on: ubuntu-24.04
     container:
       image: djvdw7f2ro/android-builder-soh:v1.0.4
@@ -56,6 +55,7 @@ jobs:
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-powervr.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android-fullscreen.patch
+          cmake -P CMake/ControllerHudInputSupport.cmake
       - name: Install Android toolchain
         run: |
           SDKM=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
@@ -97,7 +97,6 @@ jobs:
           APK=$(find Android/app/build/outputs/apk/release -name '*.apk' | head -1)
           cp "$APK" sohr-android-${{ github.run_number }}_${{ matrix.name }}.apk
 
-      # The artifact is a .zip (much smaller to download than the raw APK); the APK inside keeps the same name.
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
