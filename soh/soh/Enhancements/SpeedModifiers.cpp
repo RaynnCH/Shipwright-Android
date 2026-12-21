@@ -5,6 +5,7 @@
 #include "soh/ShipInit.hpp"
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/BunnyHood.h"
+#include "soh/Enhancements/Sprint/Sprint.h"
 
 extern "C" {
 #include "z64.h"
@@ -53,6 +54,7 @@ static bool ShouldAmplifyJump(Player* player) {
 static void RegisterSpeedModifiers() {
     bool speedModifierActive = CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, 1.0f) != 1.0f;
     bool bunnyHoodActive = Ship_GetBunnyHoodMode() != BUNNY_HOOD_VANILLA;
+    bool sprintEnabled = CVarGetInteger(CVAR_ENHANCEMENT("Sprint"), 0) != 0;
     bool jumpsClamped =
         Ship_GetBunnyHoodMode() == BUNNY_HOOD_FAST || (CVarGetFloat(CVAR_SPEED_MODIFIER_VALUE_NAME, 1.0f) != 1.0f &&
                                                        CVarGetInteger(CVAR_SPEED_MODIFIER_JUMP_TOGGLE, 0) == 1);
@@ -87,12 +89,21 @@ static void RegisterSpeedModifiers() {
     });
 
     // Ground run speed target, multiplied in place.
-    COND_VB_SHOULD(VB_PLAYER_MODIFY_RUN_SPEED, speedModifierActive || bunnyHoodActive, {
+    COND_VB_SHOULD(VB_PLAYER_MODIFY_RUN_SPEED, speedModifierActive || bunnyHoodActive || sprintEnabled, {
         Player* player = va_arg(args, Player*);
         f32* speedTarget = va_arg(args, f32*);
         s16* yawTarget = va_arg(args, s16*);
 
-        *speedTarget *= Ship_GetBunnyHoodRunFactor(player) * GetSpeedModifierFactor(true);
+        const f32 sprintFactor = Sprint_GetRunFactor(player);
+        const bool sprinting = sprintFactor != 1.0f;
+        // Sprint > "Works Together With": when stacking is off, the other bonus is ignored while sprinting.
+        const f32 bunny = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackBunnyHood"), 1))
+                              ? 1.0f
+                              : Ship_GetBunnyHoodRunFactor(player);
+        const f32 modifier = (sprinting && !CVarGetInteger(CVAR_ENHANCEMENT("SprintStackSpeedModifier"), 1))
+                                 ? 1.0f
+                                 : GetSpeedModifierFactor(true);
+        *speedTarget *= bunny * modifier * sprintFactor * Sprint_GetTiredFactor(player);
 
         func_8083DF68(player, *speedTarget, *yawTarget);
         func_8083DDC8(player, gPlayState);
@@ -112,4 +123,5 @@ static void RegisterSpeedModifiers() {
 }
 
 static RegisterShipInitFunc initFunc(RegisterSpeedModifiers, { "IS_RANDO", CVAR_SPEED_MODIFIER_VALUE_NAME,
-                                                               CVAR_BUNNY_HOOD_NAME, CVAR_SPEED_MODIFIER_JUMP_TOGGLE });
+                                                               CVAR_BUNNY_HOOD_NAME, CVAR_SPEED_MODIFIER_JUMP_TOGGLE,
+                                                               CVAR_ENHANCEMENT("Sprint") });

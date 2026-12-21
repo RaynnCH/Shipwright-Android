@@ -361,6 +361,15 @@ void SohMenu::AddMenuSettings() {
 
     // General - Settings
     AddWidget(path, "Menu Settings", WIDGET_SEPARATOR_TEXT);
+    static const std::map<int32_t, const char*> menuStyleOptions = { { 1, "Android" }, { 0, "Klasik / Classic" } };
+    AddWidget(path, "Tampilan Menu / Menu Style", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_SETTING("Menu.AndroidStyle"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .Tooltip("Android: rail besar, kartu, dan target sentuh besar untuk General dan Kontrol Sentuh.\n"
+                              "Klasik: tampilan menu lama apa adanya. Tidak ada setting yang hilang di kedua mode.")
+                     .ComboMap(menuStyleOptions)
+                     .DefaultIndex(1));
     AddWidget(path, "Menu Theme", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_SETTING("Menu.Theme"))
         .RaceDisable(false)

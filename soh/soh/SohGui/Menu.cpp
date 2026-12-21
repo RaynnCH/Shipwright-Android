@@ -160,7 +160,22 @@ void Menu::UpdateElement() {
     menuThemeIndex = static_cast<UIWidgets::Colors>(CVarGetInteger(CVAR_SETTING("Menu.Theme"), defaultThemeIndex));
 }
 
-bool ModernMenuSidebarEntry(std::string label) {
+bool ModernMenuSidebarEntry(std::string label, bool androidStyle = false) {
+    // Android-style menu (stage 1): native-feel rail/cards/touch targets in ImGui.
+    // Classic remains one toggle away in Settings > General.
+#ifdef __ANDROID__
+    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 1) != 0;
+#else
+    const bool androidStyle = CVarGetInteger(CVAR_SETTING("Menu.AndroidStyle"), 0) != 0;
+#endif
+    if (androidStyle) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 12.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 12.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 22.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 11.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12.0f, 12.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.08f, 0.11f, 0.92f));
+    }
     ImGuiContext& g = *GImGui;
     ImGuiWindow* window = g.CurrentWindow;
     ImGuiStyle& style = ImGui::GetStyle();
@@ -170,6 +185,13 @@ bool ModernMenuSidebarEntry(std::string label) {
     pos.y += style.FramePadding.y;
     pos.x = window->WorkRect.GetCenter().x - labelSize.x / 2;
     ImRect bb = { pos - style.FramePadding, pos + labelSize + style.FramePadding };
+    if (androidStyle) {
+        // Full-width rail row with an Android-sized touch target.
+        bb.Min.x = window->WorkRect.Min.x;
+        bb.Max.x = window->WorkRect.Max.x;
+        bb.Max.y = bb.Min.y + std::max(56.0f, labelSize.y + style.FramePadding.y * 2);
+        pos = bb.Min + ImVec2(16.0f, (bb.GetHeight() - labelSize.y) / 2);
+    }
     ImGui::ItemSize(bb, style.FramePadding.y);
     ImGui::ItemAdd(bb, sidebarId);
     bool hovered, held;
@@ -181,12 +203,12 @@ bool ModernMenuSidebarEntry(std::string label) {
                                     ImGui::GetColorU32((held && hovered) ? ImGuiCol_ButtonActive
                                                        : hovered         ? ImGuiCol_ButtonHovered
                                                                          : ImGuiCol_Button),
-                                    3.0f);
+                                    androidStyle ? 12.0f : 3.0f);
     UIWidgets::RenderText(pos, label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()), true);
     return pressed;
 }
 
-bool ModernMenuHeaderEntry(std::string label) {
+bool ModernMenuHeaderEntry(std::string label, bool androidStyle = false) {
     ImGuiContext& g = *GImGui;
     ImGuiWindow* window = g.CurrentWindow;
     ImGuiStyle& style = ImGui::GetStyle();
@@ -194,6 +216,10 @@ bool ModernMenuHeaderEntry(std::string label) {
     const ImGuiID headerId = window->GetID(std::string(label + "##Header").c_str());
     ImVec2 labelSize = ImGui::CalcTextSize(label.c_str(), ImGui::FindRenderedTextEnd(label.c_str()), true);
     ImRect bb = { pos, pos + labelSize + style.FramePadding * 2 };
+    if (androidStyle) {
+        bb.Max.y = bb.Min.y + std::max(52.0f, bb.GetHeight());
+        bb.Max.x += 12.0f;
+    }
     ImGui::ItemSize(bb, style.FramePadding.y);
     ImGui::ItemAdd(bb, headerId);
     bool hovered, held;
@@ -798,7 +824,7 @@ void Menu::DrawElement() {
         if (headerIndex != label) {
             ImGui::PushStyleColor(ImGuiCol_Button, { 0, 0, 0, 0 });
         }
-        if (ModernMenuHeaderEntry(entry.label)) {
+        if (ModernMenuHeaderEntry(entry.label, androidStyle)) {
             if (headerSearch) {
                 menuSearch.Clear();
             }
@@ -913,7 +939,7 @@ void Menu::DrawElement() {
     ImGui::SetNextWindowPos(pos + style.ItemSpacing * 2);
 
     // Increase sidebar width on larger screens to accommodate people scaling their menus.
-    float sidebarWidth = 200 - style.ItemSpacing.x;
+    float sidebarWidth = androidStyle ? std::min(320.0f, menuSize.x * 0.28f) : 200 - style.ItemSpacing.x;
     if (menuSize.x > 1600) {
         sidebarWidth = menuSize.x * 0.15f;
     }
@@ -971,7 +997,7 @@ void Menu::DrawElement() {
         if (sectionIndex != sidebarLabel) {
             ImGui::PushStyleColor(ImGuiCol_Button, { 0, 0, 0, 0 });
         }
-        if (ModernMenuSidebarEntry(sidebarLabel)) {
+        if (ModernMenuSidebarEntry(sidebarLabel, androidStyle)) {
             if (headerSearch) {
                 menuSearch.Clear();
             }
@@ -1006,7 +1032,9 @@ void Menu::DrawElement() {
     std::string sectionMenuId = sectionIndex + " Settings";
     size_t columns = sidebar->at(sectionIndex).columnCount;
     size_t columnFuncs = sidebar->at(sectionIndex).columnWidgets.size();
-    if (windowWidth < 800) {
+    if (windowWidth < 800 ||
+        (androidStyle && headerIndex == "Settings" && (sectionIndex == "General" || sectionIndex == "Touch Controls"))) {
+        // Stage 1 pages read as one card list instead of desktop columns.
         columns = 1;
     }
     float columnWidth = (sectionWidth - style.ItemSpacing.x * columns) / columns;
@@ -1089,9 +1117,23 @@ void Menu::DrawElement() {
         poppedSize = ImGui::GetWindowSize();
         poppedPos = ImGui::GetWindowPos();
     }
+    if (androidStyle) {
+        ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 0.45f),
+                           "Sentuh: ketuk baris  |  Gamepad: D-pad pindah, A pilih, B kembali");
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(5);
+    }
     if (freshOpen) {
         freshOpen = false;
     }
     ImGui::End();
 }
 } // namespace Ship
+
+// Used by the tabbed pause menu (z_kaleido_scope_PAL.c): same call the Esc key makes.
+extern "C" void SohGui_ToggleMenuFromPause(void) {
+    auto menu = Ship::Context::GetRawInstance()->GetWindow()->GetGui()->GetMenu();
+    if (menu) {
+        menu->ToggleVisibility();
+    }
+}
