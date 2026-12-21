@@ -4,7 +4,7 @@ name: Android Build
 # keystore that is generated once and cached, so later builds can be installed over earlier ones.
 on:
   push:
-    branches: [main, "build/**", Sprint-Test]
+    branches: [main, "build/**", "update/**", Sprint-Test]
   workflow_dispatch:
 
 concurrency:
@@ -56,6 +56,7 @@ jobs:
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-powervr.patch
           git -C libultraship apply --ignore-space-change ../CMake/patches/libultraship-android-fullscreen.patch
+          cmake -P CMake/ControllerHudInputSupport.cmake
       - name: Install Android toolchain
         run: |
           SDKM=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
