@@ -2,7 +2,6 @@
 #include <imgui.h>
 #include <ship/window/Window.h>
 #include <vector>
-#include <atomic>
 #include <string>
 #include "UIWidgets.hpp"
 #include "SohGui.hpp"
@@ -17,8 +16,6 @@ struct SohModal {
     std::function<void()> button2callback_;
 };
 std::vector<SohModal> modals;
-// Mirror of modals.size() that other threads (the Android touch overlay via JNI) may read safely.
-static std::atomic<size_t> sPopupCount{ 0 };
 
 bool closePopup = false;
 
@@ -32,7 +29,6 @@ void SohModalWindow::Draw() {
 }
 
 void SohModalWindow::DrawElement() {
-    sPopupCount = modals.size();
     if (modals.size() > 0) {
         SohModal curModal = modals.at(0);
         if (!ImGui::IsPopupOpen(curModal.title_.c_str())) {
@@ -78,11 +74,10 @@ void SohModalWindow::DrawElement() {
 void SohModalWindow::RegisterPopup(std::string title, std::string message, std::string button1, std::string button2,
                                    std::function<void()> button1callback, std::function<void()> button2callback) {
     modals.push_back({ title, message, button1, button2, button1callback, button2callback });
-    sPopupCount = modals.size();
 }
 
 size_t SohModalWindow::PopupsQueued() {
-    return sPopupCount.load();
+    return modals.size();
 }
 
 bool SohModalWindow::IsPopupOpen(std::string title) {

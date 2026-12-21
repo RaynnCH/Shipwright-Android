@@ -344,6 +344,28 @@ void SohMenu::AddMenuEnhancements() {
             "Replaces the authentic save menu with a textbox that asks Yes or No for saving,\n"
             "then asks if you want to Continue, Reset, or Reset to Spawn."));
 
+    // Save format choice lives here instead of in the pause save prompt: every save
+    // path (pause, autosave, file creation) reads the same setting, and the pause
+    // textbox choice counts stay untouched. Labels are bilingual because SohMenu
+    // widget text is static and does not rebuild on a General > Language change.
+    static const std::map<int32_t, const char*> saveFormats = { { 0, "Original" }, { 1, "Custom Mod" } };
+    AddWidget(path, "Save Format", WIDGET_CVAR_COMBOBOX)
+        .CVar(CVAR_ENHANCEMENT("SaveFormat"))
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .DefaultIndex(1)
+                     .ComboMap(saveFormats)
+                     .Tooltip("Custom Mod (default): the core save (file1.sav etc.) keeps the original layout, and "
+                              "custom data (stats, trackers) is stored in a separate companion file "
+                              "(file1.custom.sav) that is merged back when loading.\n"
+                              "Original: only the core save is written, with no custom sections; an existing "
+                              "companion file is moved to file1.custom.sav.bak so it is ignored on load.\n\n"
+                              "Custom Mod (bawaan): save inti (file1.sav, dst.) tetap format asli, data custom "
+                              "(statistik, tracker) disimpan di file pendamping terpisah (file1.custom.sav) dan "
+                              "digabungkan lagi saat load.\n"
+                              "Original: hanya save inti yang ditulis, tanpa section custom; file pendamping yang "
+                              "ada dipindah ke file1.custom.sav.bak supaya diabaikan saat load."));
+
     AddWidget(path, "Containers Match Contents", WIDGET_SEPARATOR_TEXT);
     AddWidget(path, "Containers Match Contents", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("ChestSizeAndTextureMatchContents"))
