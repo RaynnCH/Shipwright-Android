@@ -2,6 +2,7 @@
 #include <ship/Context.h>
 
 #include "SohMenu.h"
+#include "UIWidgets.hpp"
 
 extern "C" {
 extern PlayState* gPlayState;

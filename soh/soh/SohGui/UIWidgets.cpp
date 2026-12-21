@@ -338,7 +338,8 @@ bool Checkbox(const char* _label, bool* value, const CheckboxOptions& options) {
         }
         window->DrawList->AddRectFilled(
             total_bb.Min, total_bb.Max,
-            ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImVec4(0.07f, 0.08f, 0.11f, 0.92f)), 12.0f);
+            hovered ? ImGui::GetColorU32(ImGuiCol_FrameBgHovered)
+                        : ImGui::GetColorU32(ImVec4(0.07f, 0.08f, 0.11f, 0.92f)), 12.0f);
         const float labelWrapWidth = availWidth - 112.0f;
         const ImVec2 label_size = ImGui::CalcTextSize(label, NULL, true, labelWrapWidth);
         RenderText(pos + ImVec2(16.0f, (rowHeight - label_size.y) / 2), label, ImGui::FindRenderedTextEnd(label),
