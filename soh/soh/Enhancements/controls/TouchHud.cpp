@@ -27,6 +27,10 @@ extern "C" {
 #include "variables.h"
 extern PlayState* gPlayState;
 void KaleidoScope_SwitchPage(PauseContext* pauseCtx, unsigned char pt);
+// Declared only for C in OTRGlobals.h (#ifndef __cplusplus); TouchHud_MinimapShift
+// below needs them, same local declaration pattern as ControllerHud.cpp.
+int16_t OTRGetRectDimensionFromLeftEdge(float value);
+int16_t OTRGetRectDimensionFromRightEdge(float value);
 }
 namespace {
 std::atomic<bool> active{false};
